@@ -36,14 +36,30 @@ class Applet_System
             'status'    =>  'success',
             'message'   =>  '(no message)',
         );
-        
-        // Leer credenciales a partir del usuario y el perfil asociado
+
         global $arrConf;
+
+        /* ext-imap left PHP core in 8.4; php-pecl-imap is optional (D5). The
+         * mail server (email_admin/cyrus) may not be installed either (D7). */
+        if (!function_exists('imap_open')) {
+            $respuesta['status'] = 'error';
+            $respuesta['message'] = _tr('IMAP support not installed');
+        } elseif (!file_exists("{$arrConf['issabel_dbdir']}/email.db")) {
+            $respuesta['status'] = 'error';
+            $respuesta['message'] = _tr('Email service not installed');
+        }
+        if ($respuesta['status'] == 'error') {
+            $json = new Services_JSON();
+            Header('Content-Type: application/json');
+            return $json->encode($respuesta);
+        }
+
+        // Leer credenciales a partir del usuario y el perfil asociado
         $dbAcl = new paloDB($arrConf["issabel_dsn"]["acl"]);
         $pACL  = new paloACL($dbAcl);
         $userId  = $pACL->getIdUser($issabeluser);
         $mailCred = $this->leerPropiedadesWebmail($dbAcl, $userId);
-        if (count($mailCred) <= 0) {
+        if (!is_array($mailCred) || !isset($mailCred['login'], $mailCred['domain'])) {
         	$respuesta['status'] = 'error';
             $respuesta['message'] = _tr("You don't have a webmail account");
         } elseif (!$this->_checkEmailPassword(
@@ -52,7 +68,7 @@ class Applet_System
             $respuesta['status'] = 'error';
             $respuesta['message'] = "{$mailCred['login']}@{$mailCred['domain']} "._tr("does not exist locally or password is incorrect");
         } else {
-        	$imap = @imap_open(
+        	$imap = @imap_open( // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
                 "{localhost:143/notls}",
                 "{$mailCred['login']}@{$mailCred['domain']}",
                 isset($mailCred['password']) ? $mailCred['password'] : '');
@@ -61,7 +77,7 @@ class Applet_System
                 $respuesta['message'] = _tr('Imap: Connection error');
             } else {
                 $this->leerInformacionImap($smarty, $module_name, $imap, $respuesta);
-                imap_close($imap);
+                imap_close($imap); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
             }
         }
         
@@ -72,7 +88,11 @@ class Applet_System
 
     protected function leerInformacionImap($smarty, $module_name, $imap, &$respuesta)
     {
-        $quotainfo = imap_get_quotaroot($imap, 'INBOX');
+        $quotainfo = @imap_get_quotaroot($imap, 'INBOX'); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
+        if (!is_array($quotainfo) || !isset($quotainfo['limit'], $quotainfo['usage'])) {
+            $respuesta['html'] = _tr('Quota information not available');
+            return;
+        }
         $respuesta['html'] =
             _tr('Quota asigned')." $quotainfo[limit] KB<br/>\n".
             _tr('Quota Used')." $quotainfo[usage] KB<br/>\n".
@@ -105,16 +125,16 @@ class Applet_System
     private function _checkEmailPassword($email, $password)
     {
         global $arrConf;
-        
-        $pDB = new paloDB("sqlite3:///{$arrConf['issabel_dbdir']}/email.db");
+
+        // email_admin (cyrus) may not be installed (D7)
+        $sDBFile = "{$arrConf['issabel_dbdir']}/email.db";
+        if (!file_exists($sDBFile)) return FALSE;
+        $pDB = new paloDB("sqlite3:///$sDBFile");
 
         $tupla = $pDB->getFirstRowQuery(
             'SELECT password FROM accountuser WHERE username = ?',
             TRUE, array($email));
-        if (!is_array($tupla)) {
-            $this->errMsg = $this->_DB->errMsg;
-            return FALSE;
-        }
+        if (!is_array($tupla)) return FALSE;
         if (count($tupla) <= 0) return FALSE;
         return ($password == $tupla['password']);
     }

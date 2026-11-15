@@ -22,7 +22,7 @@
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 
-require_once "modules/{$module_name}/libs/Applet_ReportForExtension.class.php";
+require_once dirname(__DIR__, 2).'/libs/Applet_ReportForExtension.class.php';
 
 define('MAX_VM_RECORDS', 8);
 
@@ -32,6 +32,7 @@ class Applet_Voicemails extends Applet_ReportForExtension
     {
         $voicePath = "/var/spool/asterisk/voicemail/default/$extension/INBOX";            
         $result = is_dir($voicePath) ? glob("$voicePath/*.txt") : array();
+        if (!is_array($result)) $result = array();
         if (count($result) <= 0) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr("You don't recibed voicemails");
@@ -47,6 +48,8 @@ class Applet_Voicemails extends Applet_ReportForExtension
                         $content[$regs[1]] = $regs[2];
                     }
                 }
+                if (!isset($content['origtime']) || !ctype_digit($content['origtime'])) continue;
+                $content += array('callerid' => 'Unknown', 'duration' => '0');
                 $clavesVM[$content['origtime']] = $content;
             }
             krsort($clavesVM, SORT_STRING);                
@@ -60,7 +63,7 @@ class Applet_Voicemails extends Applet_ReportForExtension
                     ),
                     array(
                         (($content['callerid'] == 'Unknown') ? _tr('unknow') : $content['callerid']),
-                        date('Y/m/d H:i:s', $content['origtime']),
+                        date('Y/m/d H:i:s', (int)$content['origtime']),
                         $content['duration'],
                     ),
                     _tr('voicemail recived'));

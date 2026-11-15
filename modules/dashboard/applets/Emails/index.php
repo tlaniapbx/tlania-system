@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once "modules/{$module_name}/applets/System/index.php";
+require_once dirname(__DIR__).'/System/index.php';
 
 define('MAX_EMAIL_RECORDS', 8);
 
@@ -34,18 +34,19 @@ class Applet_Emails extends Applet_System
         ));
 
         $mails = array();
-        $tmp = imap_check($imap);
-        if ($tmp->Nmsgs > 0) {
-        	$result = imap_fetch_overview($imap, "1:{$tmp->Nmsgs}", 0);
+        $tmp = imap_check($imap); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
+        if (is_object($tmp) && $tmp->Nmsgs > 0) {
+            $result = imap_fetch_overview($imap, "1:{$tmp->Nmsgs}", 0); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
+            if (!is_array($result)) $result = array();
             foreach ($result as $overview) {
                 if (!($overview->seen || $overview->answered)) {
-                	$mails[] = array(
+                    $mails[] = array(
                         'seen'      =>  $overview->seen,
                         'recent'    =>  $overview->recent,
                         'answered'  =>  $overview->answered,
-                        'date'      =>  $overview->date,
-                        'from'      =>  $overview->from,
-                        'subject'   =>  $overview->subject
+                        'date'      =>  isset($overview->date) ? $overview->date : '',
+                        'from'      =>  isset($overview->from) ? $overview->from : '',
+                        'subject'   =>  isset($overview->subject) ? $overview->subject : '',
                     );
                 }
             }

@@ -69,7 +69,10 @@ class Applet_Calendar
     {
         global $arrConf;
 
-        $db = new paloDB("sqlite3:///{$arrConf['issabel_dbdir']}/calendar.db");
+        // The agenda module may not be installed (D7)
+        $sDBFile = "{$arrConf['issabel_dbdir']}/calendar.db";
+        if (!file_exists($sDBFile)) return array();
+        $db = new paloDB("sqlite3:///$sDBFile");
         $sql = <<<SQL_EVENTOS
 SELECT id, subject, asterisk_call, startdate, enddate, starttime, endtime, eventtype
 FROM events

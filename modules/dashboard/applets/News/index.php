@@ -21,9 +21,10 @@
   | The Initial Developer of the Original Code is PaloSanto Solutions    |
   +----------------------------------------------------------------------+
 */
-if (file_exists('/usr/share/php/php-simplepie/autoloader.php'))
+// SimplePie (php-simplepie) is optional: without it the applet degrades
+if (stream_resolve_include_path('php-simplepie/autoloader.php') !== FALSE)
     require_once 'php-simplepie/autoloader.php';
-else
+elseif (stream_resolve_include_path('php-simplepie/simplepie.inc') !== FALSE)
     require_once 'php-simplepie/simplepie.inc';
 
 class Applet_News
@@ -32,8 +33,16 @@ class Applet_News
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
          * que otras operaciones ajax puedan funcionar. */
-	    $infoRSS = new SimplePie();
         session_commit();
+        if (!class_exists('SimplePie')) {
+            $json = new Services_JSON();
+            Header('Content-Type: application/json');
+            return $json->encode(array(
+                'status'    =>  'error',
+                'message'   =>  _tr('News feed support (SimplePie) not installed'),
+            ));
+        }
+        $infoRSS = new SimplePie();
 
         global $arrConf;
         $pDB = new paloDB($arrConf['issabel_dsn']['settings']);
@@ -62,7 +71,9 @@ class Applet_News
         $infoRSS->init();
         $infoRSS->handle_content_type(); //This method ensures that the SimplePie-enabled page is being served with the correct mime-type and character encoding HTTP headers
 
-        if (strpos($infoRSS->error(), 'HTTP Error: connection failed') !== FALSE) {
+        $sError = $infoRSS->error();
+        if (is_array($sError)) $sError = implode(' ', $sError);
+        if (strpos((string)$sError, 'HTTP Error: connection failed') !== FALSE) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Could not get web server information. You may not have internet access or the web server is down');
         } else {
@@ -73,7 +84,7 @@ class Applet_News
                 $news[] = array(
                     'title'       =>  $item->get_title(),
                     'link'        =>  $item->get_link(),
-                    'date_format' =>  date('Y.m.d', $item->get_date('U')),
+                    'date_format' =>  date('Y.m.d', (int)$item->get_date('U')),
                 );
             }
 

@@ -31,5 +31,7 @@ $arrLangModule = array(
     "Webservice failed to register card" => "Webservice failed to register card",
     "Vendor (ex. digium)" => "Vendor (ex. digium)",
     "Serial Number" => "Serial Number",
+    "No telephony hardware detected" => "No telephony hardware detected",
+    "SOAP support not installed" => "SOAP support not installed",
 );
 ?>

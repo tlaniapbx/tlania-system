@@ -25,5 +25,6 @@ $arrLangModule = array(
     "You don't recibed faxes" => "No ha recibido faxes.",
     "unknow" => "<b>desconocido</b>",
     "fax recived" => "Se recibió fax {file} desde {source} con fecha {date}.",
+    "Fax service not installed" => "El servicio de fax no está instalado",
 );
 ?>

@@ -22,6 +22,7 @@
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 require_once "libs/paloSantoForm.class.php";
+require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 define('WEBSERVICE_CARD_REGISTRATION',
     'http://cloud.issabel.org/modules/serial_hardware_telephony/webservice/telephonyHardware.wsdl');
@@ -39,19 +40,21 @@ class Applet_TelephonyHardware
             'message'   =>  '(no message)',
         );
 
+        // DAHDI has no EL10 package yet (D6): no tools means no telephony hardware
+        $bDahdi = is_executable('/usr/sbin/dahdi_hardware');
         $smarty->assign(array(
-            'LABEL_CARD_NOT_FOUND'  =>  _tr('Cards no found'),
+            'LABEL_CARD_NOT_FOUND'  =>  $bDahdi ? _tr('Cards no found') : _tr('No telephony hardware detected'),
             'LABEL_REGISTERED'      =>  _tr('Registered'),
             'LABEL_UNREGISTERED'    =>  _tr('No Registered'),
         ));
 
         // Listar las tarjetas visibles por el sistema (sólo DAHDI)
-        $output = $retval = NULL;
-        exec('/usr/sbin/dahdi_hardware', $output, $retval);
-        //$retval = 0; $output = array("pci:0000:05:00.0     opvxa1200+   e159:0001 OpenVox A1200P/A1200E/A800P/A800E\n");
         $tarjetas = array();
-        $db = $this->_getdb();
-        foreach ($output as $s) {
+        $output = '';
+        if ($bDahdi) DashboardHelper::runCommand(array('/usr/sbin/dahdi_hardware'), $output);
+        $lineas = array_filter(explode("\n", (string)$output), 'strlen');
+        $db = (count($lineas) > 0) ? $this->_getdb() : NULL;
+        foreach ($lineas as $s) {
             $regs = NULL;
             if (preg_match('/([a-z0-9\:\.\-\_]*)\s+([a-z0-9\:\.\-\_\+]*)\s+([a-z0-9\:\.\-\_]*) (.*)/', $s, $regs)) {
                 $cardinfo = array(
@@ -66,7 +69,7 @@ class Applet_TelephonyHardware
                 $tupla = $db->getFirstRowQuery(
                     'SELECT num_serie FROM car_system WHERE hwd = ? AND data = ?',
                     TRUE, array($cardinfo['hwd'], $cardinfo['card']));
-                if (count($tupla) > 0) {
+                if (is_array($tupla) && count($tupla) > 0) {
                 	$cardinfo['num_serie'] = $tupla['num_serie'];
                 } else {
                 	$db->genQuery(
@@ -149,6 +152,9 @@ class Applet_TelephonyHardware
 
         	$respuesta['status'] = 'error';
             $respuesta['message'] = $strErrorMsg;
+        } elseif (!class_exists('SoapClient')) {
+            $respuesta['status'] = 'error';
+            $respuesta['message'] = _tr('SOAP support not installed');
         } else {
             /* La presencia de xdebug activo interfiere con las excepciones de
              * SOAP arrojadas por SoapClient, convirtiéndolas en errores 

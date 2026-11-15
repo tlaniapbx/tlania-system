@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once "modules/{$module_name}/libs/Applet_ReportForExtension.class.php";
+require_once dirname(__DIR__, 2).'/libs/Applet_ReportForExtension.class.php';
 define('MAX_FAX_RECORDS', 8);
 
 class Applet_Faxes extends Applet_ReportForExtension
@@ -29,8 +29,15 @@ class Applet_Faxes extends Applet_ReportForExtension
     protected function _formatReportForExtension($smarty, $module_name, $extension, &$respuesta)
     {
         global $arrConf;
-        
-        $dbFax = new paloDB("sqlite3:///{$arrConf['issabel_dbdir']}/fax.db");
+
+        // The fax module may not be installed (D7)
+        $sDBFile = "{$arrConf['issabel_dbdir']}/fax.db";
+        if (!file_exists($sDBFile)) {
+            $respuesta['status'] = 'error';
+            $respuesta['message'] = _tr('Fax service not installed');
+            return;
+        }
+        $dbFax = new paloDB("sqlite3:///$sDBFile");
         $sql = <<<SQL_FAXES_EXTENSION
 SELECT a.pdf_file, a.company_name, a.date, a.id
 FROM info_fax_recvq a, fax b

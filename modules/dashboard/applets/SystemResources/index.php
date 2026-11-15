@@ -22,6 +22,7 @@
   $Id: index.php, Thu 13 May 2021 06:13:41 PM EDT, nicolas@issabel.com
 */
 require_once "libs/paloSantoGraphImage.lib.php";
+require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_SystemResources
 {
@@ -42,30 +43,13 @@ class Applet_SystemResources
             'LABEL_MEMORYUSE'   =>  _tr('Memory usage'),
         ));
 
-        $lastdata = `grep -h "Web Interface login successful" $(ls -rt /var/log/issabel/audit.log*) | tail -n 2 | head -n 1 | awk '{print $1" "$2" "$3","$15}'`;
-        if(trim($lastdata)=='') {
+        $lastdata = DashboardHelper::previousWebLogin(glob('/var/log/issabel/audit.log*'));
+        if (is_null($lastdata)) {
             $lastlogin = _tr('No last login info');
         } else {
-            $lastdata = str_replace(array('[',']'),'',$lastdata);
-            $partes = preg_split("/,/",$lastdata);
-            $ll = get_language();
-            if($ll=="br" || $ll=="pt-br") {
-                $lllocale = "pt_BR";
-            } else if($ll=="fa") {
-                $lllocale = "fa_IR";
-            } else {
-                $lllocale = $ll."_".strtoupper($ll);
-            }
-            setlocale(LC_TIME, $lllocale);
-            $fecha = strftime("%c",strtotime($partes[0]));
-            $current_encoding = mb_detect_encoding($fecha,'UTF-8, ISO-8859-1, ISO-8859-2');
-            if($current_encoding<>'UTF-8') {
-                $fecha = mb_convert_encoding($fecha,'UTF-8',$current_encoding);
-            }
-            $lastlogin   = sprintf(_tr('Last login: %s from %s'),$fecha,$partes[1]);
-
-
-            $lastlogin   = sprintf(_tr('Last login: %s from %s'),$fecha,$partes[1]);
+            $ts = strtotime($lastdata['date']);
+            $fecha = ($ts === FALSE) ? $lastdata['date'] : DashboardHelper::formatDateTime($ts, get_language());
+            $lastlogin = sprintf(_tr('Last login: %s from %s'), $fecha, $lastdata['ip']);
         }
 
         $status = $this->_recolectarCargaSistema($module_name);
@@ -143,7 +127,8 @@ class Applet_SystemResources
         );
 
         $meminfo = $this->getMemInfo();
-        $fraction_mem_used = ($meminfo['MemTotal'] - $meminfo['MemFree'] - $meminfo['Cached'] - $meminfo['SReclaimable'] - $meminfo['Buffers']) / $meminfo['MemTotal'];
+        $fraction_mem_used = ($meminfo['MemTotal'] <= 0) ? 0 :
+            ($meminfo['MemTotal'] - $meminfo['MemFree'] - $meminfo['Cached'] - $meminfo['SReclaimable'] - $meminfo['Buffers']) / $meminfo['MemTotal'];
         if($meminfo['SwapTotal']==0) {
             $fraction_swap_used = 0;
         } else {
@@ -194,10 +179,12 @@ class Applet_SystemResources
             'Cached'        =>  0,
             'SReclaimable'  =>  0,
         );
-        foreach (file('/proc/meminfo') as $linea) {
+        $lineas = @file('/proc/meminfo');
+        if (!is_array($lineas)) $lineas = array();
+        foreach ($lineas as $linea) {
             $regs = NULL;
             if (preg_match('/^(\w+):\s+(\d+) kB/', $linea, $regs)) {
-                if (isset($arrInfo[$regs[1]])) $arrInfo[$regs[1]] = $regs[2];
+                if (isset($arrInfo[$regs[1]])) $arrInfo[$regs[1]] = (int)$regs[2];
             }
         }
         return $arrInfo;
@@ -210,7 +197,9 @@ class Applet_SystemResources
             'CpuVendor'     =>  '(unknown)',
             'CpuMHz'        =>  0.0,
         );
-        foreach (file('/proc/cpuinfo') as $linea) {
+        $lineas = @file('/proc/cpuinfo');
+        if (!is_array($lineas)) $lineas = array();
+        foreach ($lineas as $linea) {
             $regs = NULL;
             if (preg_match('/^(.+?)\s*:\s*(.+)/', $linea, $regs)) {
                 $regs[1] = trim($regs[1]);
@@ -220,7 +209,7 @@ class Applet_SystemResources
                 if ($regs[1] == 'vendor_id')
                     $arrInfo['CpuVendor'] = $regs[2];
                 if ($regs[1] == 'cpu MHz')
-                    $arrInfo['CpuMHz'] = $regs[2];
+                    $arrInfo['CpuMHz'] = (float)$regs[2];
             }
         }
         return $arrInfo;
@@ -228,10 +217,12 @@ class Applet_SystemResources
 
     private function getUptime()
     {
-        $btime = NULL;
-        foreach (file('/proc/stat') as $linea) {
+        $btime = time();
+        $lineas = @file('/proc/stat', FILE_IGNORE_NEW_LINES);
+        if (!is_array($lineas)) $lineas = array();
+        foreach ($lineas as $linea) {
             if (strpos($linea, 'btime ') === 0) {
-                $t = explode(' ', $linea);
+                $t = explode(' ', trim($linea));
                 $btime = $t[1];
                 break;
             }
@@ -241,14 +232,17 @@ class Applet_SystemResources
 
     private function obtener_muestra_actividad_cpu()
     {
-        if (!function_exists('_info_sistema_linea_cpu')) {
-            function _info_sistema_linea_cpu($s) { return (strpos($s, 'cpu ') === 0); }
+        $lineas = @file('/proc/stat', FILE_IGNORE_NEW_LINES);
+        if (!is_array($lineas)) $lineas = array();
+        foreach ($lineas as $linea) {
+            if (strpos($linea, 'cpu ') === 0) {
+                $muestra = preg_split('/\s+/', trim($linea));
+                array_shift($muestra);
+                // user nice system idle iowait irq softirq (at least 7 fields)
+                return array_pad($muestra, 7, '0');
+            }
         }
-        $ras = array_filter(file('/proc/stat', FILE_IGNORE_NEW_LINES), '_info_sistema_linea_cpu');
-        $res = array_shift($ras);
-        $muestra = preg_split('/\s+/', $res);
-        array_shift($muestra);
-        return $muestra;
+        return array_fill(0, 7, '0');
     }
 
     private function calcular_carga_cpu_intervalo($m1, $m2)
@@ -280,7 +274,7 @@ class Applet_SystemResources
 
     function handleJSON_graphic($smarty, $module_name, $appletlist)
     {
-        $value = $_REQUEST['percent'];
+        $value = isset($_REQUEST['percent']) ? $_REQUEST['percent'] : NULL;
         if (!is_numeric($value)) return;
 
         $size = '140,140';

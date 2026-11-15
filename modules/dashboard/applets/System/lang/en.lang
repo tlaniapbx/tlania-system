@@ -28,5 +28,8 @@ $arrLangModule = array(
     "Quota asigned" => "Assigned email quota:",
     "Quota Used" => "Used email quota:",
     "Quota free space" => "Remaining email quota:",
+    "IMAP support not installed" => "IMAP support not installed",
+    "Email service not installed" => "Email service not installed",
+    "Quota information not available" => "Quota information not available",
 );
 ?>

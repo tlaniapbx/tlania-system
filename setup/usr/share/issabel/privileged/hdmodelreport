@@ -24,89 +24,92 @@
   $Id: dhcpconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 
-// Reporte de modelos para discos físicos
-$discosFisicos = array();
-$devDiscos = array();
-$listaDiscos = glob('/dev/[sh]d*');
-sort($listaDiscos);
-if (is_array($listaDiscos)) foreach ($listaDiscos as $sDisco) {
-    
-    // hdparm -i no funciona en particiones
-    $regs = NULL;
-    if (preg_match('|^(/dev/.+?)(\d+)$|', $sDisco, $regs)) {
-        // este dispositivo es una partición
-    
-        $sDiscoPart = $regs[1];
-        $sNumPart = $regs[2];
-        if (isset($devDiscos[$sDiscoPart]))
-            $devDiscos[$sDisco] = $devDiscos[$sDiscoPart];
-    } else {
-        // este dispositivo es un disco entero
-    
-        $output = NULL;
-        exec("/sbin/hdparm -i $sDisco", $output);
-        foreach ($output as $s) {
-            $s = trim($s);
-            $regs = NULL;
-            
-            // Model=VBOX HARDDISK, FwRev=1.0, SerialNo=VBeb45216e-cf79c7a3
-            if (preg_match('/Model=\s*(.+), FwRev/', $s, $regs)) {
-                $sModelo = $regs[1];
-                $devDiscos[$sDisco] = $sModelo;
-            }
-        }
-    }
-    
-    if (isset($devDiscos[$sDisco])) {
-        print "$sDisco {$devDiscos[$sDisco]}\n";
+/*
+ * Report the disk model behind every block device, one line per device:
+ *     <device path> <model>[ <model>...]
+ * Disks come from `lsblk -J` (covers SATA/SAS, NVMe, virtio, LVM, MD RAID and
+ * partitions); hdparm is consulted only for ATA disks whose model lsblk does
+ * not report, and only when hdparm is installed. Commands run as argv arrays,
+ * never through a shell.
+ */
 
-        // stat() no me da la información de dev mayor/menor
-        $output2 = NULL;
-        exec("LANG=C /usr/bin/stat $sDisco", $output2);
-        foreach ($output2 as $p) {
-            $p = trim($p);
-            $regs = NULL;
-            if (preg_match('/Device type:\s*([0-9a-fA-F]+,[0-9a-fA-F]+)/', $p, $regs)) {
-                list($iMajor, $iMinor) = sscanf($regs[1], '%x,%x');
-                $discosFisicos["$iMajor,$iMinor"] = $sModelo;
-            }
+// Running as root through issabel-helper/sudo: never trust the caller's PATH.
+if (function_exists('posix_geteuid') && posix_geteuid() == 0)
+    putenv('PATH=/usr/sbin:/usr/bin');
+
+function hdm_run(array $argv)
+{
+    $pipes = array();
+    $proc = @proc_open($argv, array(
+        0 => array('file', '/dev/null', 'r'),
+        1 => array('pipe', 'w'),
+        2 => array('file', '/dev/null', 'w'),
+    ), $pipes);
+    if (!is_resource($proc)) return NULL;
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $status = proc_close($proc);
+    return ($status == 0) ? $output : NULL;
+}
+
+function hdm_valid_device($name)
+{
+    return is_string($name) && preg_match('|^/dev/[A-Za-z0-9][A-Za-z0-9_.:+/-]*$|', $name)
+        && strpos($name, '..') === FALSE;
+}
+
+function hdm_clean_model($model)
+{
+    if (!is_string($model)) return '';
+    $model = preg_replace('/[^\x20-\x7E]/', '', $model);
+    return trim(preg_replace('/\s+/', ' ', $model));
+}
+
+function hdm_hdparm_model($device)
+{
+    $output = hdm_run(array('hdparm', '-i', $device));
+    if (is_null($output)) return '';
+    $regs = NULL;
+    // Model=VBOX HARDDISK, FwRev=1.0, SerialNo=VBeb45216e-cf79c7a3
+    if (preg_match('/Model=\s*(.+?),\s*FwRev/', $output, $regs))
+        return hdm_clean_model($regs[1]);
+    return '';
+}
+
+/* Walk the lsblk tree. Every node inherits the models of the disks above it;
+ * a device reached from several disks (MD RAID) accumulates all of them. */
+function hdm_walk(array $nodes, array $parentModels, array &$report)
+{
+    foreach ($nodes as $node) {
+        if (!is_array($node) || !isset($node['name']) || !hdm_valid_device($node['name'])) continue;
+        $type = isset($node['type']) ? $node['type'] : '';
+        if ($type == 'rom' || $type == 'loop') continue;
+
+        $models = $parentModels;
+        if ($type == 'disk') {
+            $model = hdm_clean_model(isset($node['model']) ? $node['model'] : NULL);
+            $tran = isset($node['tran']) ? (string)$node['tran'] : '';
+            if ($model == '' && in_array($tran, array('ata', 'sata', 'pata')))
+                $model = hdm_hdparm_model($node['name']);
+            $models = ($model == '') ? array() : array($model);
         }
+
+        if (!isset($report[$node['name']])) $report[$node['name']] = array();
+        foreach ($models as $m) {
+            if (!in_array($m, $report[$node['name']])) $report[$node['name']][] = $m;
+        }
+        if (isset($node['children']) && is_array($node['children']))
+            hdm_walk($node['children'], $models, $report);
     }
 }
 
-// Reporte de modelos para discos LVM
-$listaDiscos = glob('/dev/mapper/*');
-if (is_array($listaDiscos)) foreach ($listaDiscos as $sDisco) if (basename($sDisco) != 'control') {
-    $output = NULL;
-    exec("/sbin/dmsetup deps $sDisco", $output);
-    foreach ($output as $s) {        
-        $s = str_replace(' ', '', trim($s));
-        $regs = NULL;
-        print $sDisco;        
-        while (preg_match('/\((\d+,\d+)\)(.*)/', $s, $regs)) {
-            if (isset($discosFisicos[$regs[1]]))
-                print ' '.$discosFisicos[$regs[1]];
-            $s = $regs[2];
-        }
-        print "\n";
-    }
-}
+$json = hdm_run(array('lsblk', '-J', '-p', '-o', 'NAME,MODEL,SIZE,TYPE,TRAN'));
+$tree = is_null($json) ? NULL : json_decode($json, TRUE);
+$report = array();
+if (is_array($tree) && isset($tree['blockdevices']) && is_array($tree['blockdevices']))
+    hdm_walk($tree['blockdevices'], array(), $report);
 
-// Reporte de modelos para discos RAID (MD)
-foreach (file('/proc/mdstat', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $s) {
-    $regs = NULL;
-    if (preg_match('/^(md\d+)\s*:\s*(.+)/', $s, $regs)) {
-        $sDisco = '/dev/'.$regs[1];
-        print $sDisco;
-        $tokens = explode(' ', $regs[2]);
-        foreach ($tokens as $p) {
-            // sda1[0]
-            if (preg_match('/^(.+)\[\d+\]$/', $p, $regs)) {
-                $devPath = '/dev/'.$regs[1];
-                if (isset($devDiscos[$devPath])) print ' '.$devDiscos[$devPath];
-            }
-        }
-        print "\n";
-    }
+foreach ($report as $device => $models) {
+    if (count($models) > 0) print $device.' '.implode(' ', $models)."\n";
 }
 ?>

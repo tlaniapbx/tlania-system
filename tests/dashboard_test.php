@@ -1,0 +1,440 @@
+<?php
+/*
+ * Tests for the dashboard applets and the hdmodelreport/dirspacereport
+ * privileged helpers (EL10 + PHP 8.5 port).
+ *
+ * Usage: php tests/dashboard_test.php
+ * Prints PASS/FAIL per check and exits 1 when any check fails. External
+ * commands (lsblk, hdparm, systemctl, du, df) are replaced by stubs placed
+ * first on PATH that record their argv. All scratch state lives in a
+ * mktemp-style directory outside the repository and is removed at the end.
+ */
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+// Buffer output so applets may still send header() like under php-fpm.
+ob_start();
+
+$REPO = dirname(__DIR__);
+$DASH = "$REPO/modules/dashboard";
+$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+
+$failures = 0;
+function check($name, $cond, $detail = '')
+{
+    global $failures;
+    if ($cond) {
+        print "PASS $name\n";
+    } else {
+        print "FAIL $name".($detail !== '' ? " -- $detail" : '')."\n";
+        $failures++;
+    }
+}
+
+// Every PHP warning/deprecation raised by code under test is a failure.
+$phpErrors = array();
+set_error_handler(function ($no, $str, $file, $line) use (&$phpErrors) {
+    if (!(error_reporting() & $no)) return TRUE;    // @-silenced
+    $phpErrors[] = "$str at $file:$line";
+    return TRUE;
+});
+
+$TMP = rtrim(sys_get_temp_dir(), '/').'/dashboard_test.'.getmypid().'.'.bin2hex(random_bytes(4));
+mkdir($TMP, 0700);
+register_shutdown_function(function () use ($TMP) { if (is_dir($TMP)) rrmdir($TMP); });
+$BIN = "$TMP/bin";
+mkdir($BIN);
+$ARGVLOG = "$TMP/argv.log";
+
+/* Stub: records "name arg1 arg2 ..." (args joined by \x1f) and prints the
+ * content of $TMP/out.<name>.<args-joined-by-_> or $TMP/out.<name>. */
+function make_stub($name, $script = NULL)
+{
+    global $BIN, $ARGVLOG, $TMP;
+    if (is_null($script)) {
+        $script = <<<SH
+#!/bin/sh
+{ printf '%s' "$name"; for a in "\$@"; do printf '\\037%s' "\$a"; done; printf '\\n'; } >> '$ARGVLOG'
+if [ -f '$TMP/out.$name' ]; then cat '$TMP/out.$name'; fi
+exit 0
+SH;
+    }
+    file_put_contents("$BIN/$name", $script);
+    chmod("$BIN/$name", 0755);
+}
+
+function argv_calls($name)
+{
+    global $ARGVLOG;
+    $calls = array();
+    if (!file_exists($ARGVLOG)) return $calls;
+    foreach (file($ARGVLOG, FILE_IGNORE_NEW_LINES) as $l) {
+        $a = explode("\x1f", $l);
+        if ($a[0] == $name) $calls[] = $a;
+    }
+    return $calls;
+}
+
+function run_helper($path, $withPath = TRUE)
+{
+    global $BIN;
+    $env = array('PATH' => ($withPath ? "$BIN:" : '').'/usr/bin:/bin', 'LANG' => 'C');
+    $pipes = array();
+    $p = proc_open(array(PHP_BINARY, '-d', 'error_reporting=E_ALL', '-d', 'display_errors=stderr', $path),
+        array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, NULL, $env);
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]); fclose($pipes[2]);
+    $rc = proc_close($p);
+    return array($rc, $out, $err);
+}
+
+function rrmdir($d)
+{
+    foreach (scandir($d) as $f) {
+        if ($f == '.' || $f == '..') continue;
+        is_dir("$d/$f") && !is_link("$d/$f") ? rrmdir("$d/$f") : unlink("$d/$f");
+    }
+    rmdir($d);
+}
+
+/* ---------------------------------------------------------------------
+ * Static checks: no backticks, no strftime, ext-imap calls guarded.
+ * ------------------------------------------------------------------- */
+$phpFiles = array("$PRIV/hdmodelreport", "$PRIV/dirspacereport");
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) if (substr($f, -4) == '.php') $phpFiles[] = (string)$f;
+$backticks = $strftime = array();
+foreach ($phpFiles as $f) {
+    foreach (token_get_all(file_get_contents($f)) as $tok) {
+        if ($tok === '`') $backticks[$f] = TRUE;
+        if (is_array($tok) && $tok[0] == T_STRING && strtolower($tok[1]) == 'strftime') $strftime[$f] = TRUE;
+    }
+}
+check('static: no backtick shell execution in dashboard and helpers', count($backticks) == 0,
+    implode(', ', array_keys($backticks)));
+check('static: strftime() removed', count($strftime) == 0, implode(', ', array_keys($strftime)));
+$sys = file_get_contents("$DASH/applets/System/index.php");
+check('static: System applet guards ext-imap with function_exists', strpos($sys, "function_exists('imap_open')") !== FALSE);
+foreach (array("$PRIV/hdmodelreport", "$PRIV/dirspacereport") as $f) {
+    $src = file_get_contents($f);
+    check('static: '.basename($f).' uses no exec/popen/system/passthru/shell_exec',
+        !preg_match('/\b(exec|popen|system|passthru|shell_exec)\s*\(/', $src));
+}
+
+/* ---------------------------------------------------------------------
+ * hdmodelreport: lsblk JSON with nvme, virtio and sata disks.
+ * ------------------------------------------------------------------- */
+$lsblk = array('blockdevices' => array(
+    array('name' => '/dev/nvme0n1', 'model' => 'Samsung SSD 980 1TB   ', 'size' => '931.5G', 'type' => 'disk', 'tran' => 'nvme',
+        'children' => array(
+            array('name' => '/dev/nvme0n1p1', 'model' => NULL, 'size' => '1G', 'type' => 'part', 'tran' => NULL),
+            array('name' => '/dev/nvme0n1p2', 'model' => NULL, 'size' => '930G', 'type' => 'part', 'tran' => NULL,
+                'children' => array(
+                    array('name' => '/dev/mapper/almalinux-root', 'model' => NULL, 'size' => '70G', 'type' => 'lvm', 'tran' => NULL),
+                )),
+        )),
+    array('name' => '/dev/vda', 'model' => NULL, 'size' => '20G', 'type' => 'disk', 'tran' => 'virtio',
+        'children' => array(
+            array('name' => '/dev/vda1', 'model' => NULL, 'size' => '20G', 'type' => 'part', 'tran' => NULL),
+        )),
+    array('name' => '/dev/sda', 'model' => NULL, 'size' => '1T', 'type' => 'disk', 'tran' => 'sata'),
+    array('name' => '/dev/sdb', 'model' => 'ST2000DM001', 'size' => '1.8T', 'type' => 'disk', 'tran' => 'sata',
+        'children' => array(
+            array('name' => '/dev/sdb1', 'model' => NULL, 'size' => '1.8T', 'type' => 'part', 'tran' => NULL,
+                'children' => array(array('name' => '/dev/md0', 'model' => NULL, 'size' => '1.8T', 'type' => 'raid1', 'tran' => NULL))),
+        )),
+    array('name' => '/dev/sdc', 'model' => 'ST3000DM008', 'size' => '2.7T', 'type' => 'disk', 'tran' => 'sata',
+        'children' => array(
+            array('name' => '/dev/sdc1', 'model' => NULL, 'size' => '1.8T', 'type' => 'part', 'tran' => NULL,
+                'children' => array(array('name' => '/dev/md0', 'model' => NULL, 'size' => '1.8T', 'type' => 'raid1', 'tran' => NULL))),
+        )),
+    array('name' => '/dev/sr0', 'model' => 'QEMU DVD-ROM', 'size' => '1024M', 'type' => 'rom', 'tran' => 'sata'),
+    array('name' => "/dev/sdz; rm -rf /", 'model' => 'evil', 'size' => '1G', 'type' => 'disk', 'tran' => 'sata'),
+));
+file_put_contents("$TMP/out.lsblk", json_encode($lsblk, JSON_PRETTY_PRINT));
+file_put_contents("$TMP/out.hdparm", "\n/dev/sda:\n\n Model=WDC WD10EZEX-08WN4A0, FwRev=01.01A01, SerialNo=WD-1234\n");
+make_stub('lsblk');
+make_stub('hdparm');
+@unlink($ARGVLOG);
+list($rc, $out, $err) = run_helper("$PRIV/hdmodelreport");
+$lines = array_values(array_filter(explode("\n", $out), 'strlen'));
+check('hdmodelreport: exit 0', $rc == 0, "rc=$rc");
+check('hdmodelreport: no PHP warnings', trim($err) == '', $err);
+check('hdmodelreport: nvme disk model', in_array('/dev/nvme0n1 Samsung SSD 980 1TB', $lines), $out);
+check('hdmodelreport: nvme partition inherits disk model', in_array('/dev/nvme0n1p2 Samsung SSD 980 1TB', $lines), $out);
+check('hdmodelreport: LVM volume maps to its disk model', in_array('/dev/mapper/almalinux-root Samsung SSD 980 1TB', $lines), $out);
+check('hdmodelreport: sata disk without lsblk model falls back to hdparm', in_array('/dev/sda WDC WD10EZEX-08WN4A0', $lines), $out);
+check('hdmodelreport: sata disk with lsblk model', in_array('/dev/sdb ST2000DM001', $lines), $out);
+check('hdmodelreport: RAID device lists every member disk model once', in_array('/dev/md0 ST2000DM001 ST3000DM008', $lines), $out);
+check('hdmodelreport: virtio disk without model is not reported', !preg_grep('|^/dev/vda|', $lines), $out);
+check('hdmodelreport: non-disk (rom) not reported', !preg_grep('|^/dev/sr0|', $lines), $out);
+check('hdmodelreport: invalid device names are rejected', !preg_grep('/sdz/', $lines), $out);
+$calls = argv_calls('lsblk');
+check('hdmodelreport: lsblk called once with JSON argv',
+    count($calls) == 1 && in_array('-J', $calls[0]) && in_array('NAME,MODEL,SIZE,TYPE,TRAN', $calls[0]),
+    json_encode($calls));
+$calls = argv_calls('hdparm');
+check('hdmodelreport: hdparm only for the ATA disk lacking a model',
+    $calls == array(array('hdparm', '-i', '/dev/sda')), json_encode($calls));
+
+// hdparm not installed: still works, sda simply has no model.
+unlink("$BIN/hdparm");
+@unlink($ARGVLOG);
+list($rc, $out, $err) = run_helper("$PRIV/hdmodelreport");
+$lines = array_values(array_filter(explode("\n", $out), 'strlen'));
+check('hdmodelreport without hdparm: exit 0 and clean', $rc == 0 && trim($err) == '', "rc=$rc $err");
+check('hdmodelreport without hdparm: other disks still reported', in_array('/dev/sdb ST2000DM001', $lines)
+    && !preg_grep('|^/dev/sda |', $lines), $out);
+
+// lsblk missing entirely: empty report, no crash.
+unlink("$BIN/lsblk");
+list($rc, $out, $err) = run_helper("$PRIV/hdmodelreport", FALSE);
+check('hdmodelreport without lsblk: no PHP warnings', strpos($err, 'Warning') === FALSE && strpos($err, 'Deprecated') === FALSE, $err);
+
+/* ---------------------------------------------------------------------
+ * dirspacereport: du/df argv only, fixed directories.
+ * ------------------------------------------------------------------- */
+file_put_contents("$TMP/out.du", "1.2G\t/somewhere\n");
+file_put_contents("$TMP/out.df", " Avail\n  30G\n");
+make_stub('du');
+make_stub('df');
+@unlink($ARGVLOG);
+list($rc, $out, $err) = run_helper("$PRIV/dirspacereport");
+$lines = array_values(array_filter(explode("\n", $out), 'strlen'));
+check('dirspacereport: exit 0, no warnings', $rc == 0 && trim($err) == '', "rc=$rc $err");
+check('dirspacereport: logs line from du/df', in_array('logs 1.2G 30G', $lines), $out);
+check('dirspacereport: one line per fixed key', count($lines) == 6 &&
+    count(preg_grep('/^(logs|backups|emails|config|voicemails|recordings) \S+ \S+$/', $lines)) == 6, $out);
+$du = argv_calls('du'); $df = argv_calls('df');
+check('dirspacereport: du argv', in_array(array('du', '-sh', '--', '/var/log'), $du), json_encode($du));
+check('dirspacereport: df argv', in_array(array('df', '-h', '--output=avail', '--', '/var/log'), $df), json_encode($df));
+$dirs = array('/var/log', '/var/www/backup', '/var/spool/imap', '/etc', '/var/spool/asterisk/voicemail', '/var/spool/asterisk/monitor');
+$bad = array();
+foreach (array_merge($du, $df) as $c) if (!in_array(end($c), $dirs)) $bad[] = $c;
+check('dirspacereport: only fixed directories queried', count($bad) == 0, json_encode($bad));
+if (!is_dir('/var/spool/imap'))
+    check('dirspacereport: missing directory reported as N/A without running du', in_array('emails N/A N/A', $lines)
+        && !in_array(array('du', '-sh', '--', '/var/spool/imap'), $du), $out);
+
+/* ---------------------------------------------------------------------
+ * Applet test harness: minimal framework stubs.
+ * ------------------------------------------------------------------- */
+$INC = "$TMP/inc";
+mkdir("$INC/libs", 0700, TRUE);
+file_put_contents("$INC/libs/paloSantoGraphImage.lib.php", "<?php\n");
+file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
+set_include_path($INC.PATH_SEPARATOR.get_include_path());
+
+$GLOBALS['paloDBOpened'] = array();
+function _tr($s) { return $s; }
+function get_language() { return 'en'; }
+class Services_JSON { function encode($x) { return json_encode($x); } }
+class paloDB {
+    public $errMsg = '';
+    function __construct($dsn) { $GLOBALS['paloDBOpened'][] = $dsn; }
+    function getFirstRowQuery($q, $a = FALSE, $p = array()) { return array(); }
+    function fetchTable($q, $a = FALSE, $p = array()) { return array(); }
+    function genQuery($q, $p = array()) { return TRUE; }
+}
+class paloACL {
+    public $errMsg = '';
+    function __construct($db) {}
+    function getIdUser($u) { return 1; }
+    function getUserExtension($u) { return '1001'; }
+    function isUserAdministratorGroup($u) { return TRUE; }
+}
+class FakeSmarty {
+    public $vars = array();
+    function assign($k, $v = NULL) { if (is_array($k)) $this->vars = array_merge($this->vars, $k); else $this->vars[$k] = $v; }
+    function fetch($t) { return "fetched:".basename($t); }
+}
+$arrConf = array(
+    'issabel_dsn' => array('acl' => 'sqlite3:///nonexistent/acl.db', 'settings' => 'sqlite3:///nonexistent/settings.db'),
+    'issabel_dbdir' => "$TMP/db",
+    'basePath' => $INC,
+);
+mkdir("$TMP/db");
+$_SESSION = array('issabel_user' => 'admin');
+$_SERVER['SCRIPT_FILENAME'] = "$TMP/index.php";
+
+require_once "$DASH/libs/DashboardHelper.class.php";
+
+/* ---------------------------------------------------------------------
+ * ProcessesStatus: service status via systemctl argv, optional services
+ * hidden when not installed.
+ * ------------------------------------------------------------------- */
+$UNITS = "$TMP/units";
+mkdir($UNITS);
+foreach (array('asterisk', 'postfix', 'mariadb', 'httpd') as $u) touch("$UNITS/$u.service");
+DashboardHelper::$unitDirs = array($UNITS);
+make_stub('systemctl', <<<SH
+#!/bin/sh
+{ printf '%s' systemctl; for a in "\$@"; do printf '\\037%s' "\$a"; done; printf '\\n'; } >> '$ARGVLOG'
+verb="\$1"; shift
+for u in "\$@"; do
+    [ "\$u" = "--" ] && continue
+    case "\$verb:\$u" in
+        is-active:asterisk.service|is-active:mariadb.service|is-active:httpd.service) echo active ;;
+        is-active:*) echo inactive ;;
+        is-enabled:asterisk.service|is-enabled:httpd.service) echo enabled ;;
+        is-enabled:*) echo disabled ;;
+    esac
+done
+exit 3
+SH);
+putenv("PATH=$BIN:/usr/bin:/bin");
+@unlink($ARGVLOG);
+require_once "$DASH/applets/ProcessesStatus/index.php";
+$ps = new Applet_ProcessesStatus();
+$m = new ReflectionMethod($ps, 'getStatusServices');
+$services = $m->invoke($ps);
+check('ProcessesStatus: core services listed', isset($services['Asterisk'], $services['Postfix'], $services['MySQL'], $services['Apache']),
+    json_encode(array_keys($services)));
+check('ProcessesStatus: OpenFire/Prosody/Hylafax/Dialer hidden when not installed',
+    !isset($services['OpenFire']) && !isset($services['Prosody']) && !isset($services['Hylafax']) && !isset($services['Dialer']),
+    json_encode(array_keys($services)));
+check('ProcessesStatus: running unit is OK', $services['Asterisk']['status_service'] == 'OK' && $services['MySQL']['status_service'] == 'OK',
+    json_encode($services));
+check('ProcessesStatus: stopped unit is Shutdown', $services['Postfix']['status_service'] == 'Shutdown', json_encode($services['Postfix']));
+check('ProcessesStatus: enabled flags from is-enabled', $services['Asterisk']['activate'] == 1 && $services['Postfix']['activate'] == 0,
+    json_encode($services));
+$calls = argv_calls('systemctl');
+$active = array_values(array_filter($calls, function ($c) { return $c[1] == 'is-active'; }));
+check('ProcessesStatus: systemctl is-active argv with fixed unit names',
+    count($active) == 1 && $active[0] == array('systemctl', 'is-active', '--', 'asterisk.service', 'postfix.service', 'mariadb.service', 'httpd.service'),
+    json_encode($calls));
+check('ProcessesStatus: no pidof/service calls', count(argv_calls('pidof')) == 0);
+$_SESSION['issabel_user'] = 'admin';
+
+// Uninstalled core service reports Not_exists.
+unlink("$UNITS/postfix.service");
+$services = $m->invoke(new Applet_ProcessesStatus());
+check('ProcessesStatus: core service without unit file is Not_exists', $services['Postfix']['status_service'] == 'Not_exists',
+    json_encode($services['Postfix']));
+
+// Control: invalid service rejected before any command runs.
+@unlink($ARGVLOG);
+$_REQUEST = array('process' => 'asterisk; id');
+$r = json_decode($ps->handleJSON_processcontrol_start(NULL, 'dashboard', array()), TRUE);
+check('ProcessesStatus: control rejects unknown service', $r['status'] == 'error' && !file_exists($ARGVLOG), json_encode($r));
+
+// Control: start goes through sudo + service generic-cloexec as argv.
+make_stub('sudo');
+@unlink($ARGVLOG);
+$_REQUEST = array('process' => 'Asterisk');
+$r = json_decode($ps->handleJSON_processcontrol_restart(NULL, 'dashboard', array()), TRUE);
+$calls = argv_calls('sudo');
+check('ProcessesStatus: restart via sudo service generic-cloexec argv',
+    $r['status'] == 'success' && $calls == array(array('sudo', '-n', '-u', 'root', '/sbin/service', 'generic-cloexec', 'asterisk', 'restart')),
+    json_encode(array($r, $calls)));
+
+/* ---------------------------------------------------------------------
+ * System / Emails applets without ext-imap.
+ * ------------------------------------------------------------------- */
+if (!function_exists('imap_open')) {
+    require_once "$DASH/applets/Emails/index.php";
+    foreach (array('Applet_System', 'Applet_Emails') as $cls) {
+        $GLOBALS['paloDBOpened'] = array();
+        $o = new $cls();
+        $r = json_decode($o->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+        check("$cls: imap absent reports IMAP support not installed",
+            is_array($r) && $r['status'] == 'error' && $r['message'] == 'IMAP support not installed', json_encode($r));
+        check("$cls: imap absent opens no database", count($GLOBALS['paloDBOpened']) == 0, json_encode($GLOBALS['paloDBOpened']));
+    }
+} else {
+    print "SKIP imap-absent path (ext-imap loaded)\n";
+}
+
+/* ---------------------------------------------------------------------
+ * Faxes / Calendar degrade when their databases are not installed.
+ * ------------------------------------------------------------------- */
+require_once "$DASH/applets/Faxes/index.php";
+$GLOBALS['paloDBOpened'] = array();
+$r = json_decode((new Applet_Faxes())->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+check('Faxes: fax.db absent degrades with message, no db opened', $r['status'] == 'error' && $r['message'] == 'Fax service not installed'
+    && !preg_grep('/fax\.db/', $GLOBALS['paloDBOpened']), json_encode(array($r, $GLOBALS['paloDBOpened'])));
+require_once "$DASH/applets/Calendar/index.php";
+$GLOBALS['paloDBOpened'] = array();
+$sm = new FakeSmarty();
+$r = json_decode((new Applet_Calendar())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+check('Calendar: calendar.db absent shows no events, no db opened', $r['status'] == 'success' && $sm->vars['EVENTOS_DIAS'] === array()
+    && !preg_grep('/calendar\.db/', $GLOBALS['paloDBOpened']), json_encode(array($r, $GLOBALS['paloDBOpened'])));
+
+/* ---------------------------------------------------------------------
+ * TelephonyHardware without DAHDI.
+ * ------------------------------------------------------------------- */
+if (!file_exists('/usr/sbin/dahdi_hardware')) {
+    require_once "$DASH/applets/TelephonyHardware/index.php";
+    $sm = new FakeSmarty();
+    $r = json_decode((new Applet_TelephonyHardware())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+    check('TelephonyHardware: no dahdi -> empty card list and no-hardware label', $r['status'] == 'success'
+        && $sm->vars['telephonycards'] === array() && $sm->vars['LABEL_CARD_NOT_FOUND'] == 'No telephony hardware detected',
+        json_encode(array($r, $sm->vars)));
+}
+
+/* ---------------------------------------------------------------------
+ * DashboardHelper units.
+ * ------------------------------------------------------------------- */
+$LOGS = "$TMP/log";
+mkdir($LOGS);
+file_put_contents("$LOGS/audit.log.1",
+    "[Nov 01 08:00:00] LOGIN admin: Web Interface login successful. Accepted password for admin from 10.0.0.1.\n");
+touch("$LOGS/audit.log.1", time() - 86400);
+file_put_contents("$LOGS/audit.log",
+    "[Nov 14 09:00:00] NAVIGATION admin: User admin visited \"Dashboard\" from 10.0.0.2.\n".
+    "[Nov 14 09:30:00] LOGIN admin: Web Interface login successful. Accepted password for admin from 10.0.0.2 using two factor authentication.\n".
+    "[Nov 15 10:00:00] LOGIN admin: Web Interface login successful. Accepted password for admin from 10.0.0.3.\n");
+$ll = DashboardHelper::previousWebLogin(glob("$LOGS/audit.log*"));
+check('previousWebLogin: second-to-last login across rotated logs', $ll == array('date' => 'Nov 14 09:30:00', 'ip' => '10.0.0.2'), json_encode($ll));
+unlink("$LOGS/audit.log");
+$ll = DashboardHelper::previousWebLogin(glob("$LOGS/audit.log*"));
+check('previousWebLogin: single login is returned', $ll == array('date' => 'Nov 01 08:00:00', 'ip' => '10.0.0.1'), json_encode($ll));
+check('previousWebLogin: no logs -> NULL', DashboardHelper::previousWebLogin(array()) === NULL);
+
+$ts = mktime(10, 20, 30, 11, 15, 2026);
+$s = DashboardHelper::formatDateTime($ts, 'es');
+check('formatDateTime: locale-aware string containing the year', is_string($s) && strpos($s, '2026') !== FALSE, (string)$s);
+check('localeFromLanguage: br and fa mappings', DashboardHelper::localeFromLanguage('br') == 'pt_BR'
+    && DashboardHelper::localeFromLanguage('fa') == 'fa_IR' && DashboardHelper::localeFromLanguage('es') == 'es_ES');
+
+check('isTrafficInterface: predictable names counted, lo/veth excluded',
+    DashboardHelper::isTrafficInterface('ens3') && DashboardHelper::isTrafficInterface('enp0s31f6')
+    && DashboardHelper::isTrafficInterface('eth0') && !DashboardHelper::isTrafficInterface('lo')
+    && !DashboardHelper::isTrafficInterface('veth1234') && !DashboardHelper::isTrafficInterface('docker0'));
+
+$reg = <<<TXT
+
+ <Registration/ServerURI..............................>  <Auth....................>  <Status.......>
+==========================================================================================
+
+ trunk1/sip:sip.provider.com:5060                        trunk1                      Registered        (exp. 3540s)
+ trunk2/sip:other.example.net                                                        Rejected
+
+Objects found: 2
+
+TXT;
+$r = DashboardHelper::parsePjsipRegistrations($reg);
+check('parsePjsipRegistrations', $r == array('trunk1' => 'Registered', 'trunk2' => 'Rejected'), json_encode($r));
+$eps = <<<TXT
+
+ Endpoint:  <Endpoint/CID.....................................>  <State.....>  <Channels.>
+    I/OAuth:  <AuthId/UserName...........................................................>
+        Aor:  <Aor............................................>  <MaxContact>
+==========================================================================================
+
+ Endpoint:  1001/1001                                            Not in use    0 of inf
+     InAuth:  1001-auth/1001
+ Endpoint:  1002                                                 Unavailable   0 of inf
+ Endpoint:  dummy_endpoint                                       Unavailable   0 of inf
+ Endpoint:  trunk1                                               Not in use    0 of inf
+
+Objects found: 4
+TXT;
+$r = DashboardHelper::parsePjsipEndpoints($eps);
+check('parsePjsipEndpoints', $r == array('1001' => 'Not in use', '1002' => 'Unavailable', 'trunk1' => 'Not in use'), json_encode($r));
+
+restore_error_handler();
+check('no PHP warnings/deprecations from code under test', count($phpErrors) == 0, implode(' | ', $phpErrors));
+
+print ($failures > 0) ? "FAILED: $failures check(s)\n" : "ALL PASSED\n";
+exit($failures > 0 ? 1 : 0);

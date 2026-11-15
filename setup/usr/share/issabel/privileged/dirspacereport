@@ -24,52 +24,54 @@
   $Id: dhcpconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 
-// Lista de directorios a buscar
+/*
+ * Report disk usage of a fixed list of directories and the space available
+ * on their filesystems, one line per directory:
+ *     <key> <used> <available>
+ * du/df run as argv arrays, never through a shell; missing directories are
+ * reported as N/A.
+ */
+
+// Running as root through issabel-helper/sudo: never trust the caller's PATH.
+if (function_exists('posix_geteuid') && posix_geteuid() == 0)
+    putenv('PATH=/usr/sbin:/usr/bin');
+
 $listaReporteDir = array(
-    'logs'  =>  array(
-        'dir'   =>  '/var/log',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
-    'backups'  =>  array(
-        'dir'   =>  '/var/www/backup',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
-    'emails'  =>  array(
-        'dir'   =>  '/var/spool/imap',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
-    'config'  =>  array(
-        'dir'   =>  '/etc',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
-    'voicemails'  =>  array(
-        'dir'   =>  '/var/spool/asterisk/voicemail',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
-    'recordings'  =>  array(
-        'dir'   =>  '/var/spool/asterisk/monitor',
-        'use'   =>  'N/A',
-        'avail' =>  'N/A',
-    ),
+    'logs'          =>  '/var/log',
+    'backups'       =>  '/var/www/backup',
+    'emails'        =>  '/var/spool/imap',
+    'config'        =>  '/etc',
+    'voicemails'    =>  '/var/spool/asterisk/voicemail',
+    'recordings'    =>  '/var/spool/asterisk/monitor',
 );
-foreach (array_keys($listaReporteDir) as $k) {
-    if (!is_null($listaReporteDir[$k]['dir'])) {
-        $output = NULL; $regs = NULL;
-        exec("/usr/bin/du -h {$listaReporteDir[$k]['dir']} 2>/dev/null", $output);
-        if (count($output) > 0 && preg_match('/^\s*(\S+)/', $output[count($output) - 1], $regs)) {
-            $listaReporteDir[$k]['use'] = $regs[1];
-        }
-        exec("df -h {$listaReporteDir[$k]['dir']} | grep -v Filesystem | awk '{ print $4 }' 2>/dev/null", $output);
-        if (count($output) > 0 && preg_match('/^\s*(\S+)/', $output[count($output) - 1], $regs)) {
-            $listaReporteDir[$k]['avail'] = $regs[1];
-        }
+
+function dsr_run(array $argv)
+{
+    $pipes = array();
+    $proc = @proc_open($argv, array(
+        0 => array('file', '/dev/null', 'r'),
+        1 => array('pipe', 'w'),
+        2 => array('file', '/dev/null', 'w'),
+    ), $pipes);
+    if (!is_resource($proc)) return array();
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    // du exits non-zero on unreadable subdirectories but still prints a total
+    return preg_split('/\r?\n/', trim((string)$output));
+}
+
+foreach ($listaReporteDir as $key => $dir) {
+    $use = $avail = 'N/A';
+    if (is_dir($dir)) {
+        $regs = NULL;
+        $output = dsr_run(array('du', '-sh', '--', $dir));
+        if (count($output) > 0 && preg_match('/^\s*(\S+)/', $output[count($output) - 1], $regs))
+            $use = $regs[1];
+        $output = dsr_run(array('df', '-h', '--output=avail', '--', $dir));
+        if (count($output) > 1 && preg_match('/^\s*(\S+)/', $output[count($output) - 1], $regs))
+            $avail = $regs[1];
     }
-    
-    print "$k ".$listaReporteDir[$k]['use']." ".$listaReporteDir[$k]['avail']."\n";
+    print "$key $use $avail\n";
 }
 ?>

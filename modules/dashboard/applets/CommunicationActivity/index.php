@@ -24,6 +24,7 @@
 global $arrConf;
 require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
 require_once "/var/lib/asterisk/agi-bin/phpagi-asmanager.php";
+require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_CommunicationActivity
 {
@@ -188,15 +189,11 @@ class Applet_CommunicationActivity
  
         //1.- get all trunk in asterisk
         $arrTrunks = $this->_getAll_Trunk();
-        file_put_contents("/tmp/trunks.log",print_r($arrTrunks,1),FILE_APPEND);
-
-        //2.- get sip peers.
+        /* 2.- get sip peers. chan_sip is gone from Asterisk 21+ and chan_iax2
+         * may be unloaded: a failing command just leaves its counters at 0. */
         $r = $astman->Command('sip show peers');
-        if (!isset($r['Response']) || $r['Response'] == 'Error') {
-            $this->errMsg = _tr('(internal) failed to run ami:sip show peers').print_r($r, TRUE);
-            return NULL;
-        }
-        foreach (explode("\n", $r['data']) as $line) {
+        $data = (isset($r['Response']) && $r['Response'] != 'Error' && isset($r['data'])) ? $r['data'] : '';
+        foreach (explode("\n", $data) as $line) {
             //ex: Name/username              Host            Dyn Nat ACL Port     Status
             //    412/412                    192.168.1.82     D   N   A  5060     OK (17 ms)
             if(preg_match("/^\s*(.+)\s+((\d{1,3}(\.\d{1,3}){1,3})|\(Unspecified\))\s+\D*\s*\D*\s*\D*\s*\d+\s+(\D+)/",$line,$arrToken)) {
@@ -223,11 +220,8 @@ class Applet_CommunicationActivity
 
         //3.- get iax peers
         $r = $astman->Command('iax2 show peers');
-        if (!isset($r['Response']) || $r['Response'] == 'Error') {
-            $this->errMsg = _tr('(internal) failed to run ami:iax2 show peers').print_r($r, TRUE);
-            return NULL;
-        }
-        foreach (explode("\n", $r['data']) as $line) {
+        $data = (isset($r['Response']) && $r['Response'] != 'Error' && isset($r['data'])) ? $r['data'] : '';
+        foreach (explode("\n", $data) as $line) {
             //ex: Name/Username    Host                 Mask             Port          Status
             //    512              127.0.0.1       (D)  255.255.255.255  40002         OK (3 ms)
             if (preg_match("/^\s*(.+)\s+((\d{1,3}(\.\d{1,3}){1,3})|\(null\))\s+\(\D\)\s+\d{1,3}(\.\d{1,3}){1,3}\s+\d+\s+\(?\D?\)?\s+(\D+)/",$line,$arrToken)) {
@@ -252,60 +246,36 @@ class Applet_CommunicationActivity
         }
 
         // 4.- get pjsip
-        $pjsip_trunk_registration_status = array();
         $r = $astman->Command('pjsip show registrations');
         if (!isset($r['Response']) || $r['Response'] == 'Error') {
-            $this->errMsg = _tr('(internal) failed to run ami:pjsip show endpoints').print_r($r, TRUE);
+            $this->errMsg = _tr('(internal) failed to run ami:pjsip show registrations').print_r($r, TRUE);
             return NULL;
         }
-        $start=0;
-        foreach (explode("\n", $r['data']) as $line) {
-            if($start==1) {
-                if(trim($line)=="") continue;
-                $partes = preg_split("/\s+/",$line);
-                if($partes[0]=='Objects') continue;
-                $pjsip_trunk_registration_status[$partes[1]] = $partes[2];
-            }
-            if(preg_match("/^==========/",$line)) {
-                $start=1;
-            }
-        }
- 
+        $pjsip_trunk_registration_status = DashboardHelper::parsePjsipRegistrations(isset($r['data']) ? $r['data'] : '');
+
         $r = $astman->Command('pjsip show endpoints');
         if (!isset($r['Response']) || $r['Response'] == 'Error') {
             $this->errMsg = _tr('(internal) failed to run ami:pjsip show endpoints').print_r($r, TRUE);
             return NULL;
         }
-        $start=0;
-        foreach (explode("\n", $r['data']) as $line) {
-            if($start==1) {
-                if(preg_match("/^Endpoint/",$line)) {
-                    if(preg_match("/dummy_endpoint/",$line)) { continue; }
-                    $partes = preg_split("/\s+/",$line);
-                    if(in_array($partes[1],$arrTrunks)) {
-                        if(isset($pjsip_trunk_registration_status[$partes[1]])) {
-                            if($pjsip_trunk_registration_status[$partes[1]]=='Registered') {
-                                $arrActivity["pjsip"]["trunk"]["ok"]++;
-                            } else {
-                                $arrActivity["pjsip"]["trunk"]["no_ok"]++;
-                            }
-                        } else {
-                            $arrActivity["pjsip"]["trunk"]["unknown"]++;
-                        }
+        foreach (DashboardHelper::parsePjsipEndpoints(isset($r['data']) ? $r['data'] : '') as $endpoint => $state) {
+            if (in_array($endpoint, $arrTrunks)) {
+                if (isset($pjsip_trunk_registration_status[$endpoint])) {
+                    if ($pjsip_trunk_registration_status[$endpoint] == 'Registered') {
+                        $arrActivity["pjsip"]["trunk"]["ok"]++;
                     } else {
-                        if($partes[2]=='Unavailable') {
-                            $arrActivity["pjsip"]["ext"]["no_ok"]++;
-                        } else {
-                            $arrActivity["pjsip"]["ext"]["ok"]++;
-                        }
+                        $arrActivity["pjsip"]["trunk"]["no_ok"]++;
                     }
+                } else {
+                    $arrActivity["pjsip"]["trunk"]["unknown"]++;
                 }
-            }
-            if(preg_match("/^==========/",$line)) {
-                $start=1;
+            } elseif ($state == 'Unavailable') {
+                $arrActivity["pjsip"]["ext"]["no_ok"]++;
+            } else {
+                $arrActivity["pjsip"]["ext"]["ok"]++;
             }
         }
- 
+
         return $arrActivity;
     }
 
@@ -322,7 +292,7 @@ class Applet_CommunicationActivity
             $this->errMsg = _tr('(internal) failed to run ami:core show channels').print_r($r, TRUE);
         	return NULL;
         }
-        foreach (explode("\n", $r['data']) as $line) {
+        foreach (explode("\n", isset($r['data']) ? $r['data'] : '') as $line) {
         	$regs = NULL;
             if (strpos($line, 's@macro-dialout') !== FALSE) {
         		$arrChann['external_calls']++;
@@ -346,7 +316,7 @@ class Applet_CommunicationActivity
             $this->errMsg = _tr('(internal) failed to run ami:queue show').print_r($r, TRUE);
             return NULL;
         }
-        foreach (explode("\n", $r['data']) as $line) {
+        foreach (explode("\n", isset($r['data']) ? $r['data'] : '') as $line) {
             $regs = NULL;
             if (preg_match('/^(\d+)\s*has (\d+)/', $line, $regs))
                 $arrQue[$regs[1]] = (int)$regs[2];
@@ -364,8 +334,8 @@ class Applet_CommunicationActivity
 
         if(is_array($arrTrunks) & count($arrTrunks)>0){
             foreach($arrTrunks as $key => $trunk){
-                $tmp = explode("/",$trunk[1]);
-                $trunks[] = $tmp[1];
+                $tmp = explode("/", (string)$trunk[1], 2);
+                if (isset($tmp[1])) $trunks[] = $tmp[1];
             }
         }
         return $trunks;
@@ -379,6 +349,7 @@ class Applet_CommunicationActivity
         );
 
         foreach (array_keys($muestrared_1['interface']) as $dev) {
+            if (!isset($muestrared_2['interface'][$dev])) continue;
         	$actividad['rx_bytes'] += $this->_info_sistema_diff_stat(
                 $muestrared_1['interface'][$dev]['rx_bytes'],
                 $muestrared_2['interface'][$dev]['rx_bytes']);
@@ -387,6 +358,7 @@ class Applet_CommunicationActivity
                 $muestrared_2['interface'][$dev]['tx_bytes']);
         }
         $intervalo = $muestrared_2['timestamp'] - $muestrared_1['timestamp'];
+        if ($intervalo <= 0) $intervalo = 1;
         $actividad['rx_bytes'] = number_format((($actividad['rx_bytes'] / 1000.0) / $intervalo), 2);
         $actividad['tx_bytes'] = number_format((($actividad['tx_bytes'] / 1000.0) / $intervalo), 2);
 
@@ -399,9 +371,13 @@ class Applet_CommunicationActivity
             'timestamp' =>  microtime(TRUE),
             'interface' =>  array(),
         );
-        foreach (file('/proc/net/dev') as $s) {
-            if (preg_match('/^([\w-]+):(.+)$/', trim($s), $regs)) {
-                if (strpos($regs[1], 'eth') === 0 || strpos($regs[1], 'mv-') === 0) {
+        $lineas = @file('/proc/net/dev');
+        if (!is_array($lineas)) $lineas = array();
+        foreach ($lineas as $s) {
+            $regs = NULL;
+            if (preg_match('/^([\w.@-]+):(.+)$/', trim($s), $regs)) {
+                // EL10 uses predictable names (ens3, enp0s3, eno1), not only eth*
+                if (DashboardHelper::isTrafficInterface($regs[1])) {
                     $campos = preg_split('/\s+/', trim($regs[2]));
                     $muestra['interface'][$regs[1]] = array(
                         'rx_bytes'      =>  $campos[0],

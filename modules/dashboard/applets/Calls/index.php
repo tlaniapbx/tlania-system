@@ -22,7 +22,7 @@
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 global $arrConf;
-require_once "modules/{$module_name}/libs/Applet_ReportForExtension.class.php";
+require_once dirname(__DIR__, 2).'/libs/Applet_ReportForExtension.class.php';
 
 define('MAX_CALL_RECORDS', 8);
 

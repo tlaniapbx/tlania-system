@@ -22,6 +22,7 @@
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 require_once "libs/paloSantoGraphImage.lib.php";
+require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_HardDrives
 {
@@ -36,19 +37,16 @@ class Applet_HardDrives
             'message'   =>  '(no message)',
         );
 
-        // Intento de ejecutar los comandos en paralelo
-        $pipe_hdmodel = popen('/usr/bin/issabel-helper hdmodelreport', 'r');
-        
         $fastgauge = $this->_getFastGraphics();
 
         // Recolectar la información de particiones
-        $output = $retval = NULL;
-        exec('/bin/df -P /etc/fstab', $output, $retval);
+        $output = NULL;
+        DashboardHelper::runCommand(array('df', '-P', '--', '/etc/fstab'), $output);
         $part = array();
         $regexp = "!^([/-_\.[:alnum:]|-]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d{1,3}%)\s+([/-_\.[:alnum:]]+)$!";
-        foreach ($output as $linea) {
+        foreach (explode("\n", (string)$output) as $linea) {
             $regs = NULL;
-            if (preg_match($regexp, $linea, $regs)) {
+            if (preg_match($regexp, trim($linea), $regs) && $regs[2] > 0) {
                 $particion = array(
                     'dispositivo'               =>  $regs[1],
                     'num_bloques_total'         =>  $regs[2],
@@ -60,14 +58,16 @@ class Applet_HardDrives
                 $part[] = $particion;
             }
         }
-        
+
         // Recolectar la información acumulada de modelos de partición
-        while ($s = fgets($pipe_hdmodel)) {
+        $hdmodel = array();
+        $output = NULL;
+        DashboardHelper::runCommand(array('/usr/bin/issabel-helper', 'hdmodelreport'), $output);
+        foreach (explode("\n", (string)$output) as $s) {
             $s = trim($s); $l = explode(' ', $s, 2);
             if (count($l) > 1) $hdmodel[$l[0]] = $l[1];
         }
-        pclose($pipe_hdmodel);
-        
+
         $partdata = array();
         foreach ($part as $particion) {
             $sTotalGB = number_format($particion['num_bloques_total'] / 1024 / 1024, 2);
@@ -167,15 +167,16 @@ class Applet_HardDrives
             ),
         );
         
-        $pipe_dirspace = popen('/usr/bin/issabel-helper dirspacereport', 'r');
-        while ($s = fgets($pipe_dirspace)) {
+        $output = NULL;
+        DashboardHelper::runCommand(array('/usr/bin/issabel-helper', 'dirspacereport'), $output);
+        foreach (explode("\n", (string)$output) as $s) {
             $s = trim($s); $l = explode(' ', $s);
-            if (count($l) > 1 && isset($listaReporteDir[$l[0]]))
+            if (count($l) > 2 && isset($listaReporteDir[$l[0]])) {
                 $listaReporteDir[$l[0]]['use'] = $l[1]." "._tr('Used');
                 $listaReporteDir[$l[0]]['avail'] = $l[2]." "._tr('Available');
+            }
         }
-        pclose($pipe_dirspace);
-        
+
         $smarty->assign('listaReporteDir', $listaReporteDir);
 
         $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/HardDrives/tpl";
@@ -188,7 +189,7 @@ class Applet_HardDrives
     
     function handleJSON_graphic($smarty, $module_name, $appletlist)
     {
-        $value = $_REQUEST['percent'];
+        $value = isset($_REQUEST['percent']) ? $_REQUEST['percent'] : NULL;
         if (!is_numeric($value)) return;
         
         $result = array();

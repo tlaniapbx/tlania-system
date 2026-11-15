@@ -23,17 +23,16 @@
   $Id: index.php, Tue 19 Sep 2023 02:42:39 PM EDT, nicolas@issabel.com
 */
 
+require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
+
 class Applet_ProcessesStatus
 {
-    private $_initscript_cache = NULL;
-    
     function handleJSON_getContent($smarty, $module_name, $appletlist)
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
          * que otras operaciones ajax puedan funcionar. */
-        $issabeluser = $_SESSION['issabel_user'];
         session_commit();
-        
+
         $respuesta = array(
             'status'    =>  'success',
             'message'   =>  '(no message)',
@@ -126,20 +125,11 @@ class Applet_ProcessesStatus
         );
 
         $acciones = array('start', 'restart', 'stop', 'on', 'off');
-        $servicios = array(
-            'Asterisk'  =>  'asterisk',            
-            'OpenFire'  =>  'openfire',            
-            'Prosody'   =>  'prosody',            
-            'Hylafax'   =>  'hylafax',
-            'Postfix'   =>  'postfix',
-            'MySQL'     =>  'mysqld',
-            'Apache'    =>  'httpd',
-            'Dialer'    =>  'issabeldialer',
-        );
         if (!isset($_REQUEST['process'])) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Invalid request');
-        } elseif (!in_array($_REQUEST['process'], array_keys($servicios))) {
+        } elseif (!is_string($_REQUEST['process']) ||
+            !isset(self::$_serviceList[$_REQUEST['process']])) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Invalid service');
         } elseif (!in_array($sAccion, $acciones)) {
@@ -161,21 +151,25 @@ class Applet_ProcessesStatus
                 } else {
                     $flag = 0;
                     $sServicio = $_REQUEST['process'];
-                    $output = $retval = NULL;
+                    // Unit name comes from the fixed list above, never from the request
+                    $sUnit = $this->_unitForService($sServicio);
                     if (($sAccion == 'off') || ($sAccion == 'on')) {
-                        exec('/usr/bin/issabel-helper rchkconfig --level 3 '.
-                            escapeshellarg($servicios[$sServicio]).' '.
-                            escapeshellarg($sAccion), $output, $retval);    
-                
-                        $arrServices = $this->getStatusServices();  
-                        if ((($arrServices[$sServicio]["status_service"] == "Shutdown") && ($sAccion == 'on')) ||
-                            (($arrServices[$sServicio]["status_service"] == "OK") && ($sAccion == 'off')))
+                        DashboardHelper::runCommand(array('/usr/bin/issabel-helper',
+                            'rchkconfig', '--level', '3', $sUnit, $sAccion));
+
+                        $arrServices = $this->getStatusServices();
+                        $sEstado = isset($arrServices[$sServicio]) ? $arrServices[$sServicio]['status_service'] : 'Not_exists';
+                        if ((($sEstado == "Shutdown") && ($sAccion == 'on')) ||
+                            (($sEstado == "OK") && ($sAccion == 'off')))
                             $sAccion = ($sAccion == 'off') ? 'stop' : 'start';
                         else
                             $flag = 1;
                     }
+                    /* generic-cloexec (framework) runs systemctl <action> <unit>
+                     * with extra descriptors closed; sudoers allows /sbin/service. */
                     if ($flag != 1)
-                        exec('sudo -u root service generic-cloexec '.$servicios[$sServicio].' '.$sAccion.' 1>/dev/null 2>/dev/null');
+                        DashboardHelper::runCommand(array('sudo', '-n', '-u', 'root',
+                            '/sbin/service', 'generic-cloexec', $sUnit, $sAccion));
                 }
             }
         }
@@ -185,134 +179,58 @@ class Applet_ProcessesStatus
         return $json->encode($respuesta);
     }
 
+    /* Services shown in the applet: name => (unit candidates, label, optional).
+     * Optional services are listed only when their unit is installed (D6). */
+    private static $_serviceList = array(
+        'Asterisk'  =>  array(array('asterisk'),            'Telephony Service',         FALSE),
+        'OpenFire'  =>  array(array('openfire'),            'Instant Messaging Service', TRUE),
+        'Prosody'   =>  array(array('prosody'),             'Instant Messaging Service', TRUE),
+        'Hylafax'   =>  array(array('hylafax'),             'Fax Service',               TRUE),
+        'Postfix'   =>  array(array('postfix'),             'Email Service',             FALSE),
+        'MySQL'     =>  array(array('mariadb', 'mysqld'),   'Database Service',          FALSE),
+        'Apache'    =>  array(array('httpd'),               'Web Server',                FALSE),
+        'Dialer'    =>  array(array('issabeldialer'),       'Call Center CE',            TRUE),
+    );
+
+    /* Installed unit for a service key, or the first candidate name. */
+    private function _unitForService($sServicio)
+    {
+        $candidates = self::$_serviceList[$sServicio][0];
+        $unit = DashboardHelper::findUnit($candidates);
+        return is_null($unit) ? $candidates[0] : $unit;
+    }
+
     private function getStatusServices()
-    {   // file pid service asterisk    is /var/run/asterisk/asterisk.pid
-        // file pid service openfire    is /var/run/openfire.pid
-        // file pid service hylafax     no founded but name services are hfaxd and faxq
-        // file pid service iaxmodem    is /var/run/iaxmodem.pid
-        // file pid service postfix     is /var/spool/postfix/pid/master.pid (can't to access to file by own permit,is better to use by CMD the serviceName is master)
-        // file pid service mysql       is /var/run/mysqld/mysqld.pid (can't to access to file by own permit,is better to use by CMD the serviceName is mysqld)
-        // file pid service apache      is /var/run/httpd.pid
-
-        $arrSERVICES["Asterisk"]["status_service"] = $this->_existPID_ByFile("/var/run/asterisk/asterisk.pid","asterisk");
-        $arrSERVICES["Asterisk"]["activate"] = $this->_isActivate("asterisk");
-        $arrSERVICES["Asterisk"]["name_service"]   = "Telephony Service";
-        if($this->_existPID_ByFile("/var/run/openfire.pid","openfire") <> 'Not_exists') {
-            $arrSERVICES["OpenFire"]["status_service"] = $this->_existPID_ByFile("/var/run/openfire.pid","openfire");
-            $arrSERVICES["OpenFire"]["activate"] = $this->_isActivate("openfire");
-            $arrSERVICES["OpenFire"]["name_service"]   = "Instant Messaging Service";
-        } else if ($this->_existPID_ByFile("/var/run/prosody/prosody.pid","prosody") <> 'Not_exists'){
-            $arrSERVICES["Prosody"]["activate"] = $this->_isActivate("prosody");
-            $arrSERVICES["Prosody"]["status_service"] = $this->_existPID_ByFile("/var/run/prosody/prosody.pid","prosody");
-            $arrSERVICES["Prosody"]["name_service"]   = "Instant Messaging Service";
-        } else {
-            $arrSERVICES["OpenFire"]["status_service"] = $this->_existPID_ByFile("/var/run/openfire.pid","openfire");
-            $arrSERVICES["OpenFire"]["activate"] = $this->_isActivate("openfire");
-            $arrSERVICES["OpenFire"]["name_service"]   = "Instant Messaging Service";
+    {
+        $installed = array();
+        foreach (self::$_serviceList as $key => $info) {
+            $unit = DashboardHelper::findUnit($info[0]);
+            if (is_null($unit) && $info[2]) continue;
+            $installed[$key] = $unit;
         }
+        // Only one instant messaging server is shown
+        if (isset($installed['OpenFire'])) unset($installed['Prosody']);
 
-        $arrSERVICES["Hylafax"]["status_service"]  = $this->getStatusHylafax();
-        $arrSERVICES["Hylafax"]["activate"]        = $this->_isActivate("hylafax");
-        $arrSERVICES["Hylafax"]["name_service"]    = "Fax Service";
-/*
-        $arrSERVICES["IAXModem"]["status_service"] = $this->_existPID_ByFile("/var/run/iaxmodem.pid","iaxmodem");
-        $arrSERVICES["IAXModem"]["name_service"]   = "IAXModem Service";
-*/
-        $arrSERVICES["Postfix"]["status_service"]  = $this->_existPID_ByCMD("master","postfix");
-        $arrSERVICES["Postfix"]["activate"]        = $this->_isActivate("postfix");
-        $arrSERVICES["Postfix"]["name_service"]    = "Email Service";
+        $units = array_values(array_filter($installed, 'is_string'));
+        $active = DashboardHelper::systemctlQuery('is-active', $units);
+        $enabled = DashboardHelper::systemctlQuery('is-enabled', $units);
 
-        $arrSERVICES["MySQL"]["status_service"]    = $this->_existPID_ByCMD("mysqld",array("mysqld", "mariadb"));
-        $arrSERVICES["MySQL"]["activate"]      = $this->_isActivate("mysqld");
-        $arrSERVICES["MySQL"]["name_service"]      = "Database Service";
-
-        $arrSERVICES["Apache"]["status_service"]   = $this->_existPID_ByCMD('httpd',"httpd");
-        $arrSERVICES["Apache"]["activate"]     = $this->_isActivate("httpd");
-        $arrSERVICES["Apache"]["name_service"]     = "Web Server";
-
-        // Call center dialer, listed only when the call center is installed
-        if ($this->_existService("issabeldialer")) {
-            $arrSERVICES["Dialer"]["status_service"]   = $this->_existPID_ByFile("/opt/issabel/dialer/dialerd.pid","issabeldialer");
-            $arrSERVICES["Dialer"]["activate"]     = $this->_isActivate("issabeldialer");
-            $arrSERVICES["Dialer"]["name_service"]     = "Call Center CE";
+        $arrSERVICES = array();
+        foreach ($installed as $key => $unit) {
+            if (is_null($unit)) {
+                $status = 'Not_exists';
+            } else {
+                $state = isset($active[$unit]) ? $active[$unit] : 'unknown';
+                $status = in_array($state, array('active', 'reloading', 'activating')) ? 'OK' : 'Shutdown';
+            }
+            $arrSERVICES[$key] = array(
+                'status_service'    =>  $status,
+                'activate'          =>  (!is_null($unit) && isset($enabled[$unit]) &&
+                    in_array($enabled[$unit], array('enabled', 'enabled-runtime', 'alias'))) ? 1 : 0,
+                'name_service'      =>  self::$_serviceList[$key][1],
+            );
         }
-
         return $arrSERVICES;
     }
-
-    private function _existPID_ByFile($filePID, $nameService)
-    {
-        if (!$this->_existService($nameService)) return "Not_exists";
-        if (file_exists($filePID)) {
-            $pid = trim(file_get_contents($filePID));
-            return (is_dir("/proc/$pid")) ? 'OK' : 'Shutdown';
-        }
-        return "Shutdown";
-    }
-
-    private function _existPID_ByCMD($serviceName, $nameService)
-    {
-        if (!is_array($nameService)) $nameService = array($nameService);
-        if (!$this->_existService($nameService)) return "Not_exists";
-        foreach (explode(' ', trim(`/sbin/pidof $serviceName`)) as $pid) {
-            if (ctype_digit($pid) && (is_dir("/proc/$pid"))) return 'OK';
-        }
-        return 'Shutdown';
-    }
-
-    private function _existService($nameService)
-    {
-        if (!is_array($nameService)) $nameService = array($nameService);
-        foreach ($nameService as $ns) {
-            if (file_exists("/etc/systemd/system/{$ns}.service"))
-                return TRUE;
-            if (file_exists("/usr/lib/systemd/system/{$ns}.service"))
-                return TRUE;
-            if (file_exists("/etc/rc.d/init.d/{$ns}"))
-                return TRUE;
-        }
-        return FALSE;
-    }
-
-    private function _isActivate($process)
-    {
-        if (!is_array($this->_initscript_cache)) {
-            $this->_initscript_cache = array();
-            
-            // Esta lista asume systemd
-            foreach (glob('/etc/systemd/system/multi-user.target.wants/*.service') as $path) {
-                $regs = NULL;
-                if (preg_match('|([^/]+)\.service$|', $path, $regs))
-                    $this->_initscript_cache[] = $regs[1];
-            }
-            foreach (glob('/usr/lib/systemd/system/*.service') as $path) {
-                $regs = NULL;
-                if (preg_match('|([^/]+)\.service$|', $path, $regs))
-                    $this->_initscript_cache[] = $regs[1];
-            }
-            
-            // Esta lista asume scripts SysV
-            foreach (glob('/etc/rc3.d/S*') as $path) {
-                $regs = NULL;
-                if (preg_match('|/S\d+(\S+)$|', $path, $regs))
-                    $this->_initscript_cache[] = $regs[1];
-            }
-        }
-
-        return in_array($process, $this->_initscript_cache) ? 1 : 0;
-    }
-
-    private function getStatusHylafax()
-    {
-        $status_hfaxd = $this->_existPID_ByCMD("hfaxd","hylafax");
-        $status_faxq  = $this->_existPID_ByCMD("faxq","hylafax");
-        if($status_hfaxd == "OK" && $status_faxq == "OK")
-            return "OK";
-        elseif($status_hfaxd == "Shutdown" && $status_faxq == "Shutdown")
-            return "Shutdown";
-        elseif($status_hfaxd == "Not_exists" && $status_faxq == "Not_exists")
-            return "Not_exists";
-    }
-
 }
 ?>

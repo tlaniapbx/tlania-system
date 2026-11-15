@@ -23,5 +23,7 @@
 global $arrLangModule;
 $arrLangModule = array(
     "You don't recibed emails" => "No ha recibido correos.",
+    "IMAP support not installed" => "No está instalado el soporte IMAP",
+    "Email service not installed" => "El servicio de correo no está instalado",
 );
 ?>
