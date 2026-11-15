@@ -31,7 +31,8 @@ try {
     $spans = $sth->fetchAll(PDO::FETCH_ASSOC);
     
     foreach ($spans as $span) {
-        $sArchivo = "/etc/wanpipe/wanpipe{$span['span_num']}.conf";
+        // span_num comes from a database the web user can write
+        $sArchivo = '/etc/wanpipe/wanpipe'.(int)$span['span_num'].'.conf';
         if (file_exists($sArchivo)) {
             $input = file($sArchivo);
             $output = array();
@@ -59,6 +60,7 @@ try {
     }
 } catch (PDOException $e) {            
     $bExito = FALSE;
-    fprintf(STDERR, "ERR: failed to query fixed IPs for DHCP - %s\n", $e->getMessage());
+    fprintf(STDERR, "ERR: failed to query span media types - %s\n", $e->getMessage());
+    exit(1);
 }
 ?>

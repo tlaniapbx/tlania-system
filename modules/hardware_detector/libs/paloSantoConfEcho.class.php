@@ -75,7 +75,7 @@ class paloSantoConfEcho {
 
     function getEchoCancellerByIdCard($id_card)
     {
-        $query = "SELECT num_port, name_port, echocanceller FROM echo_canceller WHERE id_card=$id_card";
+        $query = "SELECT num_port, name_port, echocanceller FROM echo_canceller WHERE id_card=".(int)$id_card;
         
         $result=$this->_DB->fetchTable($query, true);
 
@@ -95,7 +95,7 @@ class paloSantoConfEcho {
 
     function getEchoCancellerByIdCard2($id_card)
     {
-        $query = "SELECT num_port, name_port, echocanceller FROM echo_canceller WHERE id_card=$id_card";
+        $query = "SELECT num_port, name_port, echocanceller FROM echo_canceller WHERE id_card=".(int)$id_card;
         
         $result=$this->_DB->fetchTable($query, true);
 
@@ -108,7 +108,7 @@ class paloSantoConfEcho {
     }
 
     function getCardParameterById($id_card){
-        $query = "SELECT * FROM card WHERE id_card=$id_card";
+        $query = "SELECT * FROM card WHERE id_card=".(int)$id_card;
 
         $result=$this->_DB->getFirstRowQuery($query,true);
 

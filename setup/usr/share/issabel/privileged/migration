@@ -22,40 +22,84 @@
 */
 
 require_once 'Console/Getopt.php';
-$cg = new Console_Getopt();
-$allowedShortOptions = "d";
-$args = $cg->readPHPArgv();
-$ret = $cg->getopt($args, $allowedShortOptions);
 
-if (PEAR::isError($ret)) {
-    error_exit($ret->getMessage()."\n");
+/* Runs the Elastix/FreePBX migration scripts on a backup tarball kept in the
+ * backup directory. Invoked as root through issabel-helper: the backup name is
+ * untrusted. It must be a plain file name (or an absolute path) that resolves
+ * to a regular file directly inside the backup directory, and it reaches the
+ * migration script as a single argv element, never through a shell. */
+define('MIGRATION_BACKUP_DIR', '/var/www/backup');
+define('MIGRATION_SCRIPT_DIR', '/usr/sbin');
+
+function migration_main()
+{
+    $cg = new Console_Getopt();
+    $args = $cg->readPHPArgv();
+    $ret = $cg->getopt($args, 'd');
+    if (PEAR::isError($ret)) {
+        error_exit($ret->getMessage()."\n");
+    }
+
+    $bDahdi = FALSE;
+    foreach ($ret[0] as $o) {
+        if ($o[0] == 'd') $bDahdi = TRUE;
+    }
+    if (count($ret[1]) != 1) error_exit("No file specified\n");
+
+    $sReal = migration_resolve_backup($ret[1][0], MIGRATION_BACKUP_DIR);
+    if ($sReal === FALSE) error_exit("Invalid backup file\n");
+
+    $command = migration_command($sReal, $bDahdi);
+    if (function_exists('pcntl_exec')) {
+        pcntl_exec($command[0], array_slice($command, 1));
+        error_exit("Failed to run {$command[0]}\n");
+    }
+    $proc = proc_open($command, array(0 => STDIN, 1 => STDOUT, 2 => STDERR), $pipes);
+    if (!is_resource($proc)) error_exit("Failed to run {$command[0]}\n");
+    return proc_close($proc);
 }
 
-$opts = $ret[0];
+/**
+ * Validate an untrusted backup name and return the real path of the backup
+ * file, or FALSE. Accepts a bare name or an absolute path; either way the file
+ * must be a regular file (not a symlink) directly inside $sBackupDir.
+ */
+function migration_resolve_backup($sName, $sBackupDir)
+{
+    if (!is_string($sName) || $sName === '') return FALSE;
+    $sBase = basename($sName);
+    if ($sName !== $sBase && $sName !== rtrim($sBackupDir, '/').'/'.$sBase) return FALSE;
+    if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz)$/', $sBase)) return FALSE;
 
-$dahdi='';
-if (sizeof($opts) > 0) {
-    foreach ($opts as $o) {
-        switch ($o[0]) { 
-            case 'd':
-               $dahdi=' -d ';
-               break;
-        }
+    $sDir = realpath($sBackupDir);
+    if ($sDir === FALSE) return FALSE;
+    $sPath = $sDir.'/'.$sBase;
+    if (is_link($sPath) || !is_file($sPath)) return FALSE;
+    $sReal = realpath($sPath);
+    if ($sReal === FALSE || dirname($sReal) !== $sDir) return FALSE;
+    return $sReal;
+}
+
+// argv of the migration script for a validated backup path
+function migration_command($sReal, $bDahdi)
+{
+    $sScript = preg_match('/\.tgz$/', $sReal)
+        ? MIGRATION_SCRIPT_DIR.'/issabel_migration_fpbx.sh'
+        : MIGRATION_SCRIPT_DIR.'/issabel_migration.sh';
+    $command = array($sScript);
+    if ($bDahdi) $command[] = '-d';
+    $command[] = '-b';
+    $command[] = $sReal;
+    return $command;
+}
+
+if (!function_exists('error_exit')) {
+    function error_exit($sMsg, $errorcode = 1)
+    {
+        fwrite(STDERR, $sMsg);
+        exit($errorcode);
     }
 }
 
-$file = $ret[1][0];
-
-if($file=='') { echo "No file specified"; exit(1); }
-
-if (preg_match('/.tgz/',$file)) {
-    passthru("/usr/sbin/issabel_migration_fpbx.sh $dahdi -b $file");
-} else {
-    passthru("/usr/sbin/issabel_migration.sh $dahdi -b $file");
-}
-
-function error_exit($sMsg, $errorcode = 1)
-{
-    fwrite(STDERR, $sMsg);
-    exit($errorcode);
-}
+// Main code runs last so that the conditionally declared error_exit() exists
+if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(migration_main());

@@ -23,6 +23,7 @@
 */
 include_once "libs/paloSantoConfig.class.php";
 include_once "libs/paloSantoGrid.class.php";
+include_once dirname(__FILE__)."/libs/backupFiles.lib.php";
 
 function _moduleContent(&$smarty, $module_name)
 {
@@ -149,8 +150,8 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     $arrData = null;
 
     $core_dir=dirname(__FILE__)."/../../admin/modules/core/module.xml";
-    $xml = simplexml_load_string(file_get_contents($core_dir));
-    $issabelPBX_current_version = $xml->version;
+    $xml = is_readable($core_dir) ? @simplexml_load_file($core_dir) : FALSE;
+    $issabelPBX_current_version = ($xml !== FALSE) ? (string)$xml->version : '';
     $partes = explode(".",$issabelPBX_current_version);
     $issabelPBX_current_version = implode(".",array_slice($partes,0,2));
 
@@ -165,11 +166,11 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
             $migrateold  = 0;
             $decrypt=0;
 
-            $dirarchi = $dir_backup."/".$nombre_archivo;
-            if(is_file($dirarchi)) {
+            $dirarchi = backup_restore_resolve($dir_backup, $nombre_archivo);
+            if($dirarchi !== FALSE) {
 
-                $versions = `tar Oxvf $dirarchi backup/versions.xml`;
-                $manifest = `tar Oxvf $dirarchi ./manifest`;
+                $versions = backup_restore_tar_member($dirarchi, 'backup/versions.xml');
+                $manifest = backup_restore_tar_member($dirarchi, './manifest');
 
                 if(preg_match("/freepbx/",$versions)) {
                     $migrate=1;
@@ -183,28 +184,27 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
                 }
 
                 // Get the backup issabelPBX version
-                $xml = simplexml_load_string($versions);
-                $i=0;
-                $checkidx=0;
-                foreach($xml->program as $idx) { 
-                    foreach($xml->program[$i]->attributes() as $a => $b) {
-                        if($a=='id' && $b=='issabelpbx') {
-                            $checkidx = $i;
+                $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
+                if ($xml !== FALSE && isset($xml->program)) {
+                    $issabelPBX_backup_version = '';
+                    foreach ($xml->program as $program) {
+                        if ((string)$program['id'] == 'issabelpbx') {
+                            $issabelPBX_backup_version = (string)$program['ver'];
                         }
                     }
-                    $i++;
-                }
-                $issabelPBX_backup_version = $xml->program[$checkidx]->attributes()->ver;
-                $partes = explode(".",$issabelPBX_backup_version);
-                $issabelPBX_backup_version = implode(".",array_slice($partes,0,2));
-                if(version_compare($issabelPBX_backup_version,$issabelPBX_current_version,'!=')) {
-                    $migrateold = 1;
+                    $partes = explode(".",$issabelPBX_backup_version);
+                    $issabelPBX_backup_version = implode(".",array_slice($partes,0,2));
+                    if(version_compare($issabelPBX_backup_version,$issabelPBX_current_version,'!=')) {
+                        $migrateold = 1;
+                    }
                 }
 
             }
             
-            $arrTmp[0] = "<input type='checkbox' name='chk[".$nombre_archivo."]' id='chk[".$nombre_archivo."]'/>";
-            $arrTmp[1] = "<a href='?menu=$module_name&action=download_file&file_name=$nombre_archivo&rawmode=yes'>$nombre_archivo</a>";
+            $nombre_html = htmlspecialchars($nombre_archivo, ENT_QUOTES, 'UTF-8');
+            $arrTmp = array();
+            $arrTmp[0] = "<input type='checkbox' name='chk[".$nombre_html."]' id='chk[".$nombre_html."]'/>";
+            $arrTmp[1] = "<a href='?menu=$module_name&action=download_file&file_name=".rawurlencode($nombre_archivo)."&rawmode=yes'>$nombre_html</a>";
             $fecha="";
             // se parsea el archivo para obtener la fecha
             if(preg_match("/\w*-\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}-\w{2}\.\w*/",$nombre_archivo)){ //issabelbackup-20110720122759-p7.tar
@@ -230,15 +230,15 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
 
             $arrTmp[2] = $fecha;
             if($migrate==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_archivo."]' value='"._tr('Migrate from Elastix')."' class='button' />";
+                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Elastix')."' class='button' />";
             } elseif($migratefpbx==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_archivo."]' value='"._tr('Migrate from FreePBX')."' class='button' />";
+                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from FreePBX')."' class='button' />";
             } elseif($migrateold==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_archivo."]' value='"._tr('Migrate from Issabel 4')."' class='button' />";
+                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Issabel 4')."' class='button' />";
             } elseif($decrypt==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_decrypt[".$nombre_archivo."]' value='"._tr('Decrypt')."' class='button' />";
+                $arrTmp[3] = "<input type='submit' name='submit_decrypt[".$nombre_html."]' value='"._tr('Decrypt')."' class='button' />";
             } else {
-                $arrTmp[3] = "<input type='submit' name='submit_restore[".$nombre_archivo."]' value='"._tr('Restore')."' class='button' />";
+                $arrTmp[3] = "<input type='submit' name='submit_restore[".$nombre_html."]' value='"._tr('Restore')."' class='button' />";
             }
             $arrData[] = $arrTmp;
         }
@@ -436,7 +436,9 @@ function migrate_form($smarty, $local_templates_dir, $path_backup, $module_name)
 function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     global $arrConf;
+    $pDB = new paloDB($arrConf['dsn_conn_database']);
     $smarty->assign("module", $module_name);
+    $filename = isset($_REQUEST['filename']) ? (string)$_REQUEST['filename'] : '';
     if(isset($_POST["submit_decrypt"])) {
         $arr = array_keys($_POST["submit_decrypt"]);
         $filename = $arr[0];
@@ -454,38 +456,36 @@ function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
     //$smarty->assign("mb_message", _tr("Un error por aqui"));
     if(isset($_POST["dodecrypt"])) {
         if (isset($_REQUEST['passphrase']) && isset($_REQUEST['filename'])){
-            $filename = escapeshellarg($_REQUEST['filename']);
-            $filename = substr($filename,1,-1);
-            $filename = $backup_dir."/".$filename;
-            $fileout  = basename ($filename , ".tar.aes256" );
-            $fileout  = $backup_dir."/cloudbackup-".$fileout."-de.tar";
-            $passphrase = escapeshellarg($_REQUEST['passphrase']);
+            $sName = (string)$_REQUEST['filename'];
+            $filename = backup_restore_resolve($backup_dir, $sName);
 
-            if(is_file($filename)) {
-                $cmd  = "/usr/bin/openssl aes-256-cbc -in $filename -out $fileout -d -pass pass:$passphrase";
-                $cmd .= " && rm -f $filename";
-                $cmd .= " 2>&1 || echo \"err_flag\"";
+            if ($filename !== FALSE && preg_match('/\.tar\.aes256$/', $sName)) {
+                $fileout  = basename($filename, ".tar.aes256");
+                $fileout  = $backup_dir."/cloudbackup-".$fileout."-de.tar";
 
-                $file = popen($cmd,"r");
-                while(!feof($file)) {
-                    $line = fgets($file);
-                    if($line == "err_flag\n") {
-                        $error = true;
-                        break;
-                    }
-                    ob_flush();
-                    flush();
+                /* The passphrase goes through stdin, never through argv where
+                 * any local user could read it with ps. */
+                $proc = proc_open(
+                    array('/usr/bin/openssl', 'aes-256-cbc', '-d', '-in', $filename,
+                        '-out', $fileout, '-pass', 'stdin'),
+                    array(0 => array('pipe', 'r'), 1 => array('file', '/dev/null', 'w'),
+                        2 => array('file', '/dev/null', 'w')),
+                    $pipes);
+                $error = TRUE;
+                if (is_resource($proc)) {
+                    fwrite($pipes[0], (string)$_REQUEST['passphrase']."\n");
+                    fclose($pipes[0]);
+                    $error = (proc_close($proc) != 0);
                 }
-                pclose($file);
-                if ($error) {               
-                    exec("rm -f $fileout");
+                if ($error) {
+                    if (file_exists($fileout)) unlink($fileout);
                     $smarty->assign("mb_message", _tr("Error!"));
                 } else {
+                    unlink($filename);
                     return report_backup_restore($smarty, $module_name, $local_templates_dir, $backup_dir, $pDB);
                 }
             } else {
-                $smarty->assign("mb_message", $filename._tr("is not a file"));
-                //echo "$filename is not a file;
+                $smarty->assign("mb_message", htmlspecialchars($sName, ENT_QUOTES, 'UTF-8')._tr("is not a file"));
             }
         }
     }
@@ -512,12 +512,10 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
     }
 
     $output = $retval = NULL;
-    exec('tar -xOf '.escapeshellarg("$path_backup/$archivo_post").' backup/a_options.xml',
-        $output, $retval);
-    if ($retval == 0)
+    $sOptions = backup_restore_tar_member("$path_backup/$archivo_post", 'backup/a_options.xml');
+    $xmlDoc = new DOMDocument();
+    if ($sOptions !== '' && @$xmlDoc->loadXML($sOptions))
     {
-        $xmlDoc = new DOMDocument();
-        $xmlDoc->loadXML(implode('', $output));
 
         //copio el archivo en memoria
         $root = $xmlDoc->documentElement;//apunto a el tag raiz
@@ -561,19 +559,17 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     $sArchivoBackup = 'issabelbackup-'.date('YmdHis').'-'.substr(session_id(), 0, 1).substr(session_id(), -1, 1).'.tar';
     $sDirBackup = '/var/www/backup';
     $sOpcionesBackup = implode(',', $clavesSeleccion);
-    $output = $retval = NULL;
-    $sComando = '/usr/bin/issabel-helper backupengine --backup'.
-        " --backupfile $sArchivoBackup".
-        " --tmpdir $sDirBackup".
-        " --components $sOpcionesBackup".
-        ' 2>&1';
-    exec($sComando, $output, $retval);
+    $sOutput = '';
+    $retval = backup_restore_run(array('/usr/bin/issabel-helper', 'backupengine', '--backup',
+        '--backupfile', $sArchivoBackup, '--tmpdir', $sDirBackup,
+        '--components', $sOpcionesBackup), $sOutput, TRUE);
+    $output = explode("\n", rtrim($sOutput, "\n"));
     if ($retval == 0) {
         $smarty->assign('ERROR_MSG', _tr('Backup Complete!').': '.$sArchivoBackup);
     } else {
         $sMensaje = _tr('Could not generate backup file').': '.$sArchivoBackup.'<br/>'.
             _tr('Output follows: ').'<br/><br/>'.
-            implode("<br/>\n", $output);
+            implode("<br/>\n", array_map("htmlspecialchars", $output));
         $smarty->assign('ERROR_MSG', $sMensaje);
     }
 
@@ -596,24 +592,22 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         $smarty->assign('ERROR_MSG', _tr('Choose an option to restore'));
     } elseif (!isset($_POST['backup_file']) || trim($_POST['backup_file']) == '') {
         $smarty->assign('ERROR_MSG', _tr("Backup file path can't be empty"));
-    } elseif (!file_exists($path_backup.'/'.$_POST['backup_file'])) {
+    } elseif (backup_restore_resolve($path_backup, (string)$_POST['backup_file']) === FALSE) {
         $smarty->assign('ERROR_MSG', _tr("File doesn't exist"));
     } else {
         // Ejecución del comando en sí
         $sOpcionesBackup = implode(',', $clavesSeleccion);
-        $output = $retval = NULL;
-        $sComando = '/usr/bin/issabel-helper backupengine --restore'.
-            ' --backupfile '.escapeshellarg($_POST['backup_file']).
-            ' --tmpdir '.escapeshellarg($path_backup).
-            " --components $sOpcionesBackup".
-            ' 2>&1';
-        exec($sComando, $output, $retval);
+        $sOutput = '';
+        $retval = backup_restore_run(array('/usr/bin/issabel-helper', 'backupengine', '--restore',
+            '--backupfile', (string)$_POST['backup_file'], '--tmpdir', $path_backup,
+            '--components', $sOpcionesBackup), $sOutput, TRUE);
+        $output = explode("\n", rtrim($sOutput, "\n"));
         if ($retval == 0) {
             $smarty->assign('ERROR_MSG', _tr('Restore Complete!'));
         } else {
-            $sMensaje = _tr('Could not restore from backup file').': '.$_POST['backup_file'].'<br/>'.
+            $sMensaje = _tr('Could not restore from backup file').': '.htmlspecialchars($_POST['backup_file'], ENT_QUOTES, 'UTF-8').'<br/>'.
                 _tr('Output follows: ').'<br/><br/>'.
-                implode("<br/>\n", $output);
+                implode("<br/>\n", array_map("htmlspecialchars", $output));
             $smarty->assign('ERROR_MSG', $sMensaje);
         }
     }
@@ -835,12 +829,10 @@ function getVersionPrograms_SYSTEM()
 function getVersionPrograms_XML($path_file_backup)
 {
     // Output program versions to stdout
-    $output = $retval = NULL;
-    exec('tar -xOf '.escapeshellarg($path_file_backup).' backup/versions.xml',
-        $output, $retval);
-    if ($retval != 0) return NULL;
+    $sVersions = backup_restore_tar_member($path_file_backup, 'backup/versions.xml');
+    if ($sVersions === '') return NULL;
     $xmlDoc = new DOMDocument();
-    if (!$xmlDoc->loadXML(implode('', $output))) return NULL;
+    if (!@$xmlDoc->loadXML($sVersions)) return NULL;
 
     $arrPrograms = null;
 
@@ -1119,8 +1111,15 @@ function upload_backup_file($smarty, $dir_backup) {
             return;
         }
 
-        if (!move_uploaded_file($_FILES['upload_backup_file']['tmp_name'], $dir_backup."/".$_FILES['upload_backup_file']['name'])) {
+        // never store the upload under the raw client-supplied name
+        $sName = backup_restore_sanitize_upload_name($_FILES['upload_backup_file']['name']);
+        if ($sName === FALSE) {
+            $smarty->assign("mb_message",_tr("Invalid backup filename"));
+            return;
+        }
+        if (!move_uploaded_file($_FILES['upload_backup_file']['tmp_name'], $dir_backup."/".$sName)) {
             $smarty->assign("mb_message",_tr("Problem moving the uploaded file"));
+            return;
         }
 
         $smarty->assign("mb_message",_tr("Upload successfully"));

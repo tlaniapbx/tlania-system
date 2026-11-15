@@ -17,8 +17,40 @@
 # along with this program; if not, write to the Free Software Foundation,
 # Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 
-MYSQLPWD=$(cat /etc/issabel.conf  | grep mysqlrootpwd | cut -d"=" -f2)
-DATADIR="/var/spool/issabel_migration.$(date +%s)"
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+# Runs as root (issabel-helper migration). The MariaDB root password never
+# goes on a command line: mysql/mysqldump read it from a 0600 option file in a
+# private directory under /run (root-only tmpfs) that is removed on exit.
+MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
+    echo "Error: cannot create a private directory in /run"
+    exit 1
+}
+trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
+MYSQLPWD=$(sed -n 's/^mysqlrootpwd=//p' /etc/issabel.conf | head -n 1)
+MYSQL_DEFAULTS=()
+if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
+    # the option file syntax cannot hold both quote characters
+    export MYSQL_PWD=$MYSQLPWD
+else
+    if [[ $MYSQLPWD == *\"* ]]; then _q="'"; else _q='"'; fi
+    ( umask 077
+      printf '[client]\nuser=root\npassword=%s%s%s\n' "$_q" "${MYSQLPWD//\\/\\\\}" "$_q" \
+          > "$MYSQL_CNF_DIR/client.cnf" )
+    MYSQL_DEFAULTS=(--defaults-extra-file="$MYSQL_CNF_DIR/client.cnf")
+fi
+unset MYSQLPWD _q
+mysql() { command mysql "${MYSQL_DEFAULTS[@]}" "$@"; }
+mysqldump() { command mysqldump "${MYSQL_DEFAULTS[@]}" "$@"; }
+
+# Run a command as the asterisk user, argv only
+as_asterisk() { setsid -w runuser -u asterisk -- "$@"; }
+
+DATADIR=$(mktemp -d "/var/spool/issabel_migration.$(date +%s).XXXXXX") || {
+    echo "Error: cannot create the migration work directory"
+    exit 1
+}
 TEMPDB=migration_asterisk_$RANDOM
 #DATADIR="/var/spool/issabel_migration"
 #BACKUPFILE=$1
@@ -27,10 +59,14 @@ alias cp=cp
 alias mv=mv
 
 MYLANG=$(sqlite3 /var/www/db/settings.db "select value from settings where key='language'")
+[[ $MYLANG =~ ^[A-Za-z]{2,3}([_-][A-Za-z]{2,4})?$ ]] || MYLANG=en
 CURDIR=$(pwd)
+LANGFILE="$CURDIR/lang/$MYLANG.lang"
 
+# Translate a message. The language file is web content, so it is loaded by
+# PHP running as asterisk, and the message is passed as an argument.
 print () {
-    php -r "require_once '$CURDIR/lang/$MYLANG.lang'; function tr(\$string) { global \$arrLangModule; echo isset(\$arrLangModule[\$string])?\$arrLangModule[\$string]:\$string; }; tr('$1');"
+    as_asterisk php -r 'if (is_file($argv[1])) include $argv[1]; echo isset($arrLangModule[$argv[2]]) ? $arrLangModule[$argv[2]] : $argv[2];' -- "$LANGFILE" "$1"
 }
 
 function print_usage {
@@ -44,7 +80,7 @@ function print_usage {
 }
 
 function open_backup_file {
-    if ! [ -s $BACKUPFILE ]
+    if ! [ -s "$BACKUPFILE" ]
     then
         print 'No file to restore'
 	echo
@@ -56,8 +92,8 @@ function open_backup_file {
 	echo
         exit 1
     fi
-    mkdir -p $DATADIR
-    tar -xf $BACKUPFILE -C $DATADIR
+    mkdir -p "$DATADIR"
+    tar -xf "$BACKUPFILE" -C $DATADIR
     if [ ! -d $DATADIR/backup ]
     then
         mv $DATADIR/backup* /$DATADIR/backup
@@ -92,13 +128,13 @@ function restore_asterisksql {
     fi
     sed -i -e s/freepbx_settings/issabelpbx_settings/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql
     sed -i -e s/freepbx_log/issabelpbx_log/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql    
-    mysql -uroot -p$MYSQLPWD asterisk < $DATADIR/backup/mysqldb_asterisk/asterisk.sql
-    echo "update issabelpbx_settings set value='http://cloud.issabel.org,http://cloud2.issabel.org',defaultval='http://cloud.issabel.org,http://cloud2.issabel.org' where keyword='MODULE_REPO';" | mysql -uroot -p$MYSQLPWD asterisk
+    mysql -uroot asterisk < $DATADIR/backup/mysqldb_asterisk/asterisk.sql
+    echo "update issabelpbx_settings set value='http://cloud.issabel.org,http://cloud2.issabel.org',defaultval='http://cloud.issabel.org,http://cloud2.issabel.org' where keyword='MODULE_REPO';" | mysql -uroot asterisk
     if ! [ -f $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql ] 
         then
                 return 1
         fi
-    mysql -uroot -p$MYSQLPWD asteriskcdrdb < $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql
+    mysql -uroot asteriskcdrdb < $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql
 }
 
 function restore_asteriskfiles {
@@ -129,7 +165,7 @@ function restore_sqlite_dbs {
     done
     chown -R asterisk:asterisk /var/www/db
     sqlite3 /var/www/db/acl.db "update acl_user set md5_password='$ADMINPWD' where id=1"
-    mysql -uroot -p$MYSQLPWD asterisk -e "UPDATE ampusers SET password_sha1 = sha1('$ADMINPWD') WHERE username='admin'"
+    mysql -uroot asterisk -e "UPDATE ampusers SET password_sha1 = sha1('$ADMINPWD') WHERE username='admin'"
 }
 
 function restore_sounds {
@@ -170,7 +206,7 @@ function restore_endpoint {
     if ! [ -f $DATADIR/backup/endpointconfig.sql ]; then
         return 1
     fi
-    mysql -uroot -p$MYSQLPWD endpointconfig < $DATADIR/backup/endpointconfig.sql 
+    mysql -uroot endpointconfig < $DATADIR/backup/endpointconfig.sql 
 }
 
 function restore_faxes {
@@ -191,7 +227,7 @@ function restore_mail {
     then
                 return 1
         fi
-    mysql -uroot -p$MYSQLPWD roundcubedb < $DATADIR/backup/roundcubedb.sql
+    mysql -uroot roundcubedb < $DATADIR/backup/roundcubedb.sql
 }
 
 function restore_mysqldb {
@@ -199,7 +235,7 @@ function restore_mysqldb {
     then
                 return 1
         fi
-    mysql -uroot -p$MYSQLPWD mysql $DATADIR/backup/mysql.sql
+    mysql -uroot mysql $DATADIR/backup/mysql.sql
 }
 function restore_dahdi {
     if ! [ -f $DATADIR/backup/etc.dahdi.tgz ]
@@ -286,8 +322,8 @@ function keep_files {
     do
         cp  -p $i $DATADIR/$(basename $i).pre
     done
-    mysqldump --opt -uroot -p$MYSQLPWD asterisk > $DATADIR/asterisk.sql.pre
-        mysqldump --opt -uroot -p$MYSQLPWD asteriskcdrdb > $DATADIR/asteriskcdrdb.sql.pre
+    mysqldump --opt -uroot asterisk > $DATADIR/asterisk.sql.pre
+        mysqldump --opt -uroot asteriskcdrdb > $DATADIR/asteriskcdrdb.sql.pre
     cd /
     tar -czf $DATADIR/etc.asterisk.tgz.pre etc/asterisk 2>&1 >/dev/null
     tar -czf $DATADIR/etc.dahdi.tgz.pre etc/dahdi 2>&1 >/dev/null
@@ -314,11 +350,11 @@ function restore_asterisktempsql {
                 return 1
         fi
         MYSQLFILE=$DATADIR/backup/mysqldb_asterisk/asterisk.sql
-        mysql -uroot -p$MYSQLPWD -e "CREATE DATABASE $TEMPDB;"
+        mysql -uroot -e "CREATE DATABASE $TEMPDB;"
         sed -i '/INSERT INTO `cel`/d' $MYSQLFILE
         sed -i '/INSERT INTO `endpoint_basefiles`/d' $MYSQLFILE
         sed -i '/INSERT INTO `soundlang_prompts`/d' $MYSQLFILE
-        mysql -uroot -p$MYSQLPWD $TEMPDB < $MYSQLFILE
+        mysql -uroot $TEMPDB < $MYSQLFILE
 }
 
 function restore_sqlfromtemp {
@@ -333,12 +369,12 @@ function restore_sqlfromtemp {
 
     IFS=' ' read -r -a TABLE_ARRAY <<< "$TABLES"
     for TABLE in "${TABLE_ARRAY[@]}"; do
-        TABLE_COUNT=$(mysql -NB -uroot -p$MYSQLPWD -e "SELECT COUNT(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA LIKE 'asterisk' AND TABLE_TYPE LIKE 'BASE TABLE' AND TABLE_NAME = '$TABLE'")
+        TABLE_COUNT=$(mysql -NB -uroot -e "SELECT COUNT(TABLE_NAME) FROM information_schema.TABLES WHERE TABLE_SCHEMA LIKE 'asterisk' AND TABLE_TYPE LIKE 'BASE TABLE' AND TABLE_NAME = '$TABLE'")
         if [ "$TABLE_COUNT" = "1" ]; then
             echo "Importing $TABLE"
-            COMMON_FIELDS=$(mysql -NB -uroot -p$MYSQLPWD -e "SELECT COLUMN_NAME,count(*) AS common FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA IN ('asterisk','$TEMPDB') AND TABLE_NAME='$TABLE' group by 1 having common=2" | cut -f 1 | xargs | sed 's/ /\`,\`/'g)
-            mysql -uroot -p$MYSQLPWD $TEMPDB -e "TRUNCATE TABLE asterisk.$TABLE;"
-            mysql -uroot -p$MYSQLPWD $TEMPDB -e "INSERT INTO asterisk.$TABLE (\`$COMMON_FIELDS\`) SELECT \`$COMMON_FIELDS\` FROM $TABLE;"
+            COMMON_FIELDS=$(mysql -NB -uroot -e "SELECT COLUMN_NAME,count(*) AS common FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA IN ('asterisk','$TEMPDB') AND TABLE_NAME='$TABLE' group by 1 having common=2" | cut -f 1 | xargs | sed 's/ /\`,\`/'g)
+            mysql -uroot $TEMPDB -e "TRUNCATE TABLE asterisk.$TABLE;"
+            mysql -uroot $TEMPDB -e "INSERT INTO asterisk.$TABLE (\`$COMMON_FIELDS\`) SELECT \`$COMMON_FIELDS\` FROM $TABLE;"
         else
             echo "Skip importing table $TABLE as it does not exist on destination" 
         fi
@@ -482,8 +518,15 @@ else
     echo
 fi
 #update issabel.conf
-AMIPWD=$(echo "select value from issabelpbx_settings where keyword = 'AMPMGRPASS' limit 1" | mysql -s -N -uroot -p$MYSQLPWD asterisk)
-sed -i $(grep -n amiadminpwd /etc/issabel.conf|cut -f1 -d:)"s/.*/amiadminpwd=$AMIPWD/" /etc/issabel.conf
+AMIPWD=$(echo "select value from issabelpbx_settings where keyword = 'AMPMGRPASS' limit 1" | mysql -s -N -uroot asterisk)
+# AMIPWD comes from the restored database: never let it reach sed or a shell
+if [ -n "$AMIPWD" ] && [[ $AMIPWD != *$'\n'* ]]; then
+    ISSABEL_CONF_TMP=$(mktemp /etc/.issabel.conf.XXXXXX) \
+    && AMIPWD=$AMIPWD awk '/^amiadminpwd=/ { print "amiadminpwd=" ENVIRON["AMIPWD"]; next } { print }' \
+        /etc/issabel.conf > "$ISSABEL_CONF_TMP" \
+    && cat "$ISSABEL_CONF_TMP" > /etc/issabel.conf
+    rm -f -- "$ISSABEL_CONF_TMP"
+fi
 #restore_mysqldb
 /usr/sbin/asterisk -rx "core restart now" 2>&1 > /dev/null
 #trato de acomodar modulos de issabelPBX
@@ -506,9 +549,9 @@ do
 done
 /usr/sbin/amportal a ma install customcontexts &> /dev/null
 /usr/sbin/amportal a ma enable customcontexts &> /dev/null
-su - asterisk /var/lib/asterisk/bin/retrieve_conf &> /dev/null
-/usr/sbin/asterisk -rx "core reload" 2>$1 > /dev/null
+as_asterisk /var/lib/asterisk/bin/retrieve_conf &> /dev/null
+/usr/sbin/asterisk -rx "core reload" > /dev/null 2>&1
 cp -p $DATADIR/index.php /var/www/html/
-rm -rf /$DATADIR/backup
-mysql -uroot -p$MYSQLPWD -e "DROP DATABASE $TEMPDB"
+rm -rf -- "$DATADIR/backup"
+mysql -uroot -e "DROP DATABASE $TEMPDB"
 /usr/sbin/amportal a r

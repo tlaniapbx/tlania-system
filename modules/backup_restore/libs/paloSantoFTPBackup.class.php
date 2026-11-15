@@ -146,6 +146,12 @@ class paloSantoFTPBackup {
      */
     function enviarArchivoFTP($sNombreArchivo)
     {
+        // plain backup file names only: the name becomes a local path
+        if (!is_string($sNombreArchivo) || basename($sNombreArchivo) !== $sNombreArchivo
+            || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz|tar\.aes256)$/', $sNombreArchivo)) {
+            $this->errMsg = _tr('Invalid backup filename');
+            return FALSE;
+        }
     	$ftpconn = $this->_abrirConexionFTP();
         if (is_null($ftpconn)) return FALSE;
         
@@ -166,6 +172,12 @@ class paloSantoFTPBackup {
      */
     function recibirArchivoFTP($sNombreArchivo)
     {
+        // plain backup file names only: the name becomes a local path
+        if (!is_string($sNombreArchivo) || basename($sNombreArchivo) !== $sNombreArchivo
+            || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz|tar\.aes256)$/', $sNombreArchivo)) {
+            $this->errMsg = _tr('Invalid backup filename');
+            return FALSE;
+        }
         $ftpconn = $this->_abrirConexionFTP();
         if (is_null($ftpconn)) return FALSE;
         
@@ -259,32 +271,49 @@ class paloSantoFTPBackup {
         return true;
     }
     
+    // Run an issabel-helper command given as argv (no shell); returns exit code
+    private function _runHelper(array $command, &$output)
+    {
+        $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
+            1 => array('pipe', 'w'), 2 => array('redirect', 1)), $pipes);
+        if (!is_resource($proc)) {
+            $output = array();
+            return -1;
+        }
+        $output = explode("\n", rtrim(stream_get_contents($pipes[1]), "\n"));
+        fclose($pipes[1]);
+        return proc_close($proc);
+    }
+
     function createCronFile($id,$time)
     {
+        $output = NULL;
         if ($id == 1) {  //automatic backup
-            $time = strtolower($time);
+            $time = strtolower((string)$time);
             if (!in_array($time, array('daily', 'monthly', 'weekly'))) $time = 'off';
-            $sComando = '/usr/bin/issabel-helper backupengine --autobackup '.$time;
-            $output = $retval = NULL;
-            exec($sComando, $output, $retval);
+            $retval = $this->_runHelper(array('/usr/bin/issabel-helper', 'backupengine', '--autobackup', $time), $output);
             if ($retval != 0) {
             	$this->errMsg = _tr('Unabled write file').' - '.implode("\n", $output);
                 return FALSE;
             }
             return TRUE;
         } elseif ($id == 2) { //auto delete backups
-           if ($time == "DISABLED") {
-               $time = 0;
-           }
-           //crear cron para borrado 
-           $sComando =  '/usr/bin/issabel-helper create_rm_crons --backups '.$time;
-           $output = $retval = NULL;
-           exec($sComando, $output, $retval);
-           if ($retval != 0) {
+            if ($time == "DISABLED") {
+                $time = 0;
+            }
+            if (!ctype_digit((string)$time)) {
+                $this->errMsg = _tr('Unabled write file');
+                return FALSE;
+            }
+            //crear cron para borrado
+            $retval = $this->_runHelper(array('/usr/bin/issabel-helper', 'create_rm_crons', '--backups', (string)$time), $output);
+            if ($retval != 0) {
                 $this->errMsg = _tr('Unabled write file').' - '.implode("\n", $output);
                 return FALSE;
-           }
+            }
+            return TRUE;
         }
+        return FALSE;
     }
 }
 ?>

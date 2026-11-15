@@ -485,39 +485,244 @@ $BACKUP_PLAN = array(
 $CYRUS = NULL;
 define('SASL_DOMAIN', 'example.com');
 
-// Ugly - should not depend on anything under /var/www/html
-ini_set('include_path', '/var/www/html:'.ini_get('include_path'));
+/* Root-only locations. Working trees, safety copies and MariaDB credential
+ * files never live in directories the asterisk user can write (such as
+ * /var/www/backup), so a compromised asterisk account cannot redirect root
+ * file operations with symlinks or renames. */
+$BE_WORK_BASE = '/var/lib/issabel/backupengine';
+$BE_SECRET_BASE = '/run';
 
-load_default_timezone();
+// Components of the scheduled (cron) backup
+define('AUTOMATIC_BACKUP_COMPONENTS',
+    'as_db,as_config_files,as_sounds,as_mohmp3,as_dahdi,email,fax,endpoint,otros,otros_new');
 
-// Some scripts require programs in /sbin but sudo resets env
-putenv('PATH=/usr/kerberos/sbin:/usr/kerberos/bin:/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin:/root/bin');
-
-// Parse command-line options
-$opt = Console_Getopt::getopt($argv, '', array(
-    'backup',       // Run a backup operation
-    'restore',      // Run a restore operation
-    'autobackup=',  // Manage automatic backup via crontab
-    'tmpdir=',      // Use this temporary directory for backup/restore operation
-    'backupfile=',  // Backup file to generate (backup) or use (restore)
-    'components=',  // Comma-separated list of backup options to backup/restore
-));
-if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
-validateOptions($opt);
-foreach ($opt[0] as $option) switch ($option[0]) {
-case '--backup':
-    exit(action_runBackup($opt) ? 0 : 1);
-case '--restore':
-    exit(action_runRestore($opt) ? 0 : 1);
-case '--autobackup':
-    exit(action_runAutoBackupAdmin($opt) ? 0 : 1);
+if (!function_exists('error_exit')) {
+    function error_exit($sMsg, $errorcode = 1)
+    {
+        fwrite(STDERR, $sMsg);
+        exit($errorcode);
+    }
 }
-error_exit("No action specified (--backup or --restore)\n");
 
-function error_exit($sMsg, $errorcode = 1)
+function be_main($argv)
 {
-    fwrite(STDERR, $sMsg);
-    exit($errorcode);
+    // Ugly - should not depend on anything under /var/www/html
+    ini_set('include_path', '/var/www/html:'.ini_get('include_path'));
+
+    load_default_timezone();
+
+    // Some scripts require programs in /sbin but sudo resets env
+    putenv('PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin');
+
+    // Parse command-line options
+    $opt = Console_Getopt::getopt($argv, '', array(
+        'backup',       // Run a backup operation
+        'restore',      // Run a restore operation
+        'automatic',    // Run the scheduled backup (cron)
+        'autobackup=',  // Manage automatic backup via crontab
+        'tmpdir=',      // Use this temporary directory for backup/restore operation
+        'backupfile=',  // Backup file to generate (backup) or use (restore)
+        'components=',  // Comma-separated list of backup options to backup/restore
+    ));
+    if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
+    validateOptions($opt);
+    foreach ($opt[0] as $option) switch ($option[0]) {
+    case '--backup':
+        return action_runBackup($opt) ? 0 : 1;
+    case '--automatic':
+        return action_runBackup(array(array(
+            array('--backupfile', 'issabelbackup-'.date('YmdHis').'-ab.tar'),
+            array('--tmpdir', DEFAULT_BACKUP_DIR),
+            array('--components', AUTOMATIC_BACKUP_COMPONENTS),
+        ), array())) ? 0 : 1;
+    case '--restore':
+        return action_runRestore($opt) ? 0 : 1;
+    case '--autobackup':
+        return action_runAutoBackupAdmin($opt) ? 0 : 1;
+    }
+    error_exit("No action specified (--backup, --automatic, --restore or --autobackup)\n");
+}
+
+/**
+ * Run a command given as an argv array, without a shell.
+ *
+ * @param   array   $command    argv; $command[0] is looked up in PATH
+ * @param   mixed   $output     receives the stdout lines (without newlines)
+ * @param   array   $options    'stdin' => path read as stdin, 'input' => string
+ *                              written to stdin, 'stdout' => path stdout is
+ *                              written to (then $output stays empty),
+ *                              'env' => environment array
+ *
+ * @return  int     exit status of the command (-1 if it could not start)
+ */
+function be_run(array $command, &$output = NULL, array $options = array())
+{
+    $output = array();
+    $descriptors = array(
+        0 => isset($options['stdin'])
+            ? array('file', $options['stdin'], 'r')
+            : (isset($options['input']) ? array('pipe', 'r') : array('file', '/dev/null', 'r')),
+        1 => isset($options['stdout']) ? array('file', $options['stdout'], 'w') : array('pipe', 'w'),
+        2 => STDERR,
+    );
+    // a missing program is reported below, not as a PHP warning
+    $proc = @proc_open($command, $descriptors, $pipes, NULL,
+        isset($options['env']) ? $options['env'] : NULL);
+    if (!is_resource($proc)) {
+        fwrite(STDERR, "ERR: failed to run {$command[0]}\n");
+        return -1;
+    }
+    if (isset($options['input']) && !isset($options['stdin'])) {
+        fwrite($pipes[0], $options['input']);
+        fclose($pipes[0]);
+    }
+    if (isset($pipes[1])) {
+        $sOutput = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        if ($sOutput !== '') $output = explode("\n", rtrim($sOutput, "\n"));
+    }
+    return proc_close($proc);
+}
+
+// argv that runs $command as an unprivileged user, detached from any terminal
+function be_user_argv($sUser, array $command)
+{
+    return array_merge(array('setsid', '-w', 'runuser', '-u', $sUser, '--'), $command);
+}
+
+// argv that runs $command as the asterisk user (module_admin, retrieve_conf...)
+function be_asterisk_argv(array $command)
+{
+    return be_user_argv('asterisk', $command);
+}
+
+// Write $content to $sPath as the asterisk user (for files in asterisk-owned trees)
+function be_asterisk_write($sPath, $content)
+{
+    if (is_array($content)) $content = implode('', $content);
+    $output = NULL;
+    return be_run(be_asterisk_argv(array('tee', '--', $sPath)), $output,
+        array('input' => $content, 'stdout' => '/dev/null')) == 0;
+}
+
+// TRUE when $sName is a plain backup tarball name (no path, no shell/tar syntax)
+function be_is_valid_backup_filename($sName)
+{
+    return is_string($sName) && strlen($sName) <= 255
+        && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz)$/', $sName) === 1;
+}
+
+/**
+ * Return (creating it if needed) the root-only base directory for working
+ * trees. Every existing component must be a directory owned by root (or the
+ * running user) that is not group/other writable.
+ */
+function be_work_base()
+{
+    global $BE_WORK_BASE;
+
+    $sPath = '';
+    foreach (explode('/', trim($BE_WORK_BASE, '/')) as $sPart) {
+        $sPath .= '/'.$sPart;
+        if (!file_exists($sPath) && !is_link($sPath)) {
+            if (!mkdir($sPath, ($sPath == $BE_WORK_BASE) ? 0700 : 0755)) {
+                error_exit("FATAL: failed to create $sPath\n");
+            }
+        }
+        // a sticky ancestor (such as /tmp) cannot have our entries renamed
+        $st = lstat($sPath);
+        $bWritable = ($st !== FALSE) && ($st['mode'] & 0022)
+            && !(($st['mode'] & 01000) && $sPath != $BE_WORK_BASE);
+        if ($st === FALSE || is_link($sPath) || !is_dir($sPath)
+            || ($st['uid'] != 0 && $st['uid'] != posix_geteuid()) || $bWritable) {
+            error_exit("FATAL: $sPath must be a directory owned by root and not writable by others\n");
+        }
+    }
+    chmod($BE_WORK_BASE, 0700);
+    return $BE_WORK_BASE;
+}
+
+// Create a fresh private (0700) directory below $sBase and return its path
+function be_private_dir($sBase, $sPrefix)
+{
+    for ($i = 0; $i < 20; $i++) {
+        $sDir = $sBase.'/'.$sPrefix.'.'.bin2hex(random_bytes(6));
+        if (@mkdir($sDir, 0700)) return $sDir;
+    }
+    error_exit("FATAL: failed to create a private directory in $sBase\n");
+}
+
+// rm -rf for trees inside the root-only work base only
+function be_remove_work_tree($sPath)
+{
+    global $BE_WORK_BASE;
+
+    $sReal = realpath($sPath);
+    $sBase = realpath($BE_WORK_BASE);
+    if ($sReal === FALSE) return TRUE;
+    if ($sBase === FALSE || strpos($sReal, $sBase.'/') !== 0) {
+        fwrite(STDERR, "ERR: refusing to remove $sPath outside $BE_WORK_BASE\n");
+        return FALSE;
+    }
+    $output = NULL;
+    return be_run(array('rm', '-rf', '--one-file-system', '--', $sReal), $output) == 0;
+}
+
+/* MariaDB root credentials. The password never appears on a command line: it
+ * goes into a 0600 option file inside a fresh 0700 directory under /run
+ * (root-only tmpfs, never written to disk), passed with
+ * --defaults-extra-file and removed right after the command. A password that
+ * the option file syntax cannot hold (both quote characters) goes through the
+ * MYSQL_PWD environment variable instead, which only root can read. */
+function be_mysql_option_value($sPassword)
+{
+    $sQuote = (strpos($sPassword, '"') === FALSE) ? '"'
+        : ((strpos($sPassword, "'") === FALSE) ? "'" : NULL);
+    if (is_null($sQuote)) return NULL;
+    return $sQuote.strtr($sPassword, array("\\" => "\\\\", "\n" => "\\n",
+        "\r" => "\\r", "\t" => "\\t")).$sQuote;
+}
+
+function be_mysql_run($sTool, array $args, &$output = NULL, array $options = array())
+{
+    global $sMysqlRootPass, $BE_SECRET_BASE;
+
+    $sValue = be_mysql_option_value((string)$sMysqlRootPass);
+    if (is_null($sValue)) {
+        $env = getenv();
+        $env['MYSQL_PWD'] = (string)$sMysqlRootPass;
+        $options['env'] = $env;
+        return be_run(array_merge(array($sTool, '--user=root'), $args), $output, $options);
+    }
+
+    $oldUmask = umask(0077);
+    $sDir = be_private_dir($BE_SECRET_BASE, 'issabel-backupengine');
+    $sFile = $sDir.'/client.cnf';
+    $bWritten = (file_put_contents($sFile, "[client]\nuser=root\npassword=$sValue\n") !== FALSE)
+        && chmod($sFile, 0600);
+    umask($oldUmask);
+    $ret = -1;
+    if ($bWritten) {
+        $ret = be_run(array_merge(array($sTool, '--defaults-extra-file='.$sFile), $args),
+            $output, $options);
+    } else {
+        fwrite(STDERR, "ERR: failed to write MariaDB credentials file\n");
+    }
+    @unlink($sFile);
+    @rmdir($sDir);
+    return $ret;
+}
+
+// Line written to /etc/cron.d/automatic_backup.cron for each frequency
+function be_autobackup_cron($sFrequency)
+{
+    $sCommand = 'root /usr/share/issabel/privileged/backupengine --automatic';
+    switch ($sFrequency) {
+    case 'daily':   return "59 23 * * * $sCommand\n";
+    case 'weekly':  return "59 23 * * 7 $sCommand\n";
+    case 'monthly': return "59 23 30 * * $sCommand\n";
+    default:        return '';
+    }
 }
 
 function load_default_timezone()
@@ -590,6 +795,7 @@ function validateOptions($opt)
     foreach ($opt[0] as $option) switch ($option[0]) {
     case '--backup':
     case '--restore':
+    case '--automatic':
     case '--autobackup':
         break;
     case '--tmpdir':
@@ -599,9 +805,8 @@ function validateOptions($opt)
             error_exit('Option '.$option[0].': Backup directory requires absolute path: '.$option[1]."\n");
         break;
     case '--backupfile':
-        $s = basename($option[1]);
-        if ($s != $option[1])
-            error_exit('Option '.$option[0].': No directory names accepted: '.$option[1]."\n");
+        if (!be_is_valid_backup_filename($option[1]))
+            error_exit('Option '.$option[0].': Invalid backup file name (plain name ending in .tar, .tgz or .tar.gz expected): '.$option[1]."\n");
         break;
     case '--components':
         list($knownComponents, $unknownComponents) = expandBackupComponents($option[1]);
@@ -625,22 +830,15 @@ function action_runAutoBackupAdmin($opt)
         error_exit('Option '.$option[0].": expected one of [off daily weekly monthly]\n");
     }
 
-    switch ($sFrequency) {
-    case 'daily':
-        $s = "59 23 * * * root /usr/bin/php -q /var/www/backup/automatic_backup.php daily\n";
-        break;
-    case 'monthly':
-        $s = "59 23 30 * * root /usr/bin/php -q /var/www/backup/automatic_backup.php monthly\n";
-        break;
-    case 'weekly':
-        $s = "59 23 * * 7 root /usr/bin/php -q /var/www/backup/automatic_backup.php weekly\n";
-        break;
-    case 'off':
-    default:
-        $s = "";
-        break;
-    }
-    return (file_put_contents('/etc/cron.d/automatic_backup.cron', $s) !== FALSE);
+    // Write a temporary file next to the fixed cron file, then rename it
+    $sCronFile = '/etc/cron.d/automatic_backup.cron';
+    $sTemp = $sCronFile.'.'.bin2hex(random_bytes(4)).'.tmp';
+    $h = fopen($sTemp, 'x');
+    if (!$h) return FALSE;
+    $bOk = (fwrite($h, be_autobackup_cron($sFrequency)) !== FALSE) && fclose($h);
+    if ($bOk) $bOk = chmod($sTemp, 0644) && rename($sTemp, $sCronFile);
+    if (!$bOk) @unlink($sTemp);
+    return $bOk;
 }
 
 /**
@@ -721,15 +919,10 @@ function action_runBackup($opt)
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
 
-    // Create temporary directory on backup directory, clean if required
-    $sWorkingDir = $sTempDir.'/backup';
-    if (file_exists($sWorkingDir)) {
-        $output = $retval = NULL;
-        exec('rm -rf '.escapeshellarg($sWorkingDir), $output, $retval);
-        if ($output != 0 && file_exists($sWorkingDir)) {
-            error_exit("FATAL: failed to remove existing working directory $sWorkingDir\n");
-        }
-    }
+    /* Build the backup in a private directory of the root-only work base; the
+     * finished tarball is moved into the (asterisk-owned) backup directory. */
+    $sWorkRoot = be_private_dir(be_work_base(), 'backup');
+    $sWorkingDir = $sWorkRoot.'/backup';
     mkdir($sWorkingDir, 0755);
 
     // Write manifests
@@ -751,23 +944,41 @@ function action_runBackup($opt)
 
     if (!is_null($sBackupFile)) {
         // Create tarball with final result
-        $output = $retval = NULL;
-        $sBackupPath = $sTempDir.'/'.$sBackupFile;
-        exec('tar -C '.escapeshellarg($sTempDir).' -cf '.escapeshellarg($sBackupPath).' backup', $output, $retval);
-        if ($retval != 0) {
+        $output = NULL;
+        $sPackedPath = $sWorkRoot.'/'.$sBackupFile;
+        if (be_run(array('tar', '-C', $sWorkRoot, '-cf', $sPackedPath, 'backup'), $output) != 0) {
+            be_remove_work_tree($sWorkRoot);
             error_exit("FATAL: failed to pack final tarball on $sWorkingDir\n");
         }
-
-        // Remove working directory
-        $output = $retval = NULL;
-        exec('rm -rf '.escapeshellarg($sWorkingDir), $output, $retval);
-
-        // Switch tarball file permission to asterisk:asterisk
-        chown($sBackupPath, 'asterisk');
-        chgrp($sBackupPath, 'asterisk');
+        if (!be_publish_backup($sPackedPath, $sTempDir.'/'.$sBackupFile)) {
+            be_remove_work_tree($sWorkRoot);
+            error_exit("FATAL: failed to move final tarball to $sTempDir\n");
+        }
+    } else {
+        print "INFO: working directory kept at $sWorkingDir\n";
+        return $bGlobalSuccess;
     }
 
+    // Remove working directory
+    be_remove_work_tree($sWorkRoot);
+
     return $bGlobalSuccess;
+}
+
+/* Give the packed tarball to asterisk and move it into the backup directory.
+ * rename() replaces a planted symlink instead of following it; across
+ * filesystems the copy is written by the asterisk user itself. */
+function be_publish_backup($sPackedPath, $sDestination)
+{
+    if (!@chown($sPackedPath, 'asterisk') || !@chgrp($sPackedPath, 'asterisk')) {
+        fwrite(STDERR, "WARN: failed to give $sPackedPath to asterisk\n");
+    }
+    chmod($sPackedPath, 0644);
+    if (@rename($sPackedPath, $sDestination)) return TRUE;
+
+    $output = NULL;
+    return be_run(be_asterisk_argv(array('cp', '--', '/dev/stdin', $sDestination)), $output,
+        array('stdin' => $sPackedPath)) == 0;
 }
 
 // Write manifest of selected options
@@ -797,9 +1008,9 @@ function writeInstalledPackagesManifest($sOutputPath)
         'issabel', 'issabel-pbx', 'issabel-email_admin', 'issabel-agenda',
         'issabel-fax', 'issabel-vtigercrm', 'issabel-a2billing',
         'issabel-sugarcrm-addon');
-    $output = $retval = NULL;
-    exec("rpm -q --queryformat '%{name} %{version} %{release}\\n' ".implode(' ', $packageList),
-        $output, $retval);
+    $output = NULL;
+    be_run(array_merge(array('rpm', '-q', '--queryformat', "%{name} %{version} %{release}\n"), $packageList),
+        $output);
 
     // Add all existing packages to XML tree
     $xml_manifest = new SimpleXMLElement('<versions />');
@@ -912,15 +1123,24 @@ function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    /* Directory change cannot be done with tar -C for all cases, because
-    * pathlist might need shell expansion relative to target directory. */
-    $sCommand = 'cd '.escapeshellarg($backupComponent['parentdir']).
-        '&& tar -czf '.escapeshellarg($sWorkingDir.'/'.$backupComponent['backupfile']).' '.
-        (isset($backupComponent['pathlist'])
-            ? implode(' ', $backupComponent['pathlist'])
-            : $backupComponent['dirname']);
-    $output = $retval = NULL;
-    exec($sCommand, $output, $retval);
+    /* pathlist entries are wildcards relative to parentdir: expand them here
+     * (no shell) and hand tar the relative member names. */
+    $sParent = rtrim($backupComponent['parentdir'], '/');
+    $members = array();
+    if (isset($backupComponent['pathlist'])) {
+        foreach ($backupComponent['pathlist'] as $sPattern) {
+            foreach (glob($sParent.'/'.$sPattern) as $sMatch) {
+                $members[] = substr($sMatch, strlen($sParent) + 1);
+            }
+        }
+    } else {
+        $members[] = $backupComponent['dirname'];
+    }
+    $output = NULL;
+    $retval = (count($members) > 0)
+        ? be_run(array_merge(array('tar', '-C', ($sParent === '') ? '/' : $sParent, '-czf',
+            $sWorkingDir.'/'.$backupComponent['backupfile'], '--'), $members), $output)
+        : 1;
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
         return FALSE;
@@ -937,9 +1157,8 @@ function prepareMysqlData($sLevelTag)
     global $sMysqlRootPass;
     global $mysqlSchemata;
     if (is_null($sMysqlRootPass)) {
-        if (!file_exists(PASSWD_PATH)) {
-            $sMysqlRootPass = 'iSsAbEl.2o17';
-        } else {
+        // No built-in fallback: the password must come from /etc/issabel.conf
+        if (file_exists(PASSWD_PATH)) {
             foreach (file(PASSWD_PATH) as $s) {
                 $regs = NULL;
                 if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/', trim($s), $regs)) {
@@ -947,9 +1166,9 @@ function prepareMysqlData($sLevelTag)
                     break;
                 }
             }
-            if (is_null($sMysqlRootPass)) {
-                error_exit("FATAL: $sLevelTag: failed to find MySQL root password in /etc/issabel.conf\n");
-            }
+        }
+        if (is_null($sMysqlRootPass)) {
+            error_exit("FATAL: $sLevelTag: failed to find MySQL root password in ".PASSWD_PATH."\n");
         }
 
         // Read list of all schemata from database
@@ -984,10 +1203,9 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
      * but the data itself will be written to a temporary file. */
 
     // Schema
-    $output = $retval = NULL;
-    exec('mysqldump -h localhost -u root '.escapeshellarg('-p'.$sMysqlRootPass).
-        ' '.escapeshellarg($backupComponent['database']).' --no-data ',
-        $output, $retval);
+    $output = NULL;
+    $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
+        $backupComponent['database'], '--no-data'), $output);
     if ($retval != 0) {
         fprintf(STDERR, "ERR: $sLevelTag: failed to dump schema for database ".$backupComponent['database']."\n");
         return FALSE;
@@ -999,12 +1217,10 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 
     // Data
-    $output = $retval = NULL;
+    $output = NULL;
     $sDataPath = $sWorkingDir.'/'.$backupComponent['database'].'2.sql';
-    exec('mysqldump -h localhost -u root '.escapeshellarg('-p'.$sMysqlRootPass).
-        ' '.escapeshellarg($backupComponent['database']).' -t -c --skip-triggers -r '.
-        escapeshellarg($sDataPath),
-        $output, $retval);
+    $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
+        $backupComponent['database'], '-t', '-c', '--skip-triggers', '-r', $sDataPath), $output);
     if ($retval != 0) {
         fprintf(STDERR, "ERR: $sLevelTag: failed to dump data for database ".$backupComponent['database']."\n");
         return FALSE;
@@ -1022,12 +1238,11 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     unlink($sDataPath);
 
     // Create tarball if required
-    if (!is_null($backupComponent['backupfile'])) {
-        $output = $retval = NULL;
-        exec('tar -C '.escapeshellarg($sWorkingDir).' -czf '.
-            escapeshellarg($sWorkingDir.'/'.$backupComponent['backupfile']).' '.
-            escapeshellarg($backupComponent['database'].'.sql'),
-            $output, $retval);
+    if (isset($backupComponent['backupfile'])) {
+        $output = NULL;
+        $retval = be_run(array('tar', '-C', $sWorkingDir, '-czf',
+            $sWorkingDir.'/'.$backupComponent['backupfile'], '--',
+            $backupComponent['database'].'.sql'), $output);
         if ($retval != 0) {
             fprintf(STDERR, "ERR: $sLevelTag: failed to pack tarball for database ".$backupComponent['database']."\n");
             return FALSE;
@@ -1059,8 +1274,7 @@ function backupComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
         $bGlobalSuccess = FALSE;
     }
 
-    $output = $retval = NULL;
-    exec('rm -rf '.escapeshellarg($sWorkingSubdir), $output, $retval);
+    be_remove_work_tree($sWorkingSubdir);
 
     return $bGlobalSuccess;
 }
@@ -1093,7 +1307,8 @@ function action_runRestore($opt)
     if (is_null($sBackupFile)) {
         error_exit("Option --backupfile: Must specify a backup filename.\n");
     }
-    if (!file_exists($sTempDir.'/'.$sBackupFile)) {
+    $sBackupPath = $sTempDir.'/'.$sBackupFile;
+    if (is_link($sBackupPath) || !is_file($sBackupPath)) {
         error_exit("Option --backupfile: File not found!\n");
     }
     list($selectedComponents, $unknownComponents) = expandBackupComponents($sComponentString);
@@ -1101,26 +1316,29 @@ function action_runRestore($opt)
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
 
-    $adminpwd=trim(`sqlite3 /var/www/db/acl.db "select md5_password from acl_user where name='admin'"`);
-
-    // Create temporary directory on backup directory, clean if required
-    $sWorkingDir = $sTempDir.'/restore';
-    if (file_exists($sWorkingDir)) {
-        $output = $retval = NULL;
-        exec('rm -rf '.escapeshellarg($sWorkingDir), $output, $retval);
-        if ($output != 0 && file_exists($sWorkingDir)) {
-            error_exit("FATAL: failed to remove existing working directory $sWorkingDir\n");
-        }
+    // Keep the current Issabel admin password across the restore
+    try {
+        $conn = new PDO('sqlite:/var/www/db/acl.db');
+        $sth = $conn->query("SELECT md5_password FROM acl_user WHERE name = 'admin'");
+        $sPwd = ($sth !== FALSE) ? $sth->fetchColumn() : FALSE;
+        if ($sPwd !== FALSE) $adminpwd = $sPwd;
+        $sth = NULL; $conn = NULL;
+    } catch (PDOException $e) {
+        fwrite(STDERR, "WARN: failed to read current admin password: ".$e->getMessage()."\n");
     }
-    mkdir($sWorkingDir, 0755);
+
+    // Unpack into a private directory of the root-only work base
+    $sWorkingDir = be_private_dir(be_work_base(), 'restore');
 
     // Unpack tarball with backup files. Should create 'backup' directory
-    $output = $retval = NULL;
+    $output = NULL;
     $sUnpackedDir = $sWorkingDir.'/backup';
-    exec('tar -C '.escapeshellarg($sWorkingDir).' -xf '.escapeshellarg($sTempDir.'/'.$sBackupFile), $output, $retval);
+    $retval = be_run(array('tar', '-C', $sWorkingDir, '-xf', $sBackupPath), $output);
     if ($retval != 0) {
+        be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: failed to unpack tarball on $sWorkingDir\n");
     } elseif (!is_dir($sUnpackedDir)) {
+        be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: invalid tarball on $sWorkingDir - missing backup directory\n");
     }
 
@@ -1156,11 +1374,12 @@ function action_runRestore($opt)
     }
 
     // Remove working directory
-    $output = $retval = NULL;
-    exec('rm -rf '.escapeshellarg($sWorkingDir), $output, $retval);
+    be_remove_work_tree($sWorkingDir);
 
-    // Reload amportal, manager.conf needs to be reloaded most of the time a restore occurs
-    exec('/usr/sbin/amportal reload', $output, $retval);
+    // Reload IssabelPBX (module_admin reload as asterisk through the root-owned
+    // amportal), manager.conf needs to be reloaded most of the time a restore occurs
+    $output = NULL;
+    be_run(array('/usr/sbin/amportal', 'a', 'r'), $output);
 
     return $bGlobalSuccess;
 }
@@ -1255,25 +1474,39 @@ function restoreComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
     return restoreComponent_dir($sLevelTag, $backupComponent, $sWorkingDir, $keep=TRUE);
 }
 
+// TRUE for an absolute plan path without '..' components that is not '/'
+function be_is_plan_path($sPath)
+{
+    return is_string($sPath) && strpos($sPath, '/') === 0 && rtrim($sPath, '/') !== ''
+        && !preg_match('#(^|/)\.\.(/|$)#', $sPath);
+}
+
 function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep=FALSE)
 {
+    $sSafetyCopy = NULL;
     if (isset($backupComponent['dirname'])) {
-        $sFullDirPath = $backupComponent['parentdir'].'/'.$backupComponent['dirname'];
+        $sFullDirPath = rtrim($backupComponent['parentdir'], '/').'/'.$backupComponent['dirname'];
+        if (!be_is_plan_path($sFullDirPath)) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid restore directory $sFullDirPath\n");
+            return FALSE;
+        }
         if (is_dir($sFullDirPath)) {
-            // Make a backup of the directory contents in case the restore is botched
-            $sCommand = 'tar -czf '.
-                escapeshellarg($sFullDirPath.'.tgz').' '.
-                escapeshellarg($sFullDirPath.'/');
-            $output = $retval = NULL;
-            exec($sCommand, $output, $retval);
-            if ($retval != 0) {
+            /* Make a backup of the directory contents in case the restore is
+             * botched. It is kept in the root-only work base (overwritten by the
+             * next restore of the same directory). */
+            $sSafetyDir = be_work_base().'/safety';
+            if (!is_dir($sSafetyDir)) mkdir($sSafetyDir, 0700);
+            $sSafetyCopy = $sSafetyDir.'/'.str_replace('/', '.', trim($sFullDirPath, '/')).'.tgz';
+            $output = NULL;
+            if (be_run(array('tar', '-C', '/', '-czf', $sSafetyCopy, '--',
+                ltrim($sFullDirPath, '/').'/'), $output) != 0) {
                 fwrite(STDERR, "ERR: $sLevelTag: failed to create safety-backup\n ");
                 return FALSE;
             }
+            print "INFO: $sLevelTag: previous contents saved in $sSafetyCopy\n";
 
-            // Remove everything inside the target directory
-            $sCommand = 'rm -rf '.$sFullDirPath.'/';
-            exec($sCommand, $output, $retval);
+            // Remove the target directory, it is recreated by the restore
+            be_run(array('rm', '-rf', '--one-file-system', '--', $sFullDirPath), $output);
         }
     }
 
@@ -1291,26 +1524,26 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
     }
 
     // Restore inside parentdir
-    $sCommand = 'tar -C '.escapeshellarg($backupComponent['parentdir']).' -xvf '.escapeshellarg($sWorkingDir.'/'.$backupComponent['backupfile']);
-    $output = $retval = NULL;
-    exec($sCommand, $output, $retval);
+    $output = NULL;
+    $retval = be_run(array('tar', '-C', $backupComponent['parentdir'], '-xvf',
+        $sWorkingDir.'/'.$backupComponent['backupfile']), $output);
 
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
         return FALSE;
     } else {
 
-        if($keep === TRUE) {
-           $sCommand = 'tar -xzf '.  escapeshellarg($sFullDirPath.'.tgz').' -C /';
-           exec($sCommand, $output, $retval);
-           unlink($sFullDirPath.'.tgz');
+        if ($keep === TRUE && !is_null($sSafetyCopy)) {
+            // Put back the files that existed before and are not in the backup
+            be_run(array('tar', '-xzf', $sSafetyCopy, '-C', '/'), $output);
+            unlink($sSafetyCopy);
         }
 
         // Restore owner and permissions if restoring a full directory
         if (isset($backupComponent['dirname']) && isset($backupComponent['restoreown'])) {
-            $output = $retval = NULL;
-            exec('/bin/chown -R '.implode(':', $backupComponent['restoreown']).
-                ' '.escapeshellarg($backupComponent['parentdir'].'/'.$backupComponent['dirname']));
+            $output = NULL;
+            be_run(array('chown', '-R', '--', implode(':', $backupComponent['restoreown']),
+                rtrim($backupComponent['parentdir'], '/').'/'.$backupComponent['dirname']), $output);
         }
     }
     return TRUE;
@@ -1324,15 +1557,14 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     prepareMysqlData($sLevelTag);
 
     $sSchemaPath = $sWorkingDir.'/'.$backupComponent['database'].'.sql';
-    if (!is_null($backupComponent['backupfile'])) {
+    if (isset($backupComponent['backupfile'])) {
         $sDbTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
         if (!file_exists($sDbTarball)) {
             fprintf(STDERR, "WARN: $sLevelTag: $sDbTarball not found, not restoring database...\n");
             return TRUE;
         }
-        $sCommand = 'tar -C '.escapeshellarg($sWorkingDir).' -xzf '.escapeshellarg($sDbTarball);
-        $output = $retval = NULL;
-        exec($sCommand, $output, $retval);
+        $output = NULL;
+        $retval = be_run(array('tar', '-C', $sWorkingDir, '-xzf', $sDbTarball), $output);
         if ($retval != 0) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to unpack database tarball $sDbTarball\n ");
             return FALSE;
@@ -1348,15 +1580,12 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 
     // BUG de mysqldump en CentOS 7: algunas tablas tienen IF NOT EXISTS dos veces
-    $sCommand = 'sed -ie '.escapeshellarg('s/CREATE TABLE IF NOT EXISTS IF NOT EXISTS/CREATE TABLE IF NOT EXISTS/').
-        ' '.escapeshellarg($sSchemaPath);
-    $output = $retval = NULL;
-    exec($sCommand, $output, $retval);
+    $output = NULL;
+    be_run(array('sed', '-i', '-e', 's/CREATE TABLE IF NOT EXISTS IF NOT EXISTS/CREATE TABLE IF NOT EXISTS/',
+        $sSchemaPath), $output);
 
-    $sCommand = 'mysql -h localhost -u root '.escapeshellarg('-p'.$sMysqlRootPass).
-        ' '.escapeshellarg($backupComponent['database']).' < '.escapeshellarg($sSchemaPath);
-    $output = $retval = NULL;
-    exec($sCommand, $output, $retval);
+    $retval = be_mysql_run('mysql', array('-h', 'localhost', $backupComponent['database']),
+        $output, array('stdin' => $sSchemaPath));
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to restore database from schema $sSchemaPath\n ");
         return FALSE;
@@ -1369,10 +1598,9 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
     $sWorkingSubdir = $sWorkingDir.'/'.$backupComponent['backupdir'];
 
     // Unpack bundle tarball containing files to recursively restore
-    $sCommand = 'tar -C '.escapeshellarg($sWorkingDir).
-        ' -xvf '.escapeshellarg($sWorkingDir.'/'.$backupComponent['backupfile']);
-    $output = $retval = NULL;
-    exec($sCommand, $output, $retval);
+    $output = NULL;
+    $retval = be_run(array('tar', '-C', $sWorkingDir, '-xvf',
+        $sWorkingDir.'/'.$backupComponent['backupfile']), $output);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
         return FALSE;
@@ -1389,7 +1617,8 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
 function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     // asterisk must be stopped in order to swap out astdb.sqlite3
-    exec('/sbin/service asterisk stop > /dev/null 2>&1');
+    $output = NULL;
+    be_run(array('systemctl', 'stop', 'asterisk'), $output);
     return TRUE;
 }
 
@@ -1402,44 +1631,56 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $fpbxConf = array();
     $astConf = array();
 
+    $output = NULL;
     if (file_exists('/usr/sbin/astdb2sqlite3') && file_exists($sWorkingDir.'/astdb')) {
         // Backup originated from asterisk 1.8 and restored on asterisk 11
         if (file_exists('/var/lib/asterisk/astdb.sqlite3'))
             unlink('/var/lib/asterisk/astdb.sqlite3');
-        system('/usr/sbin/astdb2sqlite3 /var/lib/asterisk/astdb');
+        be_run(array('/usr/sbin/astdb2sqlite3', '/var/lib/asterisk/astdb'), $output);
     }
 
     // remove legacy astetc files from issabelPBX that will conflict with newer versions
     if(is_dir('/var/www/html/admin/modules/framework/amp_conf/')) {
-        system('rm -rf /var/www/html/admin/modules/framework/amp_conf/');
+        be_run(be_asterisk_argv(array('rm', '-rf', '--', '/var/www/html/admin/modules/framework/amp_conf/')), $output);
     }
 
     // asterisk must be restarted in order for retrieve_conf to work correctly
-    exec('/sbin/service asterisk start > /dev/null 2>&1');
+    be_run(array('systemctl', 'start', 'asterisk'), $output);
 
     // Read information from /etc/amportal.conf
-    foreach (file('/etc/amportal.conf') as $s) {
+    if (is_readable('/etc/amportal.conf')) foreach (file('/etc/amportal.conf') as $s) {
         $regs = NULL;
         if (preg_match('/^(\w+)\s*=\s*(.+)/', trim($s), $regs)) {
             if (in_array($regs[1], $keysFromFPBX)) $fpbxConf[$regs[1]] = $regs[2];
         }
     }
+    $fpbxConf = array_merge(array(
+        'AMPDBHOST' =>  'localhost',
+        'AMPDBUSER' =>  'asteriskuser',
+        'AMPDBPASS' =>  '',
+        'AMPBIN'    =>  '/var/lib/asterisk/bin',
+    ), $fpbxConf);
 
     // Read information from /etc/asterisk/asterisk.conf
-    foreach (file('/etc/asterisk/asterisk.conf') as $s) {
+    if (is_readable('/etc/asterisk/asterisk.conf')) foreach (file('/etc/asterisk/asterisk.conf') as $s) {
         $regs = NULL;
         if (preg_match('/^(\w+)\s*=>\s*(.+)/', trim($s), $regs)) {
             if (in_array($regs[1], $keysFromAsterisk)) $astConf[$regs[1]] = $regs[2];
         }
     }
+    if (!isset($astConf['astlogdir'])) $astConf['astlogdir'] = '/var/log/asterisk';
 
-    // Simulate refreshing of configuration
+    /* Simulate refreshing of configuration. Everything that comes from
+     * amportal.conf or lives in AMPBIN is writable by asterisk, so it runs as
+     * the asterisk user (argv only; PRE_RELOAD/POST_RELOAD are command lines
+     * by definition and get a shell as asterisk). */
     if (isset($fpbxConf['PRE_RELOAD'])) {
-        exec('su -s /bin/sh - asterisk -c '.escapeshellarg($fpbxConf['PRE_RELOAD']));
+        be_run(be_asterisk_argv(array('/bin/sh', '-c', $fpbxConf['PRE_RELOAD'])), $output);
     }
-    exec('su -s /bin/sh - asterisk -c '.escapeshellarg($fpbxConf['AMPBIN'].'/retrieve_conf'));
+    be_run(be_asterisk_argv(array($fpbxConf['AMPBIN'].'/retrieve_conf')), $output);
     if (isset($fpbxConf['FOPRUN'])) {
-        exec('su -s /bin/sh - asterisk -c '.escapeshellarg($fpbxConf['AMPBIN'].'/bounce_op.sh &> '.$astConf['astlogdir'].'/issabelpbx-bounce_op.log'));
+        be_run(be_asterisk_argv(array('/bin/sh', '-c', 'exec "$0" > "$1" 2>&1',
+            $fpbxConf['AMPBIN'].'/bounce_op.sh', $astConf['astlogdir'].'/issabelpbx-bounce_op.log')), $output);
     }
     try {
         // Reset the pending-changes flag
@@ -1462,18 +1703,10 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 
             $manager_file = '/etc/asterisk/manager.conf';
             $content = file($manager_file);
-            $bAdmin = FALSE;
-            for ($i = 0; $i < count($content); $i++) {
-                $regs = NULL;
-                if (preg_match('/^\[(\w+)\]/', $content[$i], $regs)) {
-                    $bAdmin = ($regs[1] == 'admin');
-                } elseif ($bAdmin && preg_match('/^secret\s*=\s*/', $content[$i])) {
-                    $content[$i] = "secret = $sNewPassword\n";
-                }
+            if ($content !== FALSE) {
+                change_ami_password($content, $passwords['amiadminpwd']);
+                be_asterisk_write($manager_file, $content);
             }
-            file_put_contents($manager_file,$content);
-
-
         }
 
         $conn = NULL;
@@ -1482,31 +1715,40 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 
     // If we restore an old database for IssabelPBX, then migrate modules so DB gets updated and module enabled
-    exec("/var/lib/asterisk/bin/module_admin list | grep Pending | awk '{print $1}'",$output,$ret);
+    $sModuleAdmin = $fpbxConf['AMPBIN'].'/module_admin';
+    $moduleList = NULL;
+    be_run(be_asterisk_argv(array($sModuleAdmin, 'list')), $moduleList);
+    $pendingModules = array();
+    foreach ($moduleList as $sLine) {
+        $fields = preg_split('/\s+/', trim($sLine));
+        if (strpos($sLine, 'Pending') !== FALSE && preg_match('/^[A-Za-z0-9_-]+$/', $fields[0])) {
+            $pendingModules[] = $fields[0];
+        }
+    }
 
     // first install priority modules if needed
     $priority_modules = array ('framework','core','recordings');
     foreach($priority_modules as $mm) {
-        if(in_array($mm,$output)) {
-            exec('/var/lib/asterisk/bin/module_admin install '.$mm,$ocore);
+        if(in_array($mm, $pendingModules)) {
+            be_run(be_asterisk_argv(array($sModuleAdmin, 'install', $mm)), $output);
         }
     }
 
     // then attempt to install all disabled pending upgrade modules
-    foreach($output as $module) {
+    foreach($pendingModules as $module) {
         if(in_array($module,$priority_modules)) { continue; }
-        exec('/var/lib/asterisk/bin/module_admin install '.escapeshellarg($module),$output,$ret);
+        be_run(be_asterisk_argv(array($sModuleAdmin, 'install', $module)), $output);
     }
 
     // Finally install all local available modules that are pending also
-    exec('/var/lib/asterisk/bin/module_admin installlocal',$output,$ret);
+    be_run(be_asterisk_argv(array($sModuleAdmin, 'installlocal')), $output);
 
     if (isset($fpbxConf['POST_RELOAD'])) {
-        exec('su -s /bin/sh - asterisk -c '.escapeshellarg($fpbxConf['POST_RELOAD']));
+        be_run(be_asterisk_argv(array('/bin/sh', '-c', $fpbxConf['POST_RELOAD'])), $output);
     }
 
-    // Finally restart everything
-    exec('/usr/sbin/amportal restart > /dev/null 2>&1');
+    // Finally restart everything (amportal and its engine are root-owned)
+    be_run(array('/usr/sbin/amportal', 'restart'), $output, array('stdout' => '/dev/null'));
 
     return TRUE;
 }
@@ -1525,15 +1767,20 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
     foreach (array(
         '/etc/asterisk/asterisk.conf',
         '/etc/asterisk/extensions_additional.conf') as $sFilePath) {
+        if (!is_file($sFilePath)) continue;
         $s = file_get_contents($sFilePath);
-        $s = str_replace($pathList, $sModulePath, $s);
-        file_put_contents($sFilePath, $s);
+        $sNew = str_replace($pathList, $sModulePath, $s);
+        if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
 
     // Restore password from /etc/issabel.conf into each known location.
     // The following list is taken from issabel-admin-passwords.
     $passwords = load_keys();
-    foreach (array(
+    if (!isset($passwords['amiadminpwd'])) {
+        fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
+        $passwords['amiadminpwd'] = NULL;
+    }
+    if (!is_null($passwords['amiadminpwd'])) foreach (array(
                 array(
                     '/etc/asterisk/res_mysql.conf',
                     '^dbpass\s*=\s*',
@@ -1589,15 +1836,16 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
                     }
                 }
             }
-            file_put_contents($fileinfo[0], $content);
+            be_asterisk_write($fileinfo[0], $content);
         }
     }
 
     // Verificar si voicemail.conf tiene formato nuevo con includes o viejo todo en uno
-    $s = file_get_contents('/etc/asterisk/voicemail.conf');
-    if(!preg_match("/#include vm_general.inc/",$s)) {
+    $s = is_file('/etc/asterisk/voicemail.conf') ? file_get_contents('/etc/asterisk/voicemail.conf') : FALSE;
+    if($s !== FALSE && !preg_match("/#include vm_general.inc/",$s)) {
         $lineas = preg_split("/\n/",$s);
         $vm_general_content = '';
+        $default_content = '';
         $defaultsection=0;
         foreach($lineas as $linea) {
             if($defaultsection==1 && substr($linea,0,1)=='[') { $defaultsection=0; }
@@ -1615,7 +1863,7 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
                 $default_content.=$linea."\n";
             }
         }
-        file_put_contents('/etc/asterisk/vm_general.inc', $vm_general_content);
+        be_asterisk_write('/etc/asterisk/vm_general.inc', $vm_general_content);
 
         $r = "[general]
 #include vm_general.inc
@@ -1623,7 +1871,7 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
 
 ";
         $r.= "\n$default_content\n";
-        file_put_contents('/etc/asterisk/voicemail.conf',$r);
+        be_asterisk_write('/etc/asterisk/voicemail.conf',$r);
     }
 
 
@@ -1646,8 +1894,8 @@ function change_ami_password(&$content, $sNewPassword)
 // Custom processing after restoring fax database
 function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    $output = $retval = NULL;
-    exec('/usr/share/issabel/privileged/faxconfig --refresh', $output, $retval);
+    $output = NULL;
+    $retval = be_run(array('/usr/share/issabel/privileged/faxconfig', '--refresh'), $output);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to refresh fax configuration after restore\n");
         return FALSE;
@@ -1720,8 +1968,8 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                 if (!$bPostfixIssabel2 && count($aliasList) <= 0)
                     $aliasList[] = $account['username'].'@'.SASL_DOMAIN;
                 foreach ($aliasList as $sAlias) {
-                    $retval = NULL;
-                    system('/usr/sbin/saslpasswd2 -d '.escapeshellarg($sAlias), $retval);
+                    $output = NULL;
+                    $retval = be_run(array('/usr/sbin/saslpasswd2', '-d', '--', $sAlias), $output);
                     if ($retval != 0) {
                         fwrite(STDERR, "ERR: $sLevelTag: failed to delete alias ".
                             $sAlias.' for username '.$account['username']."\n");
@@ -1770,8 +2018,8 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                     fwrite(STDERR, "ERR: $sLevelTag: failed to write /etc/postfix/main.cf for domain update\n");
                     $bSuccess = FALSE;
                 } else {
-                    $retval = NULL;
-                    system('/usr/sbin/postfix reload', $retval);
+                    $output = NULL;
+                    $retval = be_run(array('/usr/sbin/postfix', 'reload'), $output);
                     if ($retval != 0) {
                         fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update ($retval)\n");
                         $bSuccess = FALSE;
@@ -1857,8 +2105,8 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                     fwrite(STDERR, "ERR: $sLevelTag: failed to write /etc/postfix/main.cf for domain update\n");
                     $bSuccess = FALSE;
                 } else {
-                    $retval = NULL;
-                    system('/usr/sbin/postfix reload', $retval);
+                    $output = NULL;
+                    $retval = be_run(array('/usr/sbin/postfix', 'reload'), $output);
                     if ($retval != 0) {
                         fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update ($retval)\n");
                         $bSuccess = FALSE;
@@ -1873,13 +2121,13 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
         $emailFields = explode('@', $account['username']);
         $sEmail = $emailFields[0].'@'.$account['domain_name'];
 
-        // Assign password for new user
-        $sAccountCommand = 'echo '.escapeshellarg($account['password']).' | /usr/sbin/saslpasswd2 -c '.
-            ($bPostfixIssabel2
-                ? escapeshellarg($sEmail)
-                : escapeshellarg($account['username']).' -u '.SASL_DOMAIN);
-        $retval = NULL;
-        system($sAccountCommand, $retval);
+        // Assign password for new user (through stdin, never argv)
+        $output = NULL;
+        $retval = be_run(array_merge(array('/usr/sbin/saslpasswd2', '-c'),
+            $bPostfixIssabel2
+                ? array('--', $sEmail)
+                : array('-u', SASL_DOMAIN, '--', $account['username'])),
+            $output, array('input' => $account['password']."\n"));
         if ($retval != 0) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to create account $sEmail ($retval)\n");
             $bSuccess = FALSE;
@@ -1916,12 +2164,9 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
             $fields = explode('@', $row['username']);
             if (count($fields) > 1) {
                 $username = $fields[0].'@'.$row['domain_name'];
-                $sMailboxPath = escapeshellarg("user/$username");
-                $sCmdReconstruct = escapeshellarg("/usr/lib/cyrus-imapd/reconstruct -r -f $sMailboxPath");
-                $sCmdSu = "su -s /bin/sh - cyrus -c $sCmdReconstruct";
-                //print "$sCmdSu\n";
-                $output = $retval = NULL;
-                exec($sCmdSu, $output, $retval);
+                $output = NULL;
+                $retval = be_run(be_user_argv('cyrus', array('/usr/lib/cyrus-imapd/reconstruct',
+                    '-r', '-f', "user/$username")), $output);
                 if ($retval != 0) {
                     fwrite(STDERR, "ERR: $sLevelTag: failed to reconstruct mailbox for user $username\n");
                     $bSuccess = FALSE;
@@ -1935,14 +2180,14 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 
     // Fix quota usage for all the mailboxes
-    $retval = NULL;
-    system('su -s /bin/sh - cyrus -c '.escapeshellarg('/usr/lib/cyrus-imapd/quota -f'), $retval);
+    $output = NULL;
+    $retval = be_run(be_user_argv('cyrus', array('/usr/lib/cyrus-imapd/quota', '-f')), $output);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to repair quotas for mailboxes\n");
         $bSuccess = FALSE;
     }
 
-    exec("/sbin/service cyrus-imapd restart", $output, $ret);
+    be_run(array('systemctl', 'restart', 'cyrus-imapd'), $output);
 
     return $bSuccess;
 }
@@ -1955,11 +2200,11 @@ function prerestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $a2b_callback_running;
 
-    $output = $retval = NULL;
-    exec("/sbin/service a2b-callback-daemon status", $output, $retval);
+    $output = NULL;
+    $retval = be_run(array('systemctl', '--quiet', 'is-active', 'a2b-callback-daemon'), $output);
     if ($retval == 0) {
         $a2b_callback_running = TRUE;
-        exec("/sbin/service a2b-callback-daemon stop", $output, $retval);
+        $retval = be_run(array('systemctl', 'stop', 'a2b-callback-daemon'), $output);
         if ($retval != 0) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to stop a2b-callback-daemon prior to restore, schema restore might hang!\n");
             return FALSE;
@@ -1973,8 +2218,8 @@ function postrestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
     global $a2b_callback_running;
 
     if ($a2b_callback_running) {
-        $output = $retval = NULL;
-        exec("/sbin/service a2b-callback-daemon start", $output, $retval);
+        $output = NULL;
+        $retval = be_run(array('systemctl', 'start', 'a2b-callback-daemon'), $output);
         if ($retval != 0) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to restart a2b-callback-daemon after restore!\n");
             return FALSE;
@@ -1997,6 +2242,7 @@ function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
     global $rootconn;
     global $sMysqlRootPass;
 
+    prepareMysqlData($sLevelTag);
     try {
         $rootconn = new PDO('mysql:host=localhost;dbname=mysql', 'root', $sMysqlRootPass);
         $rootconn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -2062,4 +2308,6 @@ function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDi
         return FALSE;
     }
 }
-?>
+
+// Main code runs last so that every conditionally declared function exists
+if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(be_main($argv));

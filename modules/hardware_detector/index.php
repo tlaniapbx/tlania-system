@@ -240,7 +240,7 @@ function viewFormConfEchoCardParam($smarty, $module_name, $local_templates_dir, 
     $smarty->assign("CARD",_tr('Card'));    
     $oPortsDetails = new PaloSantoHardwareDetection();
     $pconfEcho     = new paloSantoConfEcho($pDB);
-    $card_id       = getParameter("cardId");
+    $card_id       = (string)getParameter("cardId");
     $card_id       = str_replace("confSPAN","",$card_id);
     $arrPortsEcho  = $pconfEcho->getEchoCancellerByIdCard($card_id);
 
@@ -327,9 +327,9 @@ function viewFormConfSpan($smarty, $module_name, $local_templates_dir, &$pDB, $a
 {
     $oPortsDetails = new PaloSantoHardwareDetection();
     $pconfEcho     = new paloSantoConfEcho($pDB);
-    $idSpan = str_replace('paramSPAN', '', getParameter('cardId'));
+    $idSpan = str_replace('paramSPAN', '', (string)getParameter('cardId'));
     $listaSpans = $oPortsDetails->leerSpanConfig($pDB, $idSpan);
-    if (!is_array($listaSpans) || count($listaSpans) <= 0) return NULL;
+    if (!is_array($listaSpans) || !isset($listaSpans[$idSpan])) return NULL;
     $response = array(
         'spaninfo'  =>  $listaSpans[$idSpan],
         'card_id'   =>  $idSpan,
@@ -372,32 +372,24 @@ function saveNewConfEchoCard($smarty, $module_name, $local_templates_dir, &$pDB,
     $pconfEcho = new paloSantoConfEcho($pDB);
 
     $id_card = getParameter("idCard");
-    $type_echo_selected = getParameter("data");
-    $type_echo_actual   = getParameter("data2");
+    $type_echo_selected = (string)getParameter("data");
     $arrPorts           = explode(",",$type_echo_selected);//typeecho_1|OSLEC,typeecho_2|OSLEC,typeecho_3|OSLEC,typeecho_4|OSLEC,
-    $arrPortsActual     = explode(",",$type_echo_actual);//tmpTypeEcho1|OSLEC,tmpTypeEcho2|OSLEC,tmpTypeEcho3|OSLEC,tmpTypeEcho4|OSLEC,
-    $arrEchoPort        = "";
-    $arrEchoPortActual  = "";
+    $arrEchoPort        = array();
 
     //{"0":"typeecho_1|OSLEC","1":"typeecho_2|OSLEC","2":"typeecho_3|OSLEC","3":"typeecho_4|OSLEC"}
     for($i=0; $i<count($arrPorts)-1; $i++){
-        $arr = explode("|",$arrPorts[$i]);
-        $arrEchoPort[$arr[0]] = $arr[1];
+        $arr = explode("|",$arrPorts[$i], 2);
+        if (count($arr) == 2) $arrEchoPort[$arr[0]] = $arr[1];
     }
 
-    //{"0":"tmpTypeEcho1|OSLEC","1":"tmpTypeEcho2|OSLEC","2":"tmpTypeEcho3|OSLEC","3":"tmpTypeEcho4|OSLEC"}
-    for($i=0; $i<count($arrPortsActual)-1; $i++){
-        $arr = explode("|",$arrPortsActual[$i]);
-        $arrEchoPortActual[$arr[0]] = $arr[1];
-    }
     $arrPortsEcho = $pconfEcho->getEchoCancellerByIdCard2($id_card);
-    $dataCard = $pconfEcho->getCardParameterById($id_card);
+    if (!is_array($arrPortsEcho)) $arrPortsEcho = array();
     foreach($arrPortsEcho as $key => $value){
         $num = $value['num_port'];
-        $type_echo_pas      = $arrEchoPortActual["tmpTypeEcho".$num]; // antes
+        if (!isset($arrEchoPort["typeecho_".$num])) continue;
         $type_echo_selected = $arrEchoPort["typeecho_".$num]; // despues
-        $data = array();
-        $data['echocanceller'] = $pDB->DBCAMPO($type_echo_selected);
+        // Only plain canceller names: dahdiconfig writes them into system.conf
+        if (!preg_match('/^[A-Za-z0-9_]{1,32}$/', $type_echo_selected)) continue;
         $pconfEcho->updateEchoCancellerCard($id_card, $num, $type_echo_selected);
     }
     $pconfEcho->refreshDahdiConfiguration();
@@ -432,7 +424,8 @@ function saveNewConfSpan($smarty, $module_name, $local_templates_dir, &$pDB, $ar
         	$bExito = FALSE;
             $response['msg'] = _tr('Span is invalid or out of range').$oPortsDetails->errMsg;
         } else {
-        	$estadoAnterior = $listaSpans[$estadoNuevo['span_num']];
+        	$estadoAnterior = isset($listaSpans[$estadoNuevo['span_num']])
+                ? $listaSpans[$estadoNuevo['span_num']] : array('wanpipe_force_media' => NULL);
             if (is_null($estadoAnterior['wanpipe_force_media']))
                 $estadoNuevo['wanpipe_force_media'] = NULL;
         }
@@ -539,7 +532,7 @@ function setDataCardHardware(&$pDB){
     $oPortsDetails = new PaloSantoHardwareDetection();
 
     $arrCardParam['manufacturer'] = $pDB->DBCAMPO(getParameter("manufacturer"));
-    $arrCardParam['num_serie']    = $pDB->DBCAMPO(trim(getParameter("num_serie")));
+    $arrCardParam['num_serie']    = $pDB->DBCAMPO(trim((string)getParameter("num_serie")));
     $oPortsDetails->updateCardParameter($pDB, $arrCardParam, array("id_card"=>$idCard));
     return $idCard;
 }

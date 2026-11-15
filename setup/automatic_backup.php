@@ -23,34 +23,12 @@
   +----------------------------------------------------------------------+
   $Id: dhcpconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-load_default_timezone();
-
-// All of the following assumes this script runs as root
-$sBackupFilename = 'issabelbackup-'.date('YmdHis').'-ab.tar';
-$sBackupDir = '/var/www/backup';
-$BackupComponents = 'as_db,as_config_files,as_sounds,as_mohmp3,as_dahdi,email,fax,endpoint,otros,otros_new';
-$retval = NULL;
-system('/usr/share/issabel/privileged/backupengine --backup --backupfile '.
-    $sBackupFilename.' --tmpdir '.$sBackupDir.' --components='.$BackupComponents, $retval);
-exit($retval);
-
-function load_default_timezone()
-{
-    $sDefaultTimezone = @date_default_timezone_get();
-    if ($sDefaultTimezone == 'UTC') {
-        $sDefaultTimezone = 'America/New_York';
-        $regs = NULL;
-        if (is_link("/etc/localtime") && preg_match("|/usr/share/zoneinfo/(.+)|", readlink("/etc/localtime"), $regs)) {
-            $sDefaultTimezone = $regs[1];
-        } elseif (file_exists('/etc/sysconfig/clock')) {
-            foreach (file('/etc/sysconfig/clock') as $s) {
-                $regs = NULL;
-                if (preg_match('/^ZONE\s*=\s*"(.+)"/', $s, $regs)) {
-                    $sDefaultTimezone = $regs[1];
-                }
-            }
-        }
-    }
-    date_default_timezone_set($sDefaultTimezone);
+/* Compatibility wrapper for cron files written before backupengine learned
+ * --automatic: the scheduled backup now runs the root-owned backupengine
+ * directly (see backupengine --autobackup). */
+$command = array('/usr/share/issabel/privileged/backupengine', '--automatic');
+if (function_exists('pcntl_exec')) {
+    pcntl_exec($command[0], array_slice($command, 1));
 }
-?>
+$proc = proc_open($command, array(0 => STDIN, 1 => STDOUT, 2 => STDERR), $pipes);
+exit(is_resource($proc) ? proc_close($proc) : 1);

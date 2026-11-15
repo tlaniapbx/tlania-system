@@ -37,41 +37,42 @@ session_commit();
 if(!$isUserAuth) { die('Unauthorized'); }
 
 $backup_dir = $arrConfModule['dir'];
+include_once "$documentRoot/modules/$module_name/libs/backupFiles.lib.php";
 
 echo "<html><head></head><body>";
 
-if (isset($_REQUEST['filename'])){
-    $filename = escapeshellcmd($_REQUEST['filename']);
-    $filename = $backup_dir."/".$filename;
-    if(is_file($filename)) { 
+if (isset($_REQUEST['filename'])) {
+    $filename = (string)$_REQUEST['filename'];
+    if (backup_restore_resolve($backup_dir, $filename) !== FALSE) {
         echo "<div style='font-family: \"Lucida Console\", Monaco, monospace'>";
-        $padSize = ini_get('output_buffering');
-        $dahdi = "";
-        $cmd   = "/usr/bin/issabel-helper migration $dahdi $filename";
-        $cmd .= " 2>&1 || echo \"err_flag\"";
+        $padSize = (int)ini_get('output_buffering');
 
-        $file = popen($cmd,"r");
-        while(!feof($file)) {
-            $line = fgets($file);
-            if($line == "err_flag\n") {
-                echo "Error!\n";
-                $error = true;
-                break;
+        // argv only: the helper validates the name again as root
+        $proc = proc_open(
+            array('/usr/bin/issabel-helper', 'migration', $filename),
+            array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('redirect', 1)),
+            $pipes);
+        if (is_resource($proc)) {
+            while (($line = fgets($pipes[1])) !== FALSE) {
+                $line = htmlspecialchars($line, ENT_QUOTES, 'UTF-8');
+                if (preg_match("/^Error/i", $line)) {
+                    $line = '<span style="color:red;">'.$line.'</span>';
+                }
+                echo str_pad("$line<br>", $padSize);
+                if (ob_get_level() > 0) ob_flush();
+                flush();
+            }
+            fclose($pipes[1]);
+            if (proc_close($proc) != 0) echo "Error!\n";
+        } else {
+            echo "Error!\n";
         }
-        if(preg_match("/^Error/i",$line)) {
-            $line='<span style="color:red;">'.$line.'</span>';
-        }
-        echo str_pad("$line<br>", $padSize);
-            ob_flush();
-            @ flush();
-        }
-        pclose($file);
- 
+
         echo "</div>";
         echo "<script>window.parent.document.getElementById('loader').style.display='none';window.parent.document.getElementById('check').style.display='block';parent.clearInterval(parent.pepe);</script>";
 
     } else {
-        echo "$filename is not a file";
+        echo htmlspecialchars($filename, ENT_QUOTES, 'UTF-8')." is not a file";
     }
 }
 echo "</body></html>";

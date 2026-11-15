@@ -81,5 +81,7 @@ $arrLangModule=array(
 '-7.5db (CSU)' => '-7.5db (CSU)',
 '-15db (CSU)' => '-15db (CSU)',
 '-22.5db (CSU)' => '-22.5db (CSU)',
+'No telephony hardware support installed' => 'No hay soporte de hardware de telefonía instalado',
+'Hardware detection failed' => 'Falló la detección de hardware',
 );
 ?>

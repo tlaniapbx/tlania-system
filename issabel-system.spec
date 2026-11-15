@@ -58,6 +58,8 @@ Requires: NetworkManager
 Requires: kea
 # ping/tracepath for the ping module
 Requires: iputils
+# backupengine and the migration scripts
+Requires: findutils sed gawk php-process
 # restorecon after rewriting /etc/hosts and postfix main.cf (optional)
 Recommends: policycoreutils
 # NTP client: chronyc
@@ -98,7 +100,9 @@ rm -rf modules/userlist/
 mv modules/ %{buildroot}/var/www/html/
 
 install -m 0644 setup/paloSantoNetwork.class.php %{buildroot}/var/www/html/libs/
-install -m 0644 setup/automatic_backup.php       %{buildroot}/var/www/backup/
+# automatic_backup.php is no longer installed in the asterisk-writable
+# /var/www/backup: cron runs the root-owned backupengine --automatic
+install -d -m 0700 %{buildroot}/var/lib/issabel/backupengine
 rm -f setup/paloSantoNetwork.class.php setup/automatic_backup.php
 
 # Privileged helpers (run as root through issabel-helper, which requires
@@ -146,6 +150,14 @@ elif [ $1 -eq 2 ]; then #update
     issabel-dbprocess "update" "$pathModule/setup/db" "$preversion"
 fi
 
+# Automatic backups used to run /var/www/backup/automatic_backup.php as root
+# from cron, a file the asterisk user can replace: point existing entries at
+# the root-owned helper (same schedule)
+if [ -f /etc/cron.d/automatic_backup.cron ] && grep -q '/var/www/backup/automatic_backup.php' /etc/cron.d/automatic_backup.cron; then
+    sed -i 's#root[[:space:]].*/var/www/backup/automatic_backup\.php.*$#root /usr/share/issabel/privileged/backupengine --automatic#' /etc/cron.d/automatic_backup.cron
+fi
+rm -f /var/www/backup/automatic_backup.php
+
 # setup/installer.php has no steps left (menus and databases are handled
 # above), so the RPM does not run it.
 
@@ -163,7 +175,7 @@ fi
 %defattr(-, root, root, -)
 /var/www/html/modules/*
 /var/www/html/libs/paloSantoNetwork.class.php
-/var/www/backup/automatic_backup.php
+%dir %attr(0700, root, root) /var/lib/issabel/backupengine
 /usr/share/issabel/module_installer/*
 %attr(0755, root, root) /usr/share/issabel/privileged/*
 %attr(0755, root, root) /usr/sbin/*

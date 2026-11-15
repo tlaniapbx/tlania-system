@@ -1,0 +1,440 @@
+<?php
+/*
+ * Tests for the backup/restore, migration, cron cleanup and hardware
+ * detection helpers of the Issabel system module (task Y3, specs S4 S6).
+ *
+ * Run: php tests/backup_hw_test.php
+ * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
+ * lives in a private directory under the system temporary directory; it is
+ * removed on success and kept (path printed) on failure.
+ */
+
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+
+define('ISSABEL_HELPER_NO_MAIN', TRUE);
+
+$REPO = dirname(__DIR__);
+$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$failures = 0;
+
+function check($bCondition, $sLabel)
+{
+    global $failures;
+    if ($bCondition) {
+        print "PASS: $sLabel\n";
+    } else {
+        print "FAIL: $sLabel\n";
+        $failures++;
+    }
+}
+
+function make_scratch()
+{
+    $base = sys_get_temp_dir();
+    for ($i = 0; $i < 10; $i++) {
+        $d = $base.'/issabel-backup-hw-test.'.bin2hex(random_bytes(6));
+        if (@mkdir($d, 0700)) return $d;
+    }
+    fwrite(STDERR, "cannot create scratch directory\n");
+    exit(1);
+}
+
+function rm_tree($d)
+{
+    if (is_link($d) || is_file($d)) { unlink($d); return; }
+    if (!is_dir($d)) return;
+    foreach (scandir($d) as $e) {
+        if ($e == '.' || $e == '..') continue;
+        rm_tree("$d/$e");
+    }
+    rmdir($d);
+}
+
+/* Run a command given as argv (no shell). Returns [exitcode, stdout, stderr]. */
+function run_argv(array $argv, $env = NULL, $cwd = NULL)
+{
+    $p = proc_open($argv, array(0 => array('file', '/dev/null', 'r'),
+        1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, $cwd, $env);
+    if (!is_resource($p)) return array(-1, '', 'proc_open failed');
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]); fclose($pipes[2]);
+    return array(proc_close($p), $out, $err);
+}
+
+/* Return TRUE when the PHP file contains a shell-execution backtick operator. */
+function has_backticks($sFile)
+{
+    foreach (token_get_all(file_get_contents($sFile)) as $t) {
+        if ($t === '`') return TRUE;
+    }
+    return FALSE;
+}
+
+/* Include a helper script without running its main code; swallow the shebang. */
+function include_helper($sFile)
+{
+    ob_start();
+    require_once $sFile;
+    ob_end_clean();
+}
+
+$SCRATCH = make_scratch();
+print "scratch: $SCRATCH\n";
+
+$HOSTILE_NAMES = array('a b.tar', '--checkpoint-action=exec=x.tar', '../x.tar', 'x.tar;id',
+    'x.tar$(id)', "x\n.tar", '.hidden.tar', 'x.php', '');
+
+/* ------------------------------------------------------------------------ */
+/* migration helper: backup name validation and argv construction           */
+/* ------------------------------------------------------------------------ */
+$backupDir = "$SCRATCH/backup";
+mkdir($backupDir);
+foreach (array('a b.tar', '--checkpoint-action=exec=x.tar', 'x.tar;id', 'x.tar$(id)',
+    'issabelbackup-20240101010101-ab.tar', 'elastix-old.tgz', 'other.tar.gz') as $f) {
+    touch("$backupDir/$f");
+}
+touch("$SCRATCH/x.tar");
+touch("$SCRATCH/outside.tar");
+symlink("$SCRATCH/outside.tar", "$backupDir/link.tar");
+
+include_helper("$PRIV/migration");
+check(function_exists('migration_resolve_backup') && function_exists('migration_command'),
+    'migration exposes migration_resolve_backup() and migration_command()');
+if (function_exists('migration_resolve_backup')) {
+    foreach (array_merge($HOSTILE_NAMES, array('link.tar', 'missing.tar')) as $name) {
+        check(migration_resolve_backup($name, $backupDir) === FALSE,
+            'migration rejects backup name '.json_encode($name));
+    }
+    check(migration_resolve_backup("$SCRATCH/x.tar", $backupDir) === FALSE,
+        'migration rejects an absolute path outside the backup directory');
+    $real = migration_resolve_backup('issabelbackup-20240101010101-ab.tar', $backupDir);
+    check($real === realpath("$backupDir/issabelbackup-20240101010101-ab.tar"),
+        'migration resolves a valid backup name inside the backup directory');
+    check(migration_resolve_backup("$backupDir/issabelbackup-20240101010101-ab.tar", $backupDir) === $real,
+        'migration still accepts the absolute path form inside the backup directory');
+    check(migration_command($real, FALSE) === array('/usr/sbin/issabel_migration.sh', '-b', $real),
+        'migration passes the backup path as one argv element');
+    check(migration_command($real, TRUE) === array('/usr/sbin/issabel_migration.sh', '-d', '-b', $real),
+        'migration passes -d as its own argv element');
+    $tgz = migration_resolve_backup('elastix-old.tgz', $backupDir);
+    check(is_string($tgz) && migration_command($tgz, FALSE) === array('/usr/sbin/issabel_migration_fpbx.sh', '-b', $tgz),
+        'migration routes .tgz backups to the FreePBX migration script');
+}
+check(strpos(file_get_contents("$PRIV/migration"), 'passthru(') === FALSE,
+    'migration no longer runs a shell command string');
+
+/* ------------------------------------------------------------------------ */
+/* backup_restore module: names, upload sanitising, tar without a shell     */
+/* ------------------------------------------------------------------------ */
+$BRLIB = "$REPO/modules/backup_restore/libs/backupFiles.lib.php";
+check(is_file($BRLIB), 'backup_restore ships libs/backupFiles.lib.php');
+if (is_file($BRLIB)) {
+    require_once $BRLIB;
+    foreach ($HOSTILE_NAMES as $name) {
+        check(!backup_restore_is_valid_name($name), 'backup_restore rejects name '.json_encode($name));
+    }
+    check(backup_restore_is_valid_name('issabelbackup-20240101010101-ab.tar'), 'backup_restore accepts a generated backup name');
+    check(backup_restore_is_valid_name('20240101-010101-abc.tar.aes256'), 'backup_restore accepts an encrypted cloud backup name');
+    check(backup_restore_sanitize_upload_name('a b;id.tar') === 'a_b_id.tar', 'upload name with blanks/metacharacters is sanitised');
+    check(backup_restore_sanitize_upload_name('../../etc/x.tar') === 'x.tar', 'upload name loses its directory part');
+    check(backup_restore_sanitize_upload_name('--checkpoint-action=exec=sh x.tar') === 'checkpoint-action_exec_sh_x.tar',
+        'upload name cannot start with an option dash');
+    check(backup_restore_sanitize_upload_name('evil.php') === FALSE, 'upload with a non-backup extension is refused');
+    check(backup_restore_sanitize_upload_name('.tar') === FALSE, 'upload with an empty base name is refused');
+    check(backup_restore_resolve($backupDir, 'link.tar') === FALSE, 'backup_restore refuses a symlink leaving the backup directory');
+    check(backup_restore_resolve($backupDir, 'x.tar;id') === FALSE, 'backup_restore resolve refuses an invalid name');
+    check(backup_restore_resolve($backupDir, 'issabelbackup-20240101010101-ab.tar') === realpath("$backupDir/issabelbackup-20240101010101-ab.tar"),
+        'backup_restore resolves a valid existing backup');
+
+    // tar member extraction never goes through a shell
+    $tarSrc = "$SCRATCH/tarsrc";
+    mkdir("$tarSrc/backup", 0755, TRUE);
+    file_put_contents("$tarSrc/backup/versions.xml", '<versions><program id="issabelpbx" ver="2.11.0" rel="1"/></versions>');
+    $hostileArchive = "$SCRATCH/it's \$(touch PWNED) x.tar";
+    list($rc) = run_argv(array('tar', '-C', $tarSrc, '-cf', $hostileArchive, 'backup'));
+    check($rc == 0, 'fixture tarball created');
+    $s = backup_restore_tar_member($hostileArchive, 'backup/versions.xml');
+    check(is_string($s) && strpos($s, 'issabelpbx') !== FALSE, 'tar member read from an archive whose path has shell metacharacters');
+    check(!file_exists(getcwd().'/PWNED') && !file_exists("$SCRATCH/PWNED"), 'archive path was not interpreted by a shell');
+    check(backup_restore_tar_member($hostileArchive, './manifest') === '', 'missing tar member yields an empty string');
+}
+foreach (array('index.php', 'restore.php') as $f) {
+    check(!has_backticks("$REPO/modules/backup_restore/$f"), "backup_restore/$f has no backtick shell operator");
+}
+$restoreSrc = file_get_contents("$REPO/modules/backup_restore/restore.php");
+check(strpos($restoreSrc, 'popen(') === FALSE && strpos($restoreSrc, 'escapeshellcmd') === FALSE,
+    'restore.php runs the migration helper without a shell');
+$indexSrc = file_get_contents("$REPO/modules/backup_restore/index.php");
+check(strpos($indexSrc, "\$dir_backup.\"/\".\$_FILES['upload_backup_file']['name']") === FALSE,
+    'upload is not stored under the raw client file name');
+check(strpos($indexSrc, '-pass pass:') === FALSE, 'decrypt passphrase is not placed on the openssl command line');
+
+/* ------------------------------------------------------------------------ */
+/* create_rm_crons                                                          */
+/* ------------------------------------------------------------------------ */
+$cronDir = "$SCRATCH/cron.daily";
+mkdir($cronDir);
+$cronScript = "$SCRATCH/create_rm_crons";
+$src = file_get_contents("$PRIV/create_rm_crons");
+$n = 0;
+$src = str_replace('/etc/cron.daily', $cronDir, $src, $n);
+check($n > 0, 'create_rm_crons names its cron directory');
+file_put_contents($cronScript, $src);
+chmod($cronScript, 0755);
+
+list($rc) = run_argv(array('bash', $cronScript, '--faxes', '3'));
+check($rc == 0 && is_file("$cronDir/rm_faxes"), 'create_rm_crons --faxes alone creates rm_faxes (no longer gated on --backups)');
+check(!file_exists("$cronDir/rm_backups"), 'create_rm_crons --faxes does not touch rm_backups');
+list($rc) = run_argv(array('bash', $cronScript, '--recordings', '5'));
+$gen = is_file("$cronDir/rm_recordings") ? file_get_contents("$cronDir/rm_recordings") : '';
+check($rc == 0 && strpos($gen, '-mtime +5') !== FALSE, 'create_rm_crons --recordings 5 writes a 5-day cleanup');
+check(strpos($gen, "'/var/spool/asterisk/monitor/'") !== FALSE && strpos($gen, "'*.*'") !== FALSE,
+    'generated cleanup quotes its directory and pattern');
+check(strpos($gen, '#!/bin/sh') === 0, 'generated cleanup has an interpreter line (run-parts needs it)');
+check(strpos($gen, 'runuser -u asterisk') !== FALSE, 'generated cleanup deletes as the asterisk user, not root');
+list($rc) = run_argv(array('bash', '-n', "$cronDir/rm_recordings"));
+check($rc == 0, 'generated cleanup is valid shell');
+check((fileperms("$cronDir/rm_recordings") & 0777) == 0700, 'generated cleanup is mode 0700');
+list($rc) = run_argv(array('bash', $cronScript, '--backups', '7'));
+$gen = is_file("$cronDir/rm_backups") ? file_get_contents("$cronDir/rm_backups") : '';
+check($rc == 0 && strpos($gen, "'/var/www/backup/'") !== FALSE && strpos($gen, "'*.tar'") !== FALSE,
+    'create_rm_crons --backups 7 writes the backup cleanup');
+foreach (array('abc', '5;id', '-1', '1 2', '$(id)', '') as $bad) {
+    list($rc) = run_argv(array('bash', $cronScript, '--backups', $bad));
+    $after = is_file("$cronDir/rm_backups") ? file_get_contents("$cronDir/rm_backups") : '';
+    check($rc != 0 && $after === $gen, 'create_rm_crons rejects days '.json_encode($bad).' and leaves the cron untouched');
+}
+list($rc) = run_argv(array('bash', $cronScript, '--bogus', '3'));
+check($rc != 0, 'create_rm_crons rejects an unknown kind');
+list($rc) = run_argv(array('bash', $cronScript, '--recordings', '0'));
+check($rc == 0 && !file_exists("$cronDir/rm_recordings"), 'create_rm_crons --recordings 0 removes the cleanup');
+list($rc) = run_argv(array('bash', $cronScript, '--backups', '3', '--recordings', '2'));
+check($rc == 0 && strpos(file_get_contents("$cronDir/rm_backups"), '-mtime +3') !== FALSE
+    && is_file("$cronDir/rm_recordings"), 'create_rm_crons still handles several kinds in one call');
+
+/* ------------------------------------------------------------------------ */
+/* backupengine: MariaDB password off argv, names, no backticks             */
+/* ------------------------------------------------------------------------ */
+$stubDir = "$SCRATCH/stubs";
+mkdir($stubDir);
+$argLog = "$SCRATCH/argv.log";
+$cnfLog = "$SCRATCH/cnf.log";
+$stub = <<<'STUB'
+#!/bin/bash
+# Records argv, the defaults file content and stdin of the invocation.
+{
+    echo "CMD $(basename "$0")"
+    for a in "$@"; do printf 'ARG %s\n' "$a"; done
+} >> "$STUB_ARGLOG"
+for a in "$@"; do
+    case "$a" in
+    --defaults-extra-file=*)
+        f=${a#--defaults-extra-file=}
+        stat -c 'MODE %a' "$f" >> "$STUB_CNFLOG"
+        cat "$f" >> "$STUB_CNFLOG"
+        ;;
+    esac
+done
+if [ "$(basename "$0")" = mysql ]; then
+    cat > "$STUB_ARGLOG.stdin"
+    exit 0
+fi
+next_is_r=0
+for a in "$@"; do
+    if [ $next_is_r = 1 ]; then echo "INSERT INTO t VALUES (1);" > "$a"; next_is_r=0; fi
+    [ "$a" = -r ] && next_is_r=1
+    [ "$a" = --no-data ] && echo 'CREATE TABLE `t` (a int);'
+done
+exit 0
+STUB;
+foreach (array('mysqldump', 'mysql') as $c) {
+    file_put_contents("$stubDir/$c", $stub);
+    chmod("$stubDir/$c", 0755);
+}
+putenv('PATH='.$stubDir.':'.getenv('PATH'));
+putenv("STUB_ARGLOG=$argLog");
+putenv("STUB_CNFLOG=$cnfLog");
+
+include_helper("$PRIV/backupengine");
+$secretBase = "$SCRATCH/secret";
+mkdir($secretBase, 0700);
+$GLOBALS['BE_SECRET_BASE'] = $secretBase;
+$GLOBALS['sMysqlRootPass'] = 'S3cr"et pa$$ #x';
+$GLOBALS['mysqlSchemata'] = array('asterisk');
+$work = "$SCRATCH/work";
+mkdir($work);
+$comp = array('type' => 'mysqldb', 'database' => 'asterisk', 'backupfile' => NULL);
+$ok = function_exists('backupComponent_mysqldb') ? backupComponent_mysqldb('test/asterisk', $comp, $work) : FALSE;
+$log = is_file($argLog) ? file_get_contents($argLog) : '';
+check($ok === TRUE, 'backupComponent_mysqldb succeeds against the stub mysqldump');
+check($log !== '' && strpos($log, 'S3cr') === FALSE, 'mysqldump argv never contains the MariaDB root password');
+check(preg_match('/^CMD mysqldump\nARG --defaults-extra-file=/', $log) === 1, 'mysqldump receives --defaults-extra-file as its first option');
+$cnf = is_file($cnfLog) ? file_get_contents($cnfLog) : '';
+check(strpos($cnf, 'MODE 600') !== FALSE, 'defaults file is mode 0600');
+check(strpos($cnf, "password='S3cr\"et pa\$\$ #x'\n") !== FALSE,
+    'defaults file carries the password in the quote style MariaDB option files accept');
+check(count(glob("$secretBase/*")) == 0, 'defaults file and its private directory are removed afterwards');
+check(is_file("$work/asterisk.sql") && strpos(file_get_contents("$work/asterisk.sql"), 'CREATE TABLE IF NOT EXISTS') !== FALSE,
+    'schema dump is written to the working directory');
+
+@unlink($argLog); @unlink($cnfLog);
+$ok = function_exists('restoreComponent_mysqldb') ? restoreComponent_mysqldb('test/asterisk', $comp, $work) : FALSE;
+$log = is_file($argLog) ? file_get_contents($argLog) : '';
+check($ok === TRUE, 'restoreComponent_mysqldb succeeds against the stub mysql');
+check($log !== '' && strpos($log, 'S3cr') === FALSE, 'mysql argv never contains the MariaDB root password');
+check(preg_match('/^CMD mysql\nARG --defaults-extra-file=/', $log) === 1, 'mysql receives --defaults-extra-file as its first option');
+check(is_file("$argLog.stdin") && file_get_contents("$argLog.stdin") === file_get_contents("$work/asterisk.sql"),
+    'mysql reads the dump on stdin');
+check(!file_exists("$work/asterisk.sqle"), 'schema fix-up does not leave a sed backup file behind');
+
+// A password with both quote characters cannot go into an option file: MYSQL_PWD
+@unlink($argLog);
+$GLOBALS['sMysqlRootPass'] = 'both\'"quotes';
+$output = NULL;
+$ret = function_exists('be_mysql_run') ? be_mysql_run('mysql', array('-e', 'SELECT 1'), $output) : -1;
+$log = is_file($argLog) ? file_get_contents($argLog) : '';
+check($ret === 0 && $log !== '' && strpos($log, 'quotes') === FALSE && strpos($log, 'defaults-extra-file') === FALSE,
+    'a password with both quote characters reaches mysql through MYSQL_PWD, not argv');
+if (function_exists('be_mysql_option_value')) {
+    check(be_mysql_option_value('a\\b') === '"a\\\\b"', 'backslashes are doubled in the option file value');
+}
+
+// Backup/restore round trip of a 'dir' and a pathlist component, without a shell
+$GLOBALS['sMysqlRootPass'] = 'S3cr"et pa$$ #x';
+$GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+$srcParent = "$SCRATCH/src";
+mkdir("$srcParent/conf dir", 0755, TRUE);
+file_put_contents("$srcParent/conf dir/a.conf", "original\n");
+mkdir("$srcParent/globs");
+file_put_contents("$srcParent/globs/one.cfg", "1\n");
+file_put_contents("$srcParent/globs/two.txt", "2\n");
+$GLOBALS['BACKUP_PLAN'] = array('grp' => array(
+    'dir_comp' => array('desc' => 'dir', 'components' => array(array('type' => 'dir',
+        'parentdir' => $srcParent, 'dirname' => 'conf dir', 'backupfile' => 'conf.tgz'))),
+    'glob_comp' => array('desc' => 'glob', 'components' => array(array('type' => 'dir',
+        'parentdir' => $srcParent, 'pathlist' => array('globs/*.cfg'), 'backupfile' => 'globs.tgz'))),
+));
+$outDir = "$SCRATCH/outbackups";
+mkdir($outDir);
+ob_start();
+$ok = function_exists('action_runBackup') ? action_runBackup(array(array(
+    array('--backupfile', 'issabelbackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
+    array('--components', 'all')), array())) : FALSE;
+ob_end_clean();
+$tarball = "$outDir/issabelbackup-20240101010101-ab.tar";
+check($ok === TRUE && is_file($tarball), 'backup writes the tarball into the backup directory');
+check(is_dir("$SCRATCH/workbase") && count(glob("$SCRATCH/workbase/*")) == 0,
+    'backup working tree lives in the work base and is removed afterwards');
+list($rc, $listing) = run_argv(array('tar', '-tf', $tarball));
+check(strpos($listing, 'backup/a_options.xml') !== FALSE && strpos($listing, 'backup/conf.tgz') !== FALSE,
+    'backup tarball keeps the backup/ layout');
+$tmpX = "$SCRATCH/x"; mkdir($tmpX);
+run_argv(array('tar', '-C', $tmpX, '-xf', $tarball));
+list($rc, $globs) = run_argv(array('tar', '-tzf', "$tmpX/backup/globs.tgz"));
+check(trim($globs) === 'globs/one.cfg', 'pathlist wildcards are expanded without a shell');
+file_put_contents("$srcParent/conf dir/a.conf", "changed\n");
+file_put_contents("$srcParent/conf dir/extra.conf", "extra\n");
+ob_start();
+$ok = function_exists('action_runRestore') ? action_runRestore(array(array(
+    array('--backupfile', 'issabelbackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
+    array('--components', 'dir_comp')), array())) : FALSE;
+ob_end_clean();
+check($ok === TRUE && file_get_contents("$srcParent/conf dir/a.conf") === "original\n"
+    && !file_exists("$srcParent/conf dir/extra.conf"), 'restore puts back the directory contents');
+$safety = glob("$SCRATCH/workbase/safety/*.tgz");
+check(count($safety) == 1, 'restore keeps the safety copy in the root-only work base');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed afterwards');
+symlink($tarball, "$outDir/link.tar");
+list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$PRIV/backupengine", '--restore', '--tmpdir', $outDir,
+    '--backupfile', 'link.tar'));
+check($rc != 0 && strpos($err, 'File not found') !== FALSE, 'backupengine refuses to restore from a symlinked backup');
+list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$PRIV/backupengine", '--restore', '--tmpdir', $outDir,
+    '--backupfile', 'x.tar;id'));
+check($rc != 0 && strpos($err, 'Invalid backup file name') !== FALSE, 'backupengine CLI rejects a hostile --backupfile');
+
+check(function_exists('be_is_valid_backup_filename'), 'backupengine exposes be_is_valid_backup_filename()');
+if (function_exists('be_is_valid_backup_filename')) {
+    foreach ($HOSTILE_NAMES as $name) {
+        check(!be_is_valid_backup_filename($name), 'backupengine rejects --backupfile '.json_encode($name));
+    }
+    check(be_is_valid_backup_filename('issabelbackup-20240101010101-ab.tar'), 'backupengine accepts a generated backup name');
+}
+check(function_exists('be_autobackup_cron') && strpos(be_autobackup_cron('daily'), '/var/www/') === FALSE
+    && strpos(be_autobackup_cron('daily'), 'root /usr/share/issabel/privileged/backupengine --automatic') !== FALSE,
+    'automatic backup cron runs the root-owned backupengine, not a file under /var/www');
+check(function_exists('be_autobackup_cron') && be_autobackup_cron('off') === '', 'automatic backup off writes an empty cron');
+$beSrc = file_get_contents("$PRIV/backupengine");
+check(!has_backticks("$PRIV/backupengine"), 'backupengine has no backtick shell operator');
+check(strpos($beSrc, 'iSsAbEl.2o17') === FALSE, 'backupengine has no hardcoded MariaDB root password fallback');
+check(strpos($beSrc, '/sbin/service') === FALSE, 'backupengine uses systemctl instead of service');
+check(preg_match("/'-p'\\s*\\./", $beSrc) === 0, 'backupengine never builds a -p<password> argument');
+if (function_exists('be_asterisk_argv')) {
+    check(be_asterisk_argv(array('/var/lib/asterisk/bin/module_admin', 'reload'))
+        === array('setsid', '-w', 'runuser', '-u', 'asterisk', '--', '/var/lib/asterisk/bin/module_admin', 'reload'),
+        'module_admin runs as the asterisk user with argv only');
+} else {
+    check(FALSE, 'backupengine exposes be_asterisk_argv()');
+}
+
+/* ------------------------------------------------------------------------ */
+/* dahdiconfig / hardware_detector: absent DAHDI degrades cleanly           */
+/* ------------------------------------------------------------------------ */
+if (!is_dir('/proc/dahdi')) {
+    list($rc, $out, $err) = run_argv(array(PHP_BINARY, '-d', 'error_reporting=E_ALL', "$PRIV/dahdiconfig", '--refresh'));
+    check($rc == 0 && stripos($out.$err, 'no telephony hardware support installed') !== FALSE,
+        'dahdiconfig --refresh without DAHDI reports "no telephony hardware support installed" and exits 0');
+    check(stripos($out.$err, 'Warning') === FALSE && stripos($out.$err, 'Deprecated') === FALSE,
+        'dahdiconfig without DAHDI emits no PHP warnings');
+    list($rc, $out, $err) = run_argv(array('bash', "$PRIV/hardware_detector"));
+    check($rc == 0 && stripos($out.$err, 'no telephony hardware support installed') !== FALSE,
+        'hardware_detector without DAHDI reports "no telephony hardware support installed" and exits 0');
+    check(strpos($out.$err, 'Stopping Asterisk') === FALSE, 'hardware_detector without DAHDI does not stop Asterisk');
+} else {
+    print "SKIP: DAHDI present on this host, absent-hardware checks not run\n";
+}
+list($rc) = run_argv(array('bash', "$PRIV/hardware_detector", '-x'));
+check($rc == 1, 'hardware_detector still rejects an unknown option with exit 1');
+list($rc, $out, $err) = run_argv(array('bash', "$PRIV/hardware_detector", '-h'));
+check($rc == 0 && strpos($err, '-t: enable detection of Sangoma cards') !== FALSE, 'hardware_detector -h still prints its help');
+$hwSrc = file_get_contents("$PRIV/hardware_detector");
+check(strpos($hwSrc, 'eval ') === FALSE && strpos($hwSrc, '/sbin/service') === FALSE && strpos($hwSrc, 'chkconfig') === FALSE,
+    'hardware_detector uses systemctl and no eval');
+
+include_helper("$PRIV/dahdiconfig");
+check(function_exists('dahdi_valid_echocanceller') && dahdi_valid_echocanceller('oslec')
+    && !dahdi_valid_echocanceller("oslec\nspan=1,0,0,esf,b8zs") && !dahdi_valid_echocanceller('a,b'),
+    'dahdiconfig only writes echo canceller names from a safe character set');
+check(strpos(file_get_contents("$PRIV/dahdiconfig"), '/sbin/service') === FALSE, 'dahdiconfig uses systemctl instead of service');
+
+if (!function_exists('_tr')) { function _tr($s) { return $s; } }
+require_once "$REPO/modules/hardware_detector/libs/PaloSantoHardwareDetection.class.php";
+$ctor = (new ReflectionClass('PaloSantoHardwareDetection'))->getConstructor();
+check($ctor !== NULL && $ctor->getName() == '__construct', 'PaloSantoHardwareDetection has a PHP 8 constructor');
+$hd = new PaloSantoHardwareDetection();
+check($hd->errMsg === '', 'PaloSantoHardwareDetection constructor initialises errMsg');
+
+/* ------------------------------------------------------------------------ */
+/* setup/automatic_backup.php and switch_wanpipe_media                      */
+/* ------------------------------------------------------------------------ */
+$abSrc = file_get_contents("$REPO/setup/automatic_backup.php");
+check(strpos($abSrc, 'system(') === FALSE && strpos($abSrc, '--automatic') !== FALSE,
+    'automatic_backup.php delegates to backupengine --automatic without a shell');
+check(strpos(file_get_contents("$REPO/setup/usr/sbin/switch_wanpipe_media"), "(int)\$span['span_num']") !== FALSE,
+    'switch_wanpipe_media builds wanpipe paths from an integer span number');
+foreach (array('issabel_migration.sh', 'issabel_migration_fpbx.sh') as $f) {
+    $s = file_get_contents("$REPO/setup/usr/sbin/$f");
+    check(strpos($s, '-p$MYSQLPWD') === FALSE, "$f keeps the MariaDB password off argv");
+    check(preg_match('/^\s*(su -|\/var\/lib\/asterisk\/bin\/retrieve_conf)/m', $s) === 0, "$f runs retrieve_conf through runuser as asterisk");
+    list($rc) = run_argv(array('bash', '-n', "$REPO/setup/usr/sbin/$f"));
+    check($rc == 0, "$f is valid bash");
+}
+
+if ($failures == 0) {
+    rm_tree($SCRATCH);
+    print "ALL PASS\n";
+    exit(0);
+}
+print "$failures FAILED (scratch kept: $SCRATCH)\n";
+exit(1);

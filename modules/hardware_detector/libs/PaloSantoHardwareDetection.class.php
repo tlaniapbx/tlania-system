@@ -29,9 +29,16 @@ class PaloSantoHardwareDetection
     var $_DB; // instancia de la clase paloDB
     var $errMsg;
 
-    function PaloSantoHardwareDetection()
+    function __construct()
     {
+        $this->_DB = NULL;
+        $this->errMsg = '';
+    }
 
+    // DAHDI is not packaged for EL10: lsdahdi is only present when it is installed
+    function isDahdiInstalled()
+    {
+        return is_executable('/usr/sbin/lsdahdi');
     }
 
     /**
@@ -51,7 +58,11 @@ class PaloSantoHardwareDetection
         $data2 = array();
         $data3 = array();
         $exist_data = "no";
-        unset($respuesta);
+        if (!$this->isDahdiInstalled()) {
+            $this->errMsg = _tr("No telephony hardware support installed");
+            return array();
+        }
+        $respuesta = $retorno = NULL;
         exec('/usr/sbin/lsdahdi',$respuesta,$retorno);
 
         if($retorno==0 && $respuesta!=null && count($respuesta) > 0 && is_array($respuesta)){
@@ -186,7 +197,7 @@ class PaloSantoHardwareDetection
             $this->errMsg = _tr("Cards undetected on your system, press for detecting hardware detection.");
             $tarjetas = array();
         }
-        if(count($tarjetas)==1){ //si aparace la tarjeta por default ZTDUMMY
+        if(count($tarjetas)==1 && isset($tarjetas["TARJETA1"]['DESC']['TIPO'])){ //si aparace la tarjeta por default ZTDUMMY
             $valor = $tarjetas["TARJETA1"]['DESC']['TIPO'];
             if(preg_match("/^DAHDI_DUMMY\/1/i", $valor))
             {
@@ -200,6 +211,7 @@ class PaloSantoHardwareDetection
     function getMisdnPortInfo()
     {
         if(file_exists('/usr/bin/misdnportinfo')) {
+            $arrConsole = $flagStatus = NULL;
             exec('/usr/bin/misdn_info',$arrConsole,$flagStatus);
             if($flagStatus == 0)
                 return $arrConsole;
@@ -211,28 +223,22 @@ class PaloSantoHardwareDetection
 
     function hardwareDetection($chk_dahdi_replace,$path_file_dahdi,$there_is_sangoma_card,$there_is_misdn_card)
     {
-        $there_is_other_card= "";
-        $message = _tr("Satisfactory Hardware Detection");
-        $there_is_other_card  ="";
-        $overwrite_chan_dahdi ="";
-
-        if($there_is_sangoma_card=="true")
-            $there_is_other_card = "-t";
-        if($there_is_misdn_card=="true")
-            $there_is_other_card .= " -m";
-        if($chk_dahdi_replace=="true")
-            $overwrite_chan_dahdi = " -o";
-
-        $respuesta = $retorno = NULL;
-        exec("/usr/bin/issabel-helper hardware_detector $there_is_other_card $overwrite_chan_dahdi", $respuesta, $retorno);
-        if(is_array($respuesta)){
-            foreach($respuesta as $key => $linea){
-                //falta validar algun error
-                //if(ereg("^(\[Errno [[:digit:]]{1,}\])",$linea,$reg))
-                //  return $linea;
-            }
-            return $message;
+        if (!$this->isDahdiInstalled()) {
+            return _tr("No telephony hardware support installed");
         }
+
+        // argv only: the options are fixed flags chosen from the form checkboxes
+        $command = array('/usr/bin/issabel-helper', 'hardware_detector');
+        if ($there_is_sangoma_card == "true") $command[] = '-t';
+        if ($there_is_misdn_card == "true") $command[] = '-m';
+        if ($chk_dahdi_replace == "true") $command[] = '-o';
+
+        $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
+            1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
+        $retorno = is_resource($proc) ? proc_close($proc) : -1;
+        return ($retorno == 0)
+            ? _tr("Satisfactory Hardware Detection")
+            : _tr("Hardware detection failed");
     }
 
     /////////////////////////NEW FUNCTIONS/////////////////////////
@@ -429,7 +435,7 @@ class PaloSantoHardwareDetection
     private function deleteCardManufacturer($pDB, $idCard){
         $query = "DELETE FROM card_parameter";
 
-        $strWhere = "id_card=$idCard";
+        $strWhere = "id_card=".(int)$idCard;
         // Clausula WHERE aqui
         if(!empty($strWhere)) $query .= "WHERE $strWhere ";
 
@@ -438,7 +444,7 @@ class PaloSantoHardwareDetection
 
     private function getCardManufacturerById($pDB, $idCard){
         $query   = "SELECT manufacturer, num_serie FROM card_parameter ";
-        $strWhere = "id_card=$idCard";
+        $strWhere = "id_card=".(int)$idCard;
 
         // Clausula WHERE aqui
         if(!empty($strWhere)) $query .= "WHERE $strWhere ";

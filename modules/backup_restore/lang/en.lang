@@ -150,5 +150,6 @@ $arrLangModule=array(
 "Version" => "Version",
 "Progress" => "Progress",
 "Please verify if the mysql password is the correct in /etc/issabel.conf (mysqlrootpwd)" => "Please verify if the mysql password is the correct in /etc/issabel.conf (mysqlrootpwd)",
+"Invalid backup filename" => "Invalid backup filename",
 );
 ?>
