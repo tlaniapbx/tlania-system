@@ -88,7 +88,7 @@ class paloSantoAppletAdmin {
         $dsn = "sqlite3:///$arrConf[issabel_dbdir]/dashboard.db";
         $pDB  = new paloDB($dsn);
 
-        if(is_array($arrIDs_DAU) & count($arrIDs_DAU)>0){
+        if(is_array($arrIDs_DAU) && count($arrIDs_DAU)>0){
             $pDB2 = new paloDB($arrConf['issabel_dsn']['acl']);
             $pACL = new paloACL($pDB2);
 

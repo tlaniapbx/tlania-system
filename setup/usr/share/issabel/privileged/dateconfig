@@ -23,18 +23,34 @@
   +----------------------------------------------------------------------+
   $Id: dateconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once 'Console/Getopt.php';
 
-// Parse command-line options
-$opt = Console_Getopt::getopt($argv, '', array(
-    // Date configuration options
-    'timezone=',        // New timezone
-    'datetime=',        // New date/time
-));
-if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
-validateOptions($opt);
+/*
+ * Date, time and timezone configuration (EL10/systemd). Runs as root through
+ * issabel-helper; every argument is validated and commands run with argv
+ * only (no shell).
+ *
+ *  --timezone ZONE        timedatectl set-timezone ZONE, then PHP's
+ *                         date.timezone (/etc/php.d/timezone.ini, picked up by
+ *                         a delayed php-fpm reload) and the postfix chroot
+ *                         copy of localtime when that chroot exists. NTP
+ *                         synchronization is left as it is.
+ *  --datetime 'Y-m-d H:i:s'
+ *                         The administrator sets the clock by hand: automatic
+ *                         synchronization would undo it, so NTP is turned off
+ *                         (timedatectl set-ntp false) before timedatectl
+ *                         set-time. Re-enable it with timedatectl set-ntp true.
+ *
+ * When both are given the time is set first, in the current timezone.
+ */
 
-exit(action_dateConfiguration($opt) ? 0 : 1);
+define('TIMEDATECTL', '/usr/bin/timedatectl');
+define('SYSTEMD_RUN', '/usr/bin/systemd-run');
+define('ZONEINFO_DIR', '/usr/share/zoneinfo');
+define('PHP_TZ_INI', '/etc/php.d/timezone.ini');
+define('POSTFIX_ETC', '/var/spool/postfix/etc');
+
+$opts = parseOptions(array_slice($argv, 1));
+exit(action_dateConfiguration($opts) ? 0 : 1);
 
 function error_exit($sMsg, $errorcode = 1)
 {
@@ -42,125 +58,116 @@ function error_exit($sMsg, $errorcode = 1)
     exit($errorcode);
 }
 
-// Parse and validate known command-line options
-function validateOptions($opt)
+// Accepts --timezone ZONE, --timezone=ZONE, --datetime VALUE, --datetime=VALUE
+function parseOptions(array $args)
 {
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--timezone':
-        if (!preg_match('|^[[:alnum:]\-_/]+$|', $option[1]))
-            error_exit('Option '.$option[0].": Invalid timezone\n");
-        
-        // Check on /usr/share/zoneinfo/zone.tab whether the zone exists
-        $hArchivo = fopen('/usr/share/zoneinfo/zone.tab', 'r');
-        if (!$hArchivo) error_exit('Option '.$option[0].": unable to check timezone\n");
-        $bZoneExists = FALSE;
-        while (!$bZoneExists && $tupla = fgetcsv($hArchivo, 2048, "\t")) {
-            if (count($tupla) >= 3 && $tupla[0]{0} != '#' && $tupla[2] == $option[1]) {
-                $bZoneExists = TRUE;
-            }
+    $opts = array();
+    while (count($args) > 0) {
+        $arg = array_shift($args);
+        $regs = NULL;
+        if (!preg_match('/^--(timezone|datetime)(?:=(.*))?$/s', $arg, $regs))
+            error_exit("Invalid option: ".preg_replace('/[^[:print:]]/', '?', $arg)."\n");
+        $name = $regs[1];
+        if (isset($regs[2])) {
+            $value = $regs[2];
+        } elseif (count($args) > 0) {
+            $value = array_shift($args);
+        } else {
+            error_exit("Option --$name requires a value\n");
         }
-        fclose($hArchivo);
-        if (!$bZoneExists) error_exit('Option '.$option[0].": Timezone not found\n");
-        
-        // Check whether timezone file exists
-        if (!file_exists('/usr/share/zoneinfo/'.$option[1]))
-            error_exit('Option '.$option[0].": Timezone not found\n");
-        break;
-    case '--datetime':
-        if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $option[1]))
-            error_exit('Option '.$option[0].": Invalid datetime\n");
-        break;
+        if (isset($opts[$name])) error_exit("Option --$name given twice\n");
+        $opts[$name] = $value;
     }
+    if (count($opts) == 0)
+        error_exit("No action specified (--timezone or --datetime)\n");
+    if (isset($opts['timezone']) && !validTimezone($opts['timezone']))
+        error_exit("Option --timezone: Invalid timezone\n");
+    if (isset($opts['datetime']) && !validDatetime($opts['datetime']))
+        error_exit("Option --datetime: Invalid datetime\n");
+    return $opts;
 }
 
-function action_dateConfiguration($opt)
+// A zone name (Area/Location) whose file really is inside the zoneinfo tree
+function validTimezone($sTimezone)
+{
+    if (!preg_match('/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/D', $sTimezone))
+        return FALSE;
+    $base = realpath(ZONEINFO_DIR);
+    $file = realpath(ZONEINFO_DIR.'/'.$sTimezone);
+    return ($base !== FALSE && $file !== FALSE && strpos($file, $base.'/') === 0 && is_file($file));
+}
+
+function validDatetime($sDatetime)
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $sDatetime)) return FALSE;
+    $d = DateTime::createFromFormat('!Y-m-d H:i:s', $sDatetime);
+    return ($d !== FALSE && $d->format('Y-m-d H:i:s') === $sDatetime);
+}
+
+// Run a command (argv array, no shell); its output goes to our stderr
+function runCommand(array $cmd)
+{
+    $p = proc_open($cmd, array(0 => array('file', '/dev/null', 'r'), 1 => STDERR, 2 => STDERR), $pipes);
+    if (!is_resource($p)) {
+        fwrite(STDERR, "ERR: unable to run {$cmd[0]}\n");
+        return 127;
+    }
+    return proc_close($p);
+}
+
+// Write a file atomically (temporary file in the same directory + rename)
+function replaceFile($sPath, $sContent, $mode = 0644)
+{
+    $tmp = $sPath.'.tmp'.getmypid();
+    if (file_put_contents($tmp, $sContent, LOCK_EX) === FALSE) return FALSE;
+    chmod($tmp, $mode);
+    if (!rename($tmp, $sPath)) {
+        unlink($tmp);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+function action_dateConfiguration($opts)
 {
     $bExito = TRUE;
 
-	$sDatetime = $sTimezone = NULL;
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--timezone':
-        $sTimezone = $option[1];
-        break;
-    case '--datetime':
-        $sDatetime = $option[1];
-        break;
+    if (isset($opts['datetime'])) {
+        // Manual clock: chronyd would undo it, so NTP goes off first. A
+        // failure here (no NTP service) still lets set-time try.
+        runCommand(array(TIMEDATECTL, 'set-ntp', 'false'));
+        if (runCommand(array(TIMEDATECTL, 'set-time', $opts['datetime'])) != 0) {
+            fwrite(STDERR, "ERR: failed to set the date and time\n");
+            return FALSE;
+        }
     }
 
-    if (!is_null($sTimezone)) {
-        $sTimezoneAnterior = 'America/New_York';
-        if (is_link("/etc/localtime")) {
-            // System uses a symlink to keep track of current timezone
-            $regs = NULL;
-            if (preg_match("|/usr/share/zoneinfo/(.+)|", readlink("/etc/localtime"), $regs)) {
-                $sTimezoneAnterior = $regs[1];
-            }
-            
-            if ($sTimezone != $sTimezoneAnterior) {
-                // Update /var/spool/postfix/etc/localtime if present
-                // TODO: symlink?
-
-                $fp = fopen("/etc/php.d/timezone.ini","w");
-                fputs($fp,"date.timezone='$sTimezone'\n");
-                fclose($fp);
-
-                if ($bExito && file_exists('/var/spool/postfix/etc/localtime') 
-                    && !copy($sZonefile, '/var/spool/postfix/etc/localtime')) {
-                    $bExito = FALSE;    	
-                    fwrite(STDERR, "ERR: failed update to /var/spool/postfix/etc/localtime\n");
-                }
-                
-                if ($bExito && !unlink('/etc/localtime')) {
-                    $bExito = FALSE;
-                    fwrite(STDERR, "ERR: failed to remove previous symlink /etc/localtime\n");
-                }
-
-                if ($bExito && !symlink('../usr/share/zoneinfo/'.$sTimezone, '/etc/localtime')) {
-                    $bExito = FALSE;
-                    fwrite(STDERR, "ERR: failed to create new symlink /etc/localtime\n");
-                }
-            }
-        } else {
-            // Original content de /etc/sysconfig/clock
-            $contenidoClock = array();
-            foreach (file('/etc/sysconfig/clock') as $s) {
-                $regs = NULL;
-            	if (preg_match('/^ZONE\s*=\s*"(.+)"/', $s, $regs)) {
-            		$sTimezoneAnterior = $regs[1];
-            	} else $contenidoClock[] = $s;
-            }
-            $contenidoClock[] = "ZONE=\"$sTimezone\"\n";
-            
-            if ($sTimezone != $sTimezoneAnterior) {
-                $sZonefile = '/usr/share/zoneinfo/'.$sTimezone;
-                
-                // Update /etc/localtime
-                if ($bExito && !copy($sZonefile, '/etc/localtime')) {
-                	$bExito = FALSE;
-                    fwrite(STDERR, "ERR: failed update to /etc/localtime\n");
-                }
-                
-                // Update /var/spool/postfix/etc/localtime if present
-                if ($bExito && file_exists('/var/spool/postfix/etc/localtime') 
-                    && !copy($sZonefile, '/var/spool/postfix/etc/localtime')) {
-                    $bExito = FALSE;    	
-                    fwrite(STDERR, "ERR: failed update to /var/spool/postfix/etc/localtime\n");
-                }
-                
-                // Update /etc/sysconfig/clock            
-                if ($bExito) file_put_contents('/etc/sysconfig/clock', $contenidoClock);                
-            }
+    if (isset($opts['timezone'])) {
+        $sTimezone = $opts['timezone'];
+        if (runCommand(array(TIMEDATECTL, 'set-timezone', $sTimezone)) != 0) {
+            fwrite(STDERR, "ERR: failed to set the timezone\n");
+            return FALSE;
         }
 
-        // TODO: /etc/dhcpd.conf contains reference to current timezone
-    }
+        // PHP timezone used by the web interface (get_default_timezone())
+        if (is_dir(dirname(PHP_TZ_INI))
+            && !replaceFile(PHP_TZ_INI, "date.timezone='$sTimezone'\n")) {
+            fwrite(STDERR, "ERR: failed to update ".PHP_TZ_INI."\n");
+            $bExito = FALSE;
+        }
 
-    if (!is_null($sDatetime)) {
-    	$output = $ret = NULL;
-        exec("/bin/date -s '$sDatetime'");
-        if ($ret != 0) $bExito = FALSE;
+        // postfix chroot keeps its own copy of localtime
+        if (is_dir(POSTFIX_ETC)
+            && !copy(ZONEINFO_DIR.'/'.$sTimezone, POSTFIX_ETC.'/localtime')) {
+            fwrite(STDERR, "ERR: failed to update ".POSTFIX_ETC."/localtime\n");
+            $bExito = FALSE;
+        }
+
+        // php-fpm reads date.timezone at start: reload it once the current
+        // request (which runs inside php-fpm) has finished.
+        runCommand(array(SYSTEMD_RUN, '--quiet', '--collect', '--on-active=5',
+            '/usr/bin/systemctl', 'try-reload-or-restart', 'php-fpm.service'));
     }
 
     return $bExito;
 }
-?>

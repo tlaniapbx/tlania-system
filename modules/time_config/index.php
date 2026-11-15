@@ -55,43 +55,18 @@ function _moduleContent(&$smarty, $module_name)
     );
     $oForm = new paloForm($smarty, $arrForm);
 
-/*
-	Para cambiar la zona horaria:
-	1)	Abrir y mostrar columna 3 de /usr/share/zoneinfo/zone.tab que muestra todas las zonas horarias.
-	2)	Al elegir fila de columna 3, verificar que sea de la forma abc/def y que
-		existe el directorio /usr/share/zoneinfo/abc/def . Pueden haber N elementos
-		en la elección, separados por / , incluyendo uno solo (sin / alguno)
-	3)	Si existe /etc/localtime, borrarlo
-	4)	Copiar archivo /usr/share/zoneinfo/abc/def a /etc/localtime
-	5)	Si existe /var/spool/postfix/etc/localtime , removerlo y sobreescribr
-		con el mismo archivo copiado a /etc/localtime
+	// Timezones offered: column 3 of /usr/share/zoneinfo/zone.tab. The
+	// privileged dateconfig helper validates the choice again and applies it
+	// with timedatectl.
+	$listaZonas = time_config_zone_list('/usr/share/zoneinfo/zone.tab');
 
-	Luego de esto, ejecutar cambio de hora local
-
-*/
-	// Abrir el archivo /usr/share/zoneinfo/zone.tab y cargar la columna 3
-	// Se ignoran líneas que inician con #
-	$listaZonas = NULL;
-	$hArchivo = fopen('/usr/share/zoneinfo/zone.tab', 'r');
-	if ($hArchivo) {
-		$listaZonas = array();
-		while ($tupla = fgetcsv($hArchivo, 2048, "\t")) {
-			if (count($tupla) >= 3 && $tupla[0][0] != '#') $listaZonas[] = $tupla[2];
-		}
-		fclose($hArchivo);
-		sort($listaZonas);
-	}
-
-	// Cargar de /etc/sysconfig/clock la supuesta zona horaria configurada.
-	// El resto de contenido del archivo se preserva, y la clave ZONE se
-	// escribirá como la última línea en caso de actualizar
 	$sZonaActual = get_default_timezone();  // <-- requiere framework >= 2.5.0-6
 
 	if (isset($_POST['Actualizar'])) {
 //		print '<pre>';print_r($_POST);print '</pre>';
 
         $date = getParameter("date");
-        $date = translateDate($date);
+        $date = translateDate((string)$date);
         $date = explode("-",$date);
         $month = "";
         $year = "";
@@ -113,7 +88,7 @@ function _moduleContent(&$smarty, $module_name)
 		);
 		$bValido = TRUE;
 		foreach ($listaVars as $sVar => $sReg) {
-			if (!preg_match("/$sReg/", $_POST[$sVar])) {
+			if (!isset($_POST[$sVar]) || !is_string($_POST[$sVar]) || !preg_match("/$sReg/", $_POST[$sVar])) {
 				$bValido = FALSE;
 			}
 		}
@@ -126,8 +101,8 @@ function _moduleContent(&$smarty, $module_name)
 		if ($bValido && !checkdate($month, $day, $year)) $bValido = FALSE;
 
 		// Validación de zona horaria nueva
-		$sZonaNueva = $_POST['TimeZone'];
-		if (!in_array($sZonaNueva, $listaZonas)) $sZonaNueva = $sZonaActual;
+		$sZonaNueva = isset($_POST['TimeZone']) ? $_POST['TimeZone'] : $sZonaActual;
+		if (!is_array($listaZonas) || !in_array($sZonaNueva, $listaZonas, TRUE)) $sZonaNueva = $sZonaActual;
 
 		if (!$bValido) {
 			// TODO: internacionalizar
@@ -137,18 +112,22 @@ function _moduleContent(&$smarty, $module_name)
              * DESPUÉS de setear la hora, porque el usuario espera que la hora
              * mostrada luego del cambio salte por la cantidad adecuada según
              * el cambio de zona. */
-            if ($bValido) {
+            /* The clock is only set when the administrator changed the date
+             * or time fields (configurar_hora=1, set by javascript.js):
+             * setting it turns NTP synchronization off. Changing only the
+             * timezone keeps NTP as it is. */
+            if ($bValido && time_config_time_requested($_POST)) {
                 $fecha = sprintf('%04d-%02d-%02d %02d:%02d:%02d',
                     $year, $month, $day, $_POST['ServerDate_Hour'],
                     $_POST['ServerDate_Minute'], $_POST['ServerDate_Second']);
-                $cmd = "/usr/bin/issabel-helper dateconfig --datetime '$fecha' 2>&1";
-                $output=$ret_val="";
-                exec($cmd,$output,$ret_val);
+                $output = $ret_val = NULL;
+                exec('/usr/bin/issabel-helper dateconfig --datetime '.escapeshellarg($fecha).' 2>&1',
+                    $output, $ret_val);
 
                 if ($ret_val == 0) {
                     $smarty->assign('mb_message', _tr('System time changed successfully'));
                 } else {
-                    $smarty->assign('mb_message', _tr('System time can not be changed')." - <br/>".implode('<br/>', $output));
+                    $smarty->assign('mb_message', _tr('System time can not be changed')." - <br/>".implode('<br/>', array_map('htmlspecialchars', $output)));
                     $bValido = FALSE;
                 }
             }
@@ -160,10 +139,11 @@ function _moduleContent(&$smarty, $module_name)
                 $output = $ret = NULL;
                 exec($sComando, $output, $ret);
                 if ($ret != 0) {
-                    $smarty->assign('mb_message', _tr('Failed to change timezone').' - '.implode('<br/>', $output));
+                    $smarty->assign('mb_message', _tr('Failed to change timezone').' - '.implode('<br/>', array_map('htmlspecialchars', $output)));
                     $bValido = FALSE;
                 } else {
                     $sZonaActual = $sZonaNueva;
+                    $smarty->assign('mb_message', _tr('System time changed successfully'));
 
                     // Actualizar zona horaria para date()
                     date_default_timezone_set($sZonaActual);
@@ -173,16 +153,40 @@ function _moduleContent(&$smarty, $module_name)
 	}
     $sContenido = '';
 
-    $mes = date("m",time());
-    $mes = (int)$mes - 1;
-
-    $smarty->assign("CURRENT_DATETIME", strftime("%Y,$mes,%d,%H,%M,%S",time()));
+    $smarty->assign("CURRENT_DATETIME", time_config_js_datetime(time()));
     $smarty->assign('LISTA_ZONAS', $listaZonas);
     $smarty->assign('ZONA_ACTUAL', $sZonaActual);
-    $smarty->assign("CURRENT_DATE",strftime("%d %b %Y",time()));
+    // English month abbreviation, as translateDate() and the datepicker expect
+    $smarty->assign("CURRENT_DATE", date('d M Y'));
     $smarty->assign("icon","modules/$module_name/images/system_preferences_datetime.png");
 	$sContenido .= $oForm->fetchForm("$local_templates_dir/time.tpl", _tr('Date and Time Configuration'), $_POST);
 	return $sContenido;
 }
 
-?>
+/* Column 3 (TZ) of zone.tab, sorted; NULL when the file cannot be read.
+ * zone.tab is tab separated, not CSV: split lines instead of fgetcsv(). */
+function time_config_zone_list($sZoneTab)
+{
+    $lines = @file($sZoneTab, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if ($lines === FALSE) return NULL;
+    $listaZonas = array();
+    foreach ($lines as $line) {
+        if ($line === '' || $line[0] == '#') continue;
+        $tupla = explode("\t", $line);
+        if (count($tupla) >= 3 && $tupla[2] !== '') $listaZonas[] = $tupla[2];
+    }
+    sort($listaZonas);
+    return $listaZonas;
+}
+
+/* Arguments for the javascript Date() constructor (month is 0-based) */
+function time_config_js_datetime($timestamp)
+{
+    return date('Y', $timestamp).','.((int)date('n', $timestamp) - 1).','.date('d,H,i,s', $timestamp);
+}
+
+/* TRUE when the form asks to set the clock (date or time field changed) */
+function time_config_time_requested($post)
+{
+    return isset($post['configurar_hora']) && $post['configurar_hora'] === '1';
+}

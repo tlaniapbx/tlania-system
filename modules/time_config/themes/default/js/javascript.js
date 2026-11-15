@@ -4,6 +4,11 @@ $(document).ready(function() {
         changeYear: true,
         dateFormat:'dd M yy'
     });
+    // Only a changed date or time sets the clock (and turns NTP off); a
+    // timezone-only change keeps NTP synchronization.
+    $("#datepicker, select[name^='ServerDate_']").change(function() {
+        $('#configurar_hora').val('1');
+    });
     setInterval(function() {
     	var browser_date = new Date();
     	var server_date = new Date();

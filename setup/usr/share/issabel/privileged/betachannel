@@ -20,54 +20,60 @@
   +----------------------------------------------------------------------+
   $Id: betaenable, Fri 14 Sep 2018 12:01:47 PM EDT, nicolas@issabel.com
 */
-require_once 'Console/Getopt.php';
 
-// Parse command-line options
-$opt = Console_Getopt::getopt($argv, '', array(
-    'enable',
-    'disable',
-    'status'
-));
+/*
+ * Issabel beta repository switch. Runs as root through issabel-helper.
+ *
+ *  --enable | --disable   dnf config-manager --set-enabled|--set-disabled
+ *  --status               prints "enabled" or "disabled"
+ *
+ * EL10 ships dnf 4 (dnf-plugins-core config-manager): --set-enabled,
+ * --set-disabled and --dump are its syntax (dnf 5 would need
+ * "config-manager setopt REPO.enabled=1" instead).
+ */
+define('DNF', '/usr/bin/dnf');
+define('BETA_REPO', 'issabel-cinco-beta');
 
-if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
-
-//validateOptions($opt);
-foreach ($opt[0] as $option) switch ($option[0]) {
+$args = array_slice($argv, 1);
+if (count($args) != 1) error_exit("No action specified (--enable, --disable or --status)\n");
+switch ($args[0]) {
 case '--enable':
-    exit(action_enableBeta($opt, TRUE) ? 0 : 1);
+    exit(action_enableBeta(TRUE) ? 0 : 1);
 case '--disable':
-    exit(action_enableBeta($opt, FALSE) ? 0 : 1);
+    exit(action_enableBeta(FALSE) ? 0 : 1);
 case '--status':
-    exit(action_status($opt, FALSE) ? 0 : 1);
+    exit(action_status() ? 0 : 1);
 }
-
-error_exit("No action specified (--enablem, --disable or --status)\n");
+error_exit("No action specified (--enable, --disable or --status)\n");
 
 function error_exit($sMsg, $errorcode = 1) {
     fwrite(STDERR, $sMsg);
     exit($errorcode);
 }
 
-function action_enableBeta($opt, $bEnable) {
-    if($bEnable) {
-        exec("dnf config-manager --enable issabel-cinco-beta", $output, $ret);
-    } else {
-        exec("dnf config-manager --disable issabel-cinco-beta", $output, $ret);
+// Run dnf with argv only; returns array(exit status, stdout)
+function runDnf(array $args) {
+    $p = proc_open(array_merge(array(DNF), $args),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
+    if (!is_resource($p)) return array(127, '');
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return array(proc_close($p), $output);
+}
+
+function action_enableBeta($bEnable) {
+    list($ret, $output) = runDnf(array('-q', 'config-manager',
+        $bEnable ? '--set-enabled' : '--set-disabled', BETA_REPO));
+    if ($ret != 0) {
+        fwrite(STDERR, "Could not perform action\n");
+        return FALSE;
     }
-    if($ret) {
-        error_exit("Could not perform action");
-    }
-    return 0;
+    return TRUE;
 }
 
 function action_status() {
-    exec("dnf repolist enabled | grep -i issabel-cinco-beta", $output, $ret);
-    if($ret) {
-        echo "disabled";
-    } else {
-        echo "enabled";
-    }
-    return 0;
+    list($ret, $output) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
+    $enabled = ($ret == 0 && preg_match('/^enabled\s*=\s*(1|yes|true|on)\s*$/mi', $output));
+    echo $enabled ? "enabled\n" : "disabled\n";
+    return TRUE;
 }
-
-?>

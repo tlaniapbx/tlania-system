@@ -23,16 +23,22 @@
   +----------------------------------------------------------------------+
   $Id: repoconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once 'Console/Getopt.php';
 
 define('REPO_DIR', '/etc/yum.repos.d/');
 /*
- * This script expects a list of all repos that should become enabled. Any other
- * repo that is not mentioned in the list will get disabled.
+ * This script expects a list of all Issabel repos that should become enabled.
+ * Any other Issabel repo that is not mentioned in the list gets disabled.
+ * Only the enabled= line of Issabel repositories (ids issabel*, plus
+ * commercial-addons) is edited: the distribution repositories (baseos,
+ * appstream, crb, epel, remi...) are never touched. dnf reads the same
+ * /etc/yum.repos.d/*.repo files as yum did. Runs as root through issabel-helper.
  */
 
-$repolist = $argv;
-array_shift($repolist);
+$repolist = array_slice($argv, 1);
+foreach ($repolist as $sRepo) {
+    if (!isManagedRepo($sRepo))
+        error_exit("ERR: invalid or unmanaged repository\n");
+}
 exit(action_repoConfiguration($repolist) ? 0 : 1);
 
 function error_exit($sMsg, $errorcode = 1)
@@ -41,42 +47,73 @@ function error_exit($sMsg, $errorcode = 1)
     exit($errorcode);
 }
 
+function isManagedRepo($sRepo)
+{
+    return (bool)preg_match('/^(issabel[A-Za-z0-9._\-]*|commercial-addons)$/D', $sRepo);
+}
+
 function action_repoConfiguration($repolist)
 {
-	$bExito = TRUE;
-    
-    foreach (scandir(REPO_DIR) as $sRepoFile)
-    if (is_file(REPO_DIR.$sRepoFile) && preg_match('/\.repo$/', $sRepoFile)) {
+    $bExito = TRUE;
+
+    foreach (scandir(REPO_DIR) as $sRepoFile) {
+        $sPath = REPO_DIR.$sRepoFile;
+        if (!preg_match('/\.repo$/', $sRepoFile) || is_link($sPath) || !is_file($sPath))
+            continue;
+
+        $original = file($sPath);
+        if ($original === FALSE) {
+            fwrite(STDERR, "ERR: unable to read $sRepoFile\n");
+            $bExito = FALSE;
+            continue;
+        }
         $sCurrentRepo = NULL;
         $bEnabledSet = FALSE;
         $content = array();
-        foreach (file(REPO_DIR.$sRepoFile) as $s) {
-        	// Switch into next repository
+        foreach ($original as $s) {
+            // Switch into next repository
             $regs = NULL;
             if (preg_match('/^\[(\S+)\]/', $s, $regs)) {
-            	if (!$bEnabledSet && !is_null($sCurrentRepo)) {
-            		// Previous repository never set the enabled flag
-                    $content[] = 'enabled='.(in_array($sCurrentRepo, $repolist) ? '1' : '0')."\n\n"; 
-            	}
+                if (!$bEnabledSet && !is_null($sCurrentRepo) && isManagedRepo($sCurrentRepo)) {
+                    // Previous repository never set the enabled flag
+                    $content[] = enabledLine($sCurrentRepo, $repolist)."\n";
+                }
                 $sCurrentRepo = $regs[1];
                 $bEnabledSet = FALSE;
                 $content[] = $s;
-            } elseif (preg_match('/^enabled\s*=/', $s)) {
-            	// Found explicit enabled directive
-                $content[] = 'enabled='.(in_array($sCurrentRepo, $repolist) ? '1' : '0')."\n";
+            } elseif (!is_null($sCurrentRepo) && isManagedRepo($sCurrentRepo)
+                && preg_match('/^enabled\s*=/', $s)) {
+                // Found explicit enabled directive
+                $content[] = enabledLine($sCurrentRepo, $repolist)."\n";
                 $bEnabledSet = TRUE;
             } else {
                 // Other content
-            	$content[] = $s;
+                $content[] = $s;
             }
         }
-        if (!$bEnabledSet && !is_null($sCurrentRepo)) {
+        if (!$bEnabledSet && !is_null($sCurrentRepo) && isManagedRepo($sCurrentRepo)) {
             // Last repository never set the enabled flag
-            $content[] = 'enabled='.(in_array($sCurrentRepo, $repolist) ? '1' : '0')."\n"; 
+            $last = count($content) - 1;
+            if ($last >= 0 && substr($content[$last], -1) != "\n") $content[$last] .= "\n";
+            $content[] = enabledLine($sCurrentRepo, $repolist)."\n";
         }
-        file_put_contents(REPO_DIR.$sRepoFile, $content);
+        if ($content === $original) continue;
+
+        // Replace the file atomically, keeping its permissions
+        $sTemp = $sPath.'.tmp'.getmypid();
+        if (file_put_contents($sTemp, $content, LOCK_EX) === FALSE
+            || !chmod($sTemp, fileperms($sPath) & 0777)
+            || !rename($sTemp, $sPath)) {
+            @unlink($sTemp);
+            fwrite(STDERR, "ERR: unable to update $sRepoFile\n");
+            $bExito = FALSE;
+        }
     }
-    
+
     return $bExito;
 }
-?>
+
+function enabledLine($sRepo, $repolist)
+{
+    return 'enabled='.(in_array($sRepo, $repolist, TRUE) ? '1' : '0');
+}

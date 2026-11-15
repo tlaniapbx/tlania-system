@@ -29,6 +29,7 @@ class IssabelBetaChannel {
         $this->arrConf = $arrConf;
     }
 
+    /* TRUE when the helper switched the beta repository */
     function updateBetaChannelStatus($status_beta_channel) {
         //Actualizar el estado del repositorio beta
         $output = $retval = NULL;
@@ -37,13 +38,14 @@ class IssabelBetaChannel {
         } else {
             exec('/usr/bin/issabel-helper betachannel --disable', $output, $retval);
         }
-        return $retval;
+        return ($retval === 0);
     }
 
+    /* 'enabled' or 'disabled' */
     function isEnabledBetaChannel() {
         $output = $retval = NULL;
         exec('/usr/bin/issabel-helper betachannel --status', $output, $retval);
-        return $output[0];
+        return ($retval === 0 && isset($output[0]) && trim($output[0]) === 'enabled') ? 'enabled' : 'disabled';
     }
 
 }

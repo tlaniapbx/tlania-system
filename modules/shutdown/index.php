@@ -42,31 +42,26 @@ function _moduleContent(&$smarty, $module_name) {
     if(isset($_POST['submit_accept'])) {
         $ipaddr = $_SERVER['REMOTE_ADDR'];
         $user = isset($_SESSION['issabel_user']) ? $_SESSION['issabel_user'] : 'unknown';
+        $mode = isset($_POST['shutdown_mode']) ? $_POST['shutdown_mode'] : '';
+        $cmd = shutdown_command($mode);
         $smarty->assign("SHUTDOWN_PROGRESS", _tr("Shutdown in progress"));
         $smarty->assign("MSG_LINK", _tr("Continue"));
-        if($_POST['shutdown_mode']=='1') {
-            writeLOG("audit.log", "SHUTDOWN $user: User $user requested SHUTDOWN from $ipaddr.");
-            $cmd = "echo 'sudo -u root /sbin/shutdown -h now' | at now +1 minute";
-            $output = system($cmd,$return);
-            if($return!==0) {
-                $smarty->assign("SHUTDOWN_MSG", _tr("There was a problem sending the shutdown signal."));
-            } else {
-                $smarty->assign("SHUTDOWN_MSG", _tr("Your system in shutting down now. Please, try again later."));
-            }
-            $salida = $smarty->fetch("file:$local_templates_dir/shutdown_in_progress.tpl");
-        } else if ($_POST['shutdown_mode']=='2') {
-            writeLOG("audit.log", "SHUTDOWN $user: User $user requested RESTART from $ipaddr.");
-            $cmd = "echo 'sudo -u root /sbin/shutdown -r now' | at now +1 minute";
-            $output = system($cmd,$return);
-            if($return!==0) {
-                $smarty->assign("SHUTDOWN_MSG", _tr("There was a problem sending the reboot signal."));
-            } else {
-                $smarty->assign("SHUTDOWN_MSG", _tr("The reboot signal has been sent correctly."));
-            }
-            $salida = $smarty->fetch("file:$local_templates_dir/shutdown_in_progress.tpl");
+        if (is_null($cmd)) {
+            $smarty->assign("SHUTDOWN_MSG", _tr("Invalid mode"));
         } else {
-            echo "Modo invalido";
+            $halt = ($mode == '1');
+            writeLOG("audit.log", "SHUTDOWN $user: User $user requested ".($halt ? 'SHUTDOWN' : 'RESTART')." from $ipaddr.");
+            if (shutdown_run($cmd) !== 0) {
+                $smarty->assign("SHUTDOWN_MSG", $halt
+                    ? _tr("There was a problem sending the shutdown signal.")
+                    : _tr("There was a problem sending the reboot signal."));
+            } else {
+                $smarty->assign("SHUTDOWN_MSG", $halt
+                    ? _tr("Your system in shutting down now. Please, try again later.")
+                    : _tr("The reboot signal has been sent correctly."));
+            }
         }
+        $salida = $smarty->fetch("file:$local_templates_dir/shutdown_in_progress.tpl");
     } else {
         $smarty->assign("ACCEPT", _tr("Accept"));
         $smarty->assign("CONFIRM_CONTINUE", _tr("Are you sure you wish to continue?"));
@@ -77,4 +72,23 @@ function _moduleContent(&$smarty, $module_name) {
 
     return $salida;
 }
-?>
+
+/* argv to halt ('1') or reboot ('2') in one minute, NULL for any other mode.
+ * shutdown schedules it itself (systemd-logind), so the page is served before
+ * the system goes down; /sbin/shutdown is the path the framework sudoers
+ * allows the asterisk user to run. */
+function shutdown_command($mode)
+{
+    $flags = array('1' => '-h', '2' => '-r');
+    if (!is_string($mode) || !isset($flags[$mode])) return NULL;
+    return array('/usr/bin/sudo', '-n', '/sbin/shutdown', $flags[$mode], '+1');
+}
+
+/* Run an argv array without a shell; returns its exit status */
+function shutdown_run(array $cmd)
+{
+    $p = proc_open($cmd, array(0 => array('file', '/dev/null', 'r'),
+        1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
+    if (!is_resource($p)) return -1;
+    return proc_close($p);
+}

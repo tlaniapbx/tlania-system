@@ -21,10 +21,18 @@
   +----------------------------------------------------------------------+
 */
 
-$DocumentRoot  = (isset($_SERVER['argv'][1]))?$_SERVER['argv'][1]:"/var/www/html";
-$DataBaseRoot  = "/var/www/db";
-$DataBackupDir = "/var/www/backup"; 
-$tmpDir = '/tmp/new_module/system';  # in this folder the load module extract the package content
+/*
+ * issabel-system module installer. Every installation step of this module is
+ * handled by the RPM scriptlets (issabel-menumerge, issabel-dbprocess), so
+ * there is nothing left to do here; the file is kept for module loaders that
+ * expect it. It must never run as root.
+ *
+ * Exit status: 0, or 1 when started as root.
+ */
 
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    fwrite(STDERR, "installer.php must not run as root; run it as the asterisk user\n");
+    exit(1);
+}
 
-?>
+exit(0);

@@ -2,65 +2,81 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 6
+Release: 7
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
-BuildRoot: %{_tmppath}/%{name}-%{version}-root
 BuildArch: noarch
-Requires(pre): issabel-framework >= 5.0.0-1
-#Requires(pre): issabel-fax >= 2.2.0-4
-Requires(pre): php-soap
-Requires(pre): dahdi
+
+# %%pre: rpm -q; %%post: issabel-menumerge, issabel-dbprocess
+Requires(pre): coreutils
+Requires(pre): rpm
+Requires(post): issabel-framework >= 5.0.0-1
+Requires(post): coreutils
+Requires(preun): issabel-framework >= 5.0.0-1
+Requires: issabel-framework >= 5.0.0-1
 Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
-Requires: dhcp
-Requires: php-simplepie
-Requires: hdparm
-
 Obsoletes: elastix-system
 
-# commands: /bin/date /usr/bin/stat /usr/bin/du rm /bin/chown /bin/su /bin/df
+# PHP pages and the privileged helpers (#!/usr/bin/php, pcntl_exec)
+Requires: php-cli
+Requires: php-pdo
+Requires: php-pear
+# Dashboard TelephonyHardware applet (SoapClient)
+Requires: php-soap
+# Emails and System applets: ext-imap is not built for EL10 (no php-imap);
+# Remi ships it as php-pecl-imap. The applets degrade without it.
+Recommends: php-pecl-imap
+# Dashboard News applet: no SimplePie package for EL10 (only the el8 issabel
+# repository, whose SHA1 key EL10 rejects); the applet degrades without it.
+Suggests: php-simplepie
+
+# commands: date stat du rm chown df tar
 Requires: coreutils
-
-# commands: /sbin/dmsetup
+Requires: tar
+# commands: dmsetup
 Requires: device-mapper
-
 # commands: rpm
 Requires: rpm
-
-# commands: yum
-Requires: yum
-
-# commands: /sbin/ip
+# commands: dnf (ryum), dnf config-manager (betachannel; dnf4 on EL10)
+Requires: dnf
+Requires: dnf-plugins-core
+# commands: systemctl, hostnamectl, timedatectl, systemd-run, shutdown
+Requires: systemd
+# commands: hostname
+Requires: hostname
+# commands: pidof, ps, free
+Requires: procps-ng
+# commands: runuser, setsid, lsblk
+Requires: util-linux
+# commands: ip
 Requires: iproute
-
-# commands: /sbin/route
-Requires: net-tools
-
-# netconfig assumes postfix service is present
-Requires: postfix
-
-# dhcpconfig assumes dhcpd service is present
-Requires: dhcp
-
-# commands: chkconfig
-Requires: chkconfig
-
-# commands: tar
-Requires: tar
-
+# network configuration: nmcli (no ifcfg/network-scripts on EL10)
+Requires: NetworkManager
+# DHCP server: Kea DHCPv4 (ISC dhcpd is not available on EL10)
+Requires: kea
+# NTP client: chronyc
+Requires: chrony
+# commands: at, atq
+Requires: at
+# commands: hdparm
+Requires: hdparm
+# commands: lshw
+Requires: lshw
 # commands: mysqldump mysql
 Requires: mariadb
+# commands: saslpasswd2 (backup/restore of the mail accounts)
+Requires: cyrus-sasl
 
-# commands: /usr/lib/cyrus-imapd/reconstruct
-Requires: cyrus-imapd
+# Mail: netconfig and backups use postfix and cyrus-imapd when present; the
+# e-mail modules (issabel-email_admin) are not ported to EL10 yet.
+Recommends: postfix
+Recommends: cyrus-imapd
 
-Requires: /usr/sbin/saslpasswd2
-
-Requires: /sbin/pidof
-Requires: /bin/hostname
-Requires: /sbin/shutdown
+# DAHDI, wanpipe, mISDN, openfire and hylafax have no EL10 packages: the
+# hardware detector and the lists of services degrade without them, so they are
+# not dependencies (not even weak ones: dnf would pull their el8 builds).
 
 %description
 Issabel System Module
@@ -69,100 +85,65 @@ Issabel System Module
 %setup -n %{name}-%{version}
 
 %install
-rm -rf $RPM_BUILD_ROOT
+rm -rf %{buildroot}
 
 # Files provided by all Issabel modules
-mkdir -p    $RPM_BUILD_ROOT/var/www/html/
-mkdir -p    $RPM_BUILD_ROOT/var/www/html/libs/
-mkdir -p    $RPM_BUILD_ROOT/var/www/backup
-mkdir -p    $RPM_BUILD_ROOT/usr/share/issabel/privileged
-mkdir -p    $RPM_BUILD_ROOT/var/www/db/
-mkdir -p    $RPM_BUILD_ROOT/usr/bin/
+mkdir -p %{buildroot}/var/www/html/libs/
+mkdir -p %{buildroot}/var/www/backup
 rm -rf modules/userlist/
-mv modules/ $RPM_BUILD_ROOT/var/www/html/
+mv modules/ %{buildroot}/var/www/html/
 
-mv setup/paloSantoNetwork.class.php      $RPM_BUILD_ROOT/var/www/html/libs/
-mv setup/automatic_backup.php            $RPM_BUILD_ROOT/var/www/backup/
-mv setup/usr/share/issabel/privileged/*  $RPM_BUILD_ROOT/usr/share/issabel/privileged
+install -m 0644 setup/paloSantoNetwork.class.php %{buildroot}/var/www/html/libs/
+install -m 0644 setup/automatic_backup.php       %{buildroot}/var/www/backup/
+rm -f setup/paloSantoNetwork.class.php setup/automatic_backup.php
 
-rmdir setup/usr/share/issabel/privileged setup/usr/share/issabel setup/usr/share
+# Privileged helpers (run as root through issabel-helper, which requires
+# 0755 root:root)
+install -d %{buildroot}/usr/share/issabel/privileged/
+install -m 0755 setup/usr/share/issabel/privileged/* %{buildroot}/usr/share/issabel/privileged/
 
-# Additional (module-specific) files that can be handled by RPM
-#mkdir -p $RPM_BUILD_ROOT/opt/issabel/
-#mv setup/dialer
-
-# ** Dahdi files **#
-mkdir -p $RPM_BUILD_ROOT/etc/dahdi
-mkdir -p $RPM_BUILD_ROOT/usr/sbin/
-
-# ** switch_wanpipe_media file ** #
-mv setup/usr/sbin/switch_wanpipe_media        $RPM_BUILD_ROOT/usr/sbin/
-mv setup/usr/sbin/issabel_migration.sh        $RPM_BUILD_ROOT/usr/sbin/
-mv setup/usr/sbin/issabel_migration_fpbx.sh   $RPM_BUILD_ROOT/usr/sbin/
-rmdir setup/usr/sbin
-
-rmdir setup/usr
+# switch_wanpipe_media, issabel_migration*.sh
+install -d %{buildroot}/usr/sbin/
+install -m 0755 setup/usr/sbin/* %{buildroot}/usr/sbin/
+rm -rf setup/usr
 
 # The following folder should contain all the data that is required by the installer,
 # that cannot be handled by RPM.
-mkdir -p    $RPM_BUILD_ROOT/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
-mv setup/   $RPM_BUILD_ROOT/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
-mv menu.xml $RPM_BUILD_ROOT/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
+install -d %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
+mv setup/ menu.xml %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
 
 %pre
 mkdir -p /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
 touch /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
 if [ $1 -eq 2 ]; then
-    rpm -q --queryformat='%{VERSION}-%{RELEASE}' %{name} > /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
+    rpm -q --queryformat='%%{VERSION}-%%{RELEASE}' %{name} > /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
 fi
 
 %post
 pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
+preversion=$(cat "$pathModule/preversion_%{modname}.info" 2>/dev/null)
+rm -f "$pathModule/preversion_%{modname}.info"
 
-# Run installer script to fix up ACLs and add module to Issabel menus.
-issabel-menumerge $pathModule/menu.xml
-pathSQLiteDB="/var/www/db"
-mkdir -p $pathSQLiteDB
-preversion=`cat $pathModule/preversion_%{modname}.info`
-rm $pathModule/preversion_%{modname}.info
+# Add module to Issabel menus.
+issabel-menumerge "$pathModule/menu.xml"
 
 if [ $1 -eq 1 ]; then #install
-  # The installer database
+    # The installer database
     issabel-dbprocess "install" "$pathModule/setup/db"
 
-    if [ -f /etc/dahdi/genconf_parameters ]; then
-        # ** The following selects oslec as default echo canceller ** #
-        echo "echo_can oslec" > /etc/dahdi/genconf_parameters
-        echo "bri_sig_style bri" >> /etc/dahdi/genconf_parameters
-        echo "context_lines from-pstn" >> /etc/dahdi/genconf_parameters
-        echo "context_phones default" >> /etc/dahdi/genconf_parameters
+    # DAHDI is optional (no EL10 package). When dahdi-tools is installed and
+    # has no genconf_parameters yet, select oslec as default echo canceller.
+    # An existing file is the administrator's (or dahdi-tools') and is kept.
+    if [ -d /etc/dahdi ] && [ ! -e /etc/dahdi/genconf_parameters ]; then
+        printf '%%s\n' "echo_can oslec" "bri_sig_style bri" \
+            "context_lines from-pstn" "context_phones default" > /etc/dahdi/genconf_parameters
     fi
-
 elif [ $1 -eq 2 ]; then #update
-    issabel-dbprocess "update"  "$pathModule/setup/db" "$preversion"
+    issabel-dbprocess "update" "$pathModule/setup/db" "$preversion"
 fi
 
-# If openfire is not running probably we're in the distro installation process
-# So, i configure openfire init script as stopped by default
-/sbin/service openfire status | grep "not running" &>/dev/null
-res=$?
-# Openfire esta apagado
-if [ $res -eq 0 ]; then
-    # Desactivo el servicio openfire al inicio
-    chkconfig --level 2345 openfire off
-fi
-
-
-# The installer script expects to be in /tmp/new_module
-mkdir -p /tmp/new_module/%{modname}
-cp -r /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/* /tmp/new_module/%{modname}/
-chown -R asterisk.asterisk /tmp/new_module/%{modname}
-
-php /tmp/new_module/%{modname}/setup/installer.php
-rm -rf /tmp/new_module
-
-%clean
-rm -rf $RPM_BUILD_ROOT
+# setup/installer.php has no steps left (menus and databases are handled
+# above), so the RPM does not run it.
 
 %preun
 pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
@@ -175,14 +156,26 @@ if [ $1 -eq 0 ] ; then # Validation for desinstall this rpm
 fi
 
 %files
-%defattr(-, root, root)
-%{_localstatedir}/www/html/*
-/usr/share/issabel/module_installer/*
+%defattr(-, root, root, -)
+/var/www/html/modules/*
+/var/www/html/libs/paloSantoNetwork.class.php
 /var/www/backup/automatic_backup.php
-%defattr(755, root, root)
-/usr/sbin/switch_wanpipe_media
-/usr/sbin/issabel_migration.sh
-/usr/sbin/issabel_migration_fpbx.sh
-/usr/share/issabel/privileged/*
+/usr/share/issabel/module_installer/*
+%attr(0755, root, root) /usr/share/issabel/privileged/*
+%attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Sun Nov 15 2026 Issabel modernization <noreply@localhost> - 5.0.0-7
+- EL10 packaging: package requires instead of /bin and /sbin paths; drop
+  yum, chkconfig, dhcp, net-tools and dahdi; Kea, NetworkManager, chrony,
+  dnf and systemd instead; postfix, cyrus-imapd and php-pecl-imap as
+  Recommends, php-simplepie as Suggests.
+- %%post: no openfire service/chkconfig handling, no /tmp/new_module, no
+  installer.php run as root; /etc/dahdi/genconf_parameters is only created
+  when DAHDI is installed and the file is absent.
+- %%pre queryformat escaped; %%files lists only the files of this package
+  (no /var/www/html/*, /var/www/html/libs or /var/www/backup directories).
+- dateconfig uses timedatectl (set-timezone, set-ntp, set-time) instead of
+  /etc/sysconfig/clock and date -s; rchkconfig uses systemctl, ryum uses dnf
+  with an allowlist of Issabel packages, repoconfig only edits Issabel
+  repositories, betachannel uses dnf config-manager --set-enabled.

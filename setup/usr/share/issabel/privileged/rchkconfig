@@ -24,46 +24,50 @@
   $Id: rchkconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 
-/* Restricted chkconfig - can only chkconfig services: asterisk, openfire, hylafax, postfix, mysql, apache, and dialer 
- * will no accept other parameters  */
+/*
+ * Restricted systemctl: enable, disable or query the boot-time state of a
+ * fixed list of services. Runs as root through issabel-helper.
+ *
+ *  rchkconfig enable|disable|is-enabled SERVICE
+ *  rchkconfig --level N SERVICE on|off   (legacy chkconfig syntax; N in 1-5
+ *                                         is validated and ignored: systemd
+ *                                         has no runlevels)
+ */
+define('SYSTEMCTL', '/usr/bin/systemctl');
+
+// Service names accepted from the web interface => systemd unit
 $services = array(
-            'Asterisk'  =>  'asterisk',
-            'OpenFire'  =>  'openfire',
-            'Hylafax'   =>  'hylafax',
-            'Postfix'   =>  'postfix',
-            'MySQL'     =>  'mysqld',
-            'Apache'    =>  'httpd',
-            'Dialer'    =>  'issabeldialer',
+    'asterisk'      => 'asterisk.service',
+    'openfire'      => 'openfire.service',
+    'prosody'       => 'prosody.service',
+    'hylafax'       => 'hylafax.service',
+    'postfix'       => 'postfix.service',
+    'mysqld'        => 'mariadb.service',
+    'mariadb'       => 'mariadb.service',
+    'httpd'         => 'httpd.service',
+    'issabeldialer' => 'issabeldialer.service',
 );
 
-if ((count($argv) < 5)||(count($argv) > 5)) error_exit("ERR: must specify [level - service -status]\n");
-$args = array();
-if($argv[1]=="--level"){
-    $args[] = $argv[1]; 
-    if(($argv[2]>0)&&($argv[2]<6)){
-        $args[] = $argv[2];
-        if(in_array($argv[3],$services)){
-	    $args[] = $argv[3];
-	    if(($argv[4]=="on")||($argv[4]=="off"))
-	    {
-	      $args[] = $argv[4];
-	      pcntl_exec('/sbin/chkconfig', $args);
-	      error_exit("FATAL: unable to execve chkconfig!\n");
-	    }else{
-	      error_exit("ERR: invalid operation\n");
-	    }
-	}else
-	  error_exit("ERR: invalid service \n");
-	
-    }else
-      error_exit("ERR: invalid runlevel.\n");
-}else
-    error_exit("ERR: invalid operation\n");
+$args = array_slice($argv, 1);
+if (count($args) == 4 && $args[0] == '--level') {
+    if (!preg_match('/^[1-5]$/D', $args[1])) error_exit("ERR: invalid runlevel.\n");
+    $actions = array('on' => 'enable', 'off' => 'disable');
+    if (!isset($actions[$args[3]])) error_exit("ERR: invalid operation\n");
+    $sAction = $actions[$args[3]];
+    $sService = $args[2];
+} elseif (count($args) == 2 && in_array($args[0], array('enable', 'disable', 'is-enabled'), TRUE)) {
+    $sAction = $args[0];
+    $sService = $args[1];
+} else {
+    error_exit("ERR: usage: rchkconfig enable|disable|is-enabled SERVICE\n");
+}
+if (!isset($services[$sService])) error_exit("ERR: invalid service\n");
 
+pcntl_exec(SYSTEMCTL, array($sAction, $services[$sService]));
+error_exit("FATAL: unable to execve systemctl!\n");
 
 function error_exit($sMsg, $errorcode = 1)
 {
     fwrite(STDERR, $sMsg);
     exit($errorcode);
 }
-?>

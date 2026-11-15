@@ -95,14 +95,7 @@ function showApplets_Admin($module_name)
 function saveApplets_Admin($module_name)
 {
     global $smarty;
-    $arrIDs_DAU = null;
-
-    if(is_array($_POST) & count($_POST)>0){
-        foreach($_POST as $key => $value){
-            if(substr($key,0,7) == "chkdau_")
-                $arrIDs_DAU[] = substr($key,7);
-        }
-    }
+    $arrIDs_DAU = applet_admin_selected_ids($_POST);
 
     $pAppletAdmin = new paloSantoAppletAdmin();
     if(count($arrIDs_DAU)==0){
@@ -126,4 +119,16 @@ function getAction()
     else
         return "report"; //cancel
 }
-?>
+
+/* Applet ids checked in the form (chkdau_<id> fields), in form order */
+function applet_admin_selected_ids($post)
+{
+    $ids = array();
+    if (is_array($post)) {
+        foreach ($post as $key => $value) {
+            if (is_string($key) && preg_match('/^chkdau_(\d+)$/', $key, $regs))
+                $ids[] = $regs[1];
+        }
+    }
+    return $ids;
+}

@@ -87,8 +87,13 @@ function saveCurrency($smarty, $module_name, $local_templates_dir, $pDB, $arrCon
 {
     $curr = getParameter("currency");
     $oPalo = new paloSantoCurrency($pDB);
-    //print_r($curr);
-    $bandera = $oPalo->SaveOrUpdateCurrency($curr);
+    // Only the currencies offered in the form are stored
+    if (!is_string($curr) || !array_key_exists($curr, getCurrencys())) {
+        $bandera = false;
+        $oPalo->errMsg = _tr("Invalid currency");
+    } else {
+        $bandera = $oPalo->SaveOrUpdateCurrency($curr);
+    }
 
     if($bandera == true ){
         $smarty->assign("mb_message", _tr("Successfully saved"));
