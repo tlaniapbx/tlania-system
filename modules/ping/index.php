@@ -18,31 +18,34 @@ function _moduleContent(&$smarty, $module_name)
     $templates_dir = (isset($arrConf['templates_dir'])) ? $arrConf['templates_dir'] : 'themes';
     $local_templates_dir = "$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
     
-    if ($_POST){
-        if($_POST['send'] == 'ping' && isset($_POST['ping_hostname'])) {
-            $send="ping";
-            $hostname=htmlspecialchars($_POST['ping_hostname']);
-        } else if($_POST['send'] == 'tracepath' && isset($_POST['tracert_hostname'])) {
-            $send="tracepath";
-            $hostname=htmlspecialchars($_POST['tracert_hostname']);
+    include_once "modules/$module_name/libs/pingCommand.php";
+
+    $frame_url = "";
+    $sSend = (string)($_POST['send'] ?? '');
+    $sField = ($sSend == 'tracepath') ? 'tracert_hostname' : 'ping_hostname';
+    if (in_array($sSend, array('ping', 'tracepath')) && isset($_POST[$sField])) {
+        $hostname = ping_validate_host((string)$_POST[$sField]);
+        if (is_null($hostname)) {
+            $smarty->assign("mb_title", _tr("ERROR"));
+            $smarty->assign("mb_message", _tr("Invalid host"));
+        } else {
+            // Relative URL: the frame is served by the same host and scheme
+            $frame_url = "modules/ping/generate.php?".http_build_query(array('send' => $sSend, 'hostname' => $hostname));
         }
-        $frame_url=$_SERVER['REQUEST_SCHEME']."://".$_SERVER['HTTP_HOST']."/modules/ping/generate.php?send=".$send."&hostname='".$hostname."'";
-        $smarty->assign("frame_url", $frame_url);    
-    }else{
-        $smarty->assign("frame_url", "");    
     }
-    
+    $smarty->assign("frame_url", $frame_url);
+
     $default_host="www.issabel.org";
 
     if(isset($_POST['ping_hostname'])) {
-        $ping_hostname=trim($_POST['ping_hostname']);    
+        $ping_hostname=trim((string)$_POST['ping_hostname']);    
     }else{    
         $ping_hostname="$default_host";
     }
      $smarty->assign("ping_hostname", $ping_hostname);
      
     if(isset($_POST['tracert_hostname'])) {
-        $tracert_hostname=trim($_POST['tracert_hostname']);    
+        $tracert_hostname=trim((string)$_POST['tracert_hostname']);    
     }else{    
         $tracert_hostname="$default_host";
     }

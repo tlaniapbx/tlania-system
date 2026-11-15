@@ -112,6 +112,7 @@ function _moduleContent(&$smarty, $module_name)
                                                      "VALIDATION_EXTRA_PARAM" => "^[[:alnum:]\.-]+$"));
 
     $strReturn ="";
+    $arrNetworkData = array('dns1' => '', 'dns2' => '', 'host' => '', 'gateway' => '', 'gateway_dev' => '');
 
 
     // MANEJO DE ACCIONES
@@ -141,14 +142,21 @@ function _moduleContent(&$smarty, $module_name)
         $oForm = new paloForm($smarty, $arrFormNetwork);
 
         if($oForm->validateForm($_POST)) {
-            $arrNetConf['host'] = $_POST['host'];
-            $arrNetConf['dns_ip_1'] = $_POST['dns1'];
-            $arrNetConf['dns_ip_2'] = $_POST['dns2'];
-            $arrNetConf['gateway_ip'] = $_POST['gateway'];
-            $arrNetConf['gateway_dev'] = $_POST['gateway_dev'];
-            $pNet->escribir_configuracion_red_sistema($arrNetConf);
-            if(!empty($pNet->errMsg)) {
-                $smarty->assign("mb_message", $pNet->errMsg);
+            $arrNetConf['host'] = trim((string)($_POST['host'] ?? ''));
+            $arrNetConf['dns_ip_1'] = trim((string)($_POST['dns1'] ?? ''));
+            $arrNetConf['dns_ip_2'] = trim((string)($_POST['dns2'] ?? ''));
+            $arrNetConf['gateway_ip'] = trim((string)($_POST['gateway'] ?? ''));
+            $arrNetConf['gateway_dev'] = (string)($_POST['gateway_dev'] ?? '');
+            // Only devices offered in the form are accepted
+            if (!isset($nics[$arrNetConf['gateway_dev']])) $arrNetConf['gateway_dev'] = '';
+            if(!$pNet->escribir_configuracion_red_sistema($arrNetConf)) {
+                $smarty->assign("mb_title", _tr("ERROR"));
+                $smarty->assign("mb_message", nl2br(htmlspecialchars($pNet->errMsg)));
+                $smarty->assign("CANCEL", _tr("Cancel"));
+                $smarty->assign("SAVE", _tr("Save"));
+                $smarty->assign("REQUIRED_FIELD", _tr("Required field"));
+                $smarty->assign("ETHERNET_INTERFASES_LIST", "");
+                $strReturn=$oForm->fetchForm("$local_templates_dir/network.tpl", _tr("Network Parameters"), $_POST);
             } else {
                 header("Location: index.php?menu=network");
             }
@@ -158,13 +166,14 @@ function _moduleContent(&$smarty, $module_name)
             $arrErrores=$oForm->arrErroresValidacion;
             $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br>";
             foreach($arrErrores as $k=>$v) {
-                $strErrorMsg .= "$k, ";
+                $strErrorMsg .= htmlspecialchars((string)$k).", ";
             }
             $strErrorMsg .= "";
             $smarty->assign("mb_message", $strErrorMsg);
             $smarty->assign("CANCEL", _tr("Cancel"));
             $smarty->assign("SAVE", _tr("Save"));
             $smarty->assign("REQUIRED_FIELD", _tr("Required field"));
+            $smarty->assign("ETHERNET_INTERFASES_LIST", "");
             $strReturn=$oForm->fetchForm("$local_templates_dir/network.tpl", _tr("Network Parameters"), $_POST);
         }
 	$smarty->assign("icon","modules/network_parameters/images/system_network_network_parameters.png");
@@ -180,11 +189,22 @@ function _moduleContent(&$smarty, $module_name)
 
         if($oForm->validateForm($_POST)) {
 	    $smarty->assign("icon","modules/network_parameters/images/system_network_network_parameters.png");
-            if($pNet->escribirConfiguracionInterfaseRed($_POST['dev_id'], $_POST['type'], $_POST['ip'], $_POST['mask'])) {
+            $sDev = (string)($_POST['dev_id'] ?? '');
+            $sType = (string)($_POST['type'] ?? '');
+            if(!isset($arrEths[$sDev])) {
+                $smarty->assign("mb_title", _tr("ERROR"));
+                $smarty->assign("mb_message", _tr("Device").": ".htmlspecialchars($sDev));
+            } elseif($pNet->escribirConfiguracionInterfaseRed($sDev, $sType, trim((string)($_POST['ip'] ?? '')), trim((string)($_POST['mask'] ?? '')))) {
                 header("Location: index.php?menu=network");
             } else {
                 $smarty->assign("mb_title", _tr("ERROR"));
-                $smarty->assign("mb_message", $pNet->errMsg);
+                $smarty->assign("mb_message", nl2br(htmlspecialchars($pNet->errMsg)));
+                $smarty->assign("CANCEL", _tr("Cancel"));
+                $smarty->assign("APPLY_CHANGES", _tr("Apply changes"));
+                $smarty->assign("REQUIRED_FIELD", _tr("Required field"));
+                $smarty->assign("EDIT_PARAMETERS", _tr("Edit Network Parameters"));
+                $smarty->assign("CONFIRM_EDIT", _tr("Are you sure you want to edit network parameters?"));
+                $strReturn=$oForm->fetchForm("$local_templates_dir/network_edit_interfase.tpl", ""._tr('Edit Interface')." \"".htmlspecialchars($sDev)."\"", $_POST);
             }
         } else {
             // Error
@@ -192,7 +212,7 @@ function _moduleContent(&$smarty, $module_name)
             $arrErrores=$oForm->arrErroresValidacion;
             $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br>";
             foreach($arrErrores as $k=>$v) {
-                $strErrorMsg .= "$k, ";
+                $strErrorMsg .= htmlspecialchars((string)$k).", ";
             }
             $strErrorMsg .= "";
             $smarty->assign("mb_message", $strErrorMsg);
@@ -206,15 +226,15 @@ function _moduleContent(&$smarty, $module_name)
         }
     } else if(isset($_GET['action']) && $_GET['action'] == "editInterfase") {
 
-        // TODO: Revisar si el $_GET['id'] contiene un id valido
-        $arrEths = $pNet->obtener_interfases_red_fisicas();
-        $arrEth = $arrEths[$_GET['id']];
+        $sId = (string)($_GET['id'] ?? '');
+        $arrEth = isset($arrEths[$sId]) ? $arrEths[$sId] : array('Name' => '');
+        $arrInterfaseData = array('ip' => '', 'mask' => '', 'type' => 'static', 'dev_id' => '');
 
-        if(is_array($arrEth)) {
-            $arrInterfaseData['ip'] = $arrEth['Inet Addr'];
-            $arrInterfaseData['mask'] = $arrEth['Mask'];
+        if(isset($arrEths[$sId])) {
+            $arrInterfaseData['ip'] = (string)$arrEth['Inet Addr'];
+            $arrInterfaseData['mask'] = (string)$arrEth['Mask'];
             $arrInterfaseData['type'] = $arrEth['Type'];
-            $arrInterfaseData['dev_id'] = $_GET['id'];
+            $arrInterfaseData['dev_id'] = $sId;
         }
 
         $oForm = new paloForm($smarty, $arrFormInterfase);
@@ -224,7 +244,7 @@ function _moduleContent(&$smarty, $module_name)
         $smarty->assign("EDIT_PARAMETERS", _tr("Edit Network Parameters"));
 	$smarty->assign("icon","/modules/$module_name/images/system_hardware_detector.png");
         $smarty->assign("CONFIRM_EDIT", _tr("Are you sure you want to edit network parameters?"));
-        $strReturn = $oForm->fetchForm("$local_templates_dir/network_edit_interfase.tpl", ""._tr('Edit Interface')." \"" . $arrEth['Name'] . "\"", $arrInterfaseData);
+        $strReturn = $oForm->fetchForm("$local_templates_dir/network_edit_interfase.tpl", ""._tr('Edit Interface')." \"" . htmlspecialchars((string)$arrEth['Name']) . "\"", $arrInterfaseData);
     } else {
         // SECCION NETWORK PARAMETERS
         $arrNetwork = $pNet->obtener_configuracion_red();
@@ -248,12 +268,12 @@ function _moduleContent(&$smarty, $module_name)
 
             $nicname = isset($vlan_dictionary[$arrEth['Name']])?$vlan_dictionary[$arrEth['Name']]:$arrEth['Name'];
             $arrTmp    = array();
-            $arrTmp[0] = "&nbsp;<a href='?menu=network&action=editInterfase&id=$idEth'>" . $nicname . "</a>";
-            $arrTmp[1] = strtoupper($arrEth['Type']);
-            $arrTmp[2] = $arrEth['Inet Addr'];
-            $arrTmp[3] = $arrEth['Mask'];
-            $arrTmp[4] = $arrEth['HWaddr'];
-            $arrTmp[5] = isset($arrEth['HW_info'])?$arrEth['HW_info']:''; //- Deberia acotar este campo pues puede ser muy largo
+            $arrTmp[0] = "&nbsp;<a href='?menu=network&action=editInterfase&id=".urlencode($idEth)."'>" . htmlspecialchars($nicname) . "</a>";
+            $arrTmp[1] = strtoupper((string)$arrEth['Type']);
+            $arrTmp[2] = htmlspecialchars((string)$arrEth['Inet Addr']);
+            $arrTmp[3] = htmlspecialchars((string)$arrEth['Mask']);
+            $arrTmp[4] = htmlspecialchars((string)$arrEth['HWaddr']);
+            $arrTmp[5] = htmlspecialchars(isset($arrEth['HW_info'])?(string)$arrEth['HW_info']:''); //- Deberia acotar este campo pues puede ser muy largo
             $arrTmp[6] = ($arrEth['Running']=="Yes" ? "<font color=green>"._tr("Connected")."</font>" : "<font color=red>"._tr("Not Connected")."</font>");
             $arrData[] = $arrTmp;
         }

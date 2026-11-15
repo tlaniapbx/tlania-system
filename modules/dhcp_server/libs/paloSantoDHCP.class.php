@@ -23,168 +23,97 @@
 
 include_once("libs/paloSantoDB.class.php");
 
-/* Clase que implementa DHCP Server */
+/* Clase que implementa DHCP Server (Kea DHCPv4 via the dhcpconfig helper) */
 class PaloSantoDHCP
 {
-    var $errMsg;
+    var $errMsg = '';
+
+    /**
+     * Run issabel-helper dhcpconfig with an argv array (no shell).
+     * Returns array(exit code, stdout, stderr).
+     */
+    private function runHelper(array $args)
+    {
+        return self::runCommand(array_merge(array('/usr/bin/issabel-helper', 'dhcpconfig'), $args));
+    }
+
+    private static function runCommand(array $argv)
+    {
+        $pipes = NULL;
+        $proc = @proc_open($argv, array(
+            0 => array('file', '/dev/null', 'r'),
+            1 => array('pipe', 'w'),
+            2 => array('pipe', 'w'),
+        ), $pipes);
+        if (!is_resource($proc)) return array(127, '', 'Failed to run '.$argv[0]);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        return array(proc_close($proc), (string)$out, (string)$err);
+    }
+
+    private static function splitIP($sKeyPrefix, $sIP)
+    {
+        $ip = (is_string($sIP) && filter_var($sIP, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4))
+            ? explode('.', $sIP) : array('', '', '', '');
+        $r = array();
+        for ($i = 0; $i < 4; $i++) $r[$sKeyPrefix.($i + 1)] = $ip[$i];
+        return $r;
+    }
 
     function getConfigurationDHCP()
     {
-        // Trato de abrir el archivo de configuracion de dhcp
+        $this->errMsg = '';
         $arrConfigurationDHCP = NULL;
-        $output = $ret = NULL;
-        exec('/usr/bin/issabel-helper dhcpconfig --dumpconfig', $output, $ret);
-        if ($ret == 0) {
-            foreach ($output as $linea_archivo) {
-                // RANGO DE IPS
-                $patron = "^[[:space:]]*range dynamic-bootp[[:space:]]+([[:digit:]]{1,3})\.([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]+([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]?;";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_ini_1"] = $arrReg[1];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_ini_2"] = $arrReg[2];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_ini_3"] = $arrReg[3];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_ini_4"] = $arrReg[4];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_fin_1"] = $arrReg[5];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_fin_2"] = $arrReg[6];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_fin_3"] = $arrReg[7];
-                    $arrConfigurationDHCP["IPS_RANGE"]["in_ip_fin_4"] = $arrReg[8];
-                }
-
-                // LEASE TIME
-                $patron = "^[[:space:]]*default-lease-time[[:space:]]([[:digit:]]{1,8})[[:space:]]?;";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["LEASE_TIME"]["in_lease_time"] = $arrReg[1];
-                }
-
-                // GATEWAY
-                $patron = "^[[:space:]]*option routers[[:space:]]+([[:digit:]]{1,3})\.([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]?";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["GATEWAY"]["in_gw_1"] = $arrReg[1];
-                    $arrConfigurationDHCP["GATEWAY"]["in_gw_2"] = $arrReg[2];
-                    $arrConfigurationDHCP["GATEWAY"]["in_gw_3"] = $arrReg[3];
-                    $arrConfigurationDHCP["GATEWAY"]["in_gw_4"] = $arrReg[4];
-                }
-
-                // GATEWAY NETMASK
-                $patron = "^[[:space:]]*option subnet-mask[[:space:]]+([[:digit:]]{1,3})\.([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]?";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_1"] = $arrReg[1];
-                    $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_2"] = $arrReg[2];
-                    $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_3"] = $arrReg[3];
-                    $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_4"] = $arrReg[4];
-                }
-
-                // WINS
-                $patron = "^[[:space:]]*option netbios-name-servers[[:space:]]+([[:digit:]]{1,3})\.([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]?";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["WINS"]["in_wins_1"] = $arrReg[1];
-                    $arrConfigurationDHCP["WINS"]["in_wins_2"] = $arrReg[2];
-                    $arrConfigurationDHCP["WINS"]["in_wins_3"] = $arrReg[3];
-                    $arrConfigurationDHCP["WINS"]["in_wins_4"] = $arrReg[4];
-                }
-
-                //NEXT SERVER
-                $patron = "^[[:space:]]*next-server[[:space:]]+([[:digit:]]{1,3})\.([[:digit:]]{1,3})\." .
-                        "([[:digit:]]{1,3})\.([[:digit:]]{1,3})[[:space:]]?";
-                if(preg_match("/$patron/", $linea_archivo, $arrReg)) {
-                    $arrConfigurationDHCP["NEXT"]["in_next_1"] = $arrReg[1];
-                    $arrConfigurationDHCP["NEXT"]["in_next_2"] = $arrReg[2];
-                    $arrConfigurationDHCP["NEXT"]["in_next_3"] = $arrReg[3];
-                    $arrConfigurationDHCP["NEXT"]["in_next_4"] = $arrReg[4];
-                }
-                //TODO: filename parameter
-
-                // DNSs
-                $patron = '/^\s*option domain-name-servers\s+([\d\.\s,]+)/';
-                if (preg_match($patron, $linea_archivo, $arrReg)) {
-                	$dnsList = preg_split('/,\s*/', $arrReg[1]);
-                    foreach ($dnsList as $dnsString) {
-                    	$ip = explode('.', $dnsString);
-                        if(!isset($arrConfigurationDHCP["DNS1"])) {
-                            $arrConfigurationDHCP["DNS1"]["in_dns1_1"] = $ip[0];
-                            $arrConfigurationDHCP["DNS1"]["in_dns1_2"] = $ip[1];
-                            $arrConfigurationDHCP["DNS1"]["in_dns1_3"] = $ip[2];
-                            $arrConfigurationDHCP["DNS1"]["in_dns1_4"] = $ip[3];
-                        } else if (!isset($arrConfigurationDHCP["DNS2"])){
-                            $arrConfigurationDHCP["DNS2"]["in_dns2_1"] = $ip[0];
-                            $arrConfigurationDHCP["DNS2"]["in_dns2_2"] = $ip[1];
-                            $arrConfigurationDHCP["DNS2"]["in_dns2_3"] = $ip[2];
-                            $arrConfigurationDHCP["DNS2"]["in_dns2_4"] = $ip[3];
-                        }
-                    }
-                }
-            } //end while
-
-            if(!isset($arrConfigurationDHCP["IPS_RANGE"])){
-                // Error, no se encontro el rango de IPs, la directiva mas importante...
-                $this->errMsg = _tr("Could not find IP range");
-            }
-
-            //Lleno de vacio los q no se encontraron... Para tener q mostrar .. esto solo por presentacion.
-            if(!isset($arrConfigurationDHCP["DNS2"])){
-                $arrConfigurationDHCP["DNS2"]["in_dns2_1"] = "";
-                $arrConfigurationDHCP["DNS2"]["in_dns2_2"] = "";
-                $arrConfigurationDHCP["DNS2"]["in_dns2_3"] = "";
-                $arrConfigurationDHCP["DNS2"]["in_dns2_4"] = "";
-            }
-            if(!isset($arrConfigurationDHCP["WINS"])){
-                $arrConfigurationDHCP["WINS"]["in_wins_1"] = "";
-                $arrConfigurationDHCP["WINS"]["in_wins_2"] = "";
-                $arrConfigurationDHCP["WINS"]["in_wins_3"] = "";
-                $arrConfigurationDHCP["WINS"]["in_wins_4"] = "";
-            }
-            if(!isset($arrConfigurationDHCP["GATEWAY_NETMASK"])){
-                $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_1"] = "";
-                $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_2"] = "";
-                $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_3"] = "";
-                $arrConfigurationDHCP["GATEWAY_NETMASK"]["in_gwm_4"] = "";
-            }
-            if(!isset($arrConfigurationDHCP["LEASE_TIME"])){
-                $arrConfigurationDHCP["LEASE_TIME"]["in_lease_time"] = "7200";
-            }
+        list($ret, $out, $err) = $this->runHelper(array('--dumpconfig'));
+        $settings = ($ret == 0) ? json_decode($out, TRUE) : NULL;
+        if (!is_array($settings)) {
+            $this->errMsg = ($ret == 0 || strpos($err, 'not configured') !== FALSE)
+                ? _tr("Could not find IP range")
+                : _tr("DHCP configuration reading error: Verify that the DHCP service is installed and try again.");
+            return NULL;
         }
-        else{
-            // Error al abrir el archivo
-            $this->errMsg = _tr("DHCP configuration reading error: Verify that the DHCP service is installed and try again.");
-        }
+
+        $get = function ($k) use ($settings) { return isset($settings[$k]) ? $settings[$k] : NULL; };
+        $arrConfigurationDHCP["IPS_RANGE"] = array_merge(
+            self::splitIP('in_ip_ini_', $get('ip_start')),
+            self::splitIP('in_ip_fin_', $get('ip_end')));
+        $arrConfigurationDHCP["LEASE_TIME"]["in_lease_time"] = is_null($get('lease_time')) ? '7200' : (string)(int)$get('lease_time');
+        $arrConfigurationDHCP["GATEWAY"] = self::splitIP('in_gw_', $get('gateway'));
+        $arrConfigurationDHCP["GATEWAY_NETMASK"] = self::splitIP('in_gwm_', NULL);
+        $arrConfigurationDHCP["WINS"] = self::splitIP('in_wins_', $get('wins'));
+        $arrConfigurationDHCP["NEXT"] = self::splitIP('in_next_', $get('next_server'));
+        $arrConfigurationDHCP["DNS1"] = self::splitIP('in_dns1_', $get('dns1'));
+        $arrConfigurationDHCP["DNS2"] = self::splitIP('in_dns2_', $get('dns2'));
         return $arrConfigurationDHCP;
     }
 
     function getStatusServiceDHCP()
     {
-        $output = $ret = NULL;
-        exec('/sbin/service dhcpd status > /dev/null 2>&1', $output, $ret);
+        list($ret) = self::runCommand(array('/usr/bin/systemctl', 'is-active', '--quiet', 'kea-dhcp4.service'));
         return ($ret == 0) ? 'active' : 'desactive';
+    }
+
+    private function runAction(array $args)
+    {
+        $this->errMsg = '';
+        list($ret, $out, $err) = $this->runHelper($args);
+        if ($ret != 0) {
+            $this->errMsg = trim($err.$out);
+            return FALSE;
+        }
+        return TRUE;
     }
 
     function startServiceDHCP()
     {
-        $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper dhcpconfig --start 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
-            return FALSE;
-        }
-        return TRUE;
+        return $this->runAction(array('--start'));
     }
 
     function stopServiceDHCP()
     {
-        $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper dhcpconfig --stop 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
-            return FALSE;
-        }
-        return TRUE;
+        return $this->runAction(array('--stop'));
     }
 
     function calcularIpSubred($ipCualquiera, $mascaraRed)
@@ -219,25 +148,22 @@ class PaloSantoDHCP
                 $in_filename)
     {
         // $ip_gw_nm $IPSubnet $conf_red_actual no se usan
-        $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper dhcpconfig --config'.
-            ' --ip-start '.escapeshellcmd($ip_ini).
-            ' --ip-end '.escapeshellcmd($ip_fin).
-            ' --lease-time '.escapeshellcmd($in_lease_time).
-            (($ip_gw != '...') ? ' --gateway '.escapeshellcmd($ip_gw) : '').
-            (($ip_wins != '...') ? ' --wins '.escapeshellcmd($ip_wins) : '').
-            (($ip_next != '...') ? ' --next-server '.escapeshellcmd($ip_next) : '').
-            (($in_filename != '') ? ' --filename '.escapeshellcmd($in_filename) : '').
-            (($ip_dns1 != '...') ? ' --dns1 '.escapeshellcmd($ip_dns1) : '').
-            (($ip_dns2 != '...') ? ' --dns2 '.escapeshellcmd($ip_dns2) : '').
-            ' 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
-            return FALSE;
+        $args = array('--config',
+            '--ip-start', (string)$ip_ini,
+            '--ip-end', (string)$ip_fin,
+            '--lease-time', (string)$in_lease_time);
+        $optional = array(
+            '--gateway'     => $ip_gw,
+            '--wins'        => $ip_wins,
+            '--next-server' => $ip_next,
+            '--dns1'        => $ip_dns1,
+            '--dns2'        => $ip_dns2,
+        );
+        foreach ($optional as $k => $v) {
+            if ($v != '...' && $v != '') { $args[] = $k; $args[] = (string)$v; }
         }
-        return TRUE;
+        if ($in_filename != '') { $args[] = '--filename'; $args[] = (string)$in_filename; }
+        return $this->runAction($args);
     }
 }
 ?>

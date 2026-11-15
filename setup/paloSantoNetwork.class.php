@@ -27,46 +27,102 @@ class paloNetwork
 {
     var $errMsg;
 
+    /* External programs and files. Overridable for tests. */
+    public static $paths = array(
+        'ip'        => '/usr/sbin/ip',
+        'nmcli'     => '/usr/bin/nmcli',
+        'helper'    => '/usr/bin/issabel-helper',
+        'sysfs'     => '/sys/class/net',
+        'resolv'    => '/etc/resolv.conf',
+        'hostname'  => '/proc/sys/kernel/hostname',
+    );
+
     // Constructor
     function __construct()
     {
         $this->errMsg = "";
     }
 
-    /* A partir de CentOS 7 no se puede asumir una correspondencia entre los
-     * nombres de una CONEXIÓN de red y una INTERFAZ de red. Las conexiones
-     * están definidas en /etc/sysconfig/network-scripts/ifcfg-* y hacen
-     * referencia a interfases en su propiedad DEVICE. Este método lista todas
-     * las INTERFASES para las cuales se define la manera de obtener una IP,
-     * como BOOTPROTO=dhcp para dinámica, o cualquier otra cosa (incluyendo la
-     * ausencia de BOOTPROTO) para estática. Si hay múltiples conexiones que
-     * referencian la misma interfaz, con maneras distintas, se reporta dinámica
-     * si una cualquiera de ellas define BOOTPROTO=dhcp.
-     *
-     * TODO: se requiere reescritura que distinga entre CONEXIÓN e INTERFAZ.
+    /**
+     * Run a program with an argv array (no shell). The first element is a
+     * key of self::$paths. Returns array(exit code, stdout, stderr).
      */
+    private static function runCommand(array $argv)
+    {
+        $argv[0] = self::$paths[$argv[0]];
+        $pipes = NULL;
+        $proc = @proc_open($argv, array(
+            0 => array('file', '/dev/null', 'r'),
+            1 => array('pipe', 'w'),
+            2 => array('pipe', 'w'),
+        ), $pipes);
+        if (!is_resource($proc)) return array(127, '', '');
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        return array(proc_close($proc), (string)$out, (string)$err);
+    }
+
+    private static function runJson(array $argv)
+    {
+        list($ret, $out) = self::runCommand($argv);
+        if ($ret != 0) return array();
+        $data = json_decode($out, TRUE);
+        return is_array($data) ? $data : array();
+    }
+
+    private static function prefixToMask($bits)
+    {
+        $bits = (int)$bits;
+        if ($bits <= 0) return '0.0.0.0';
+        if ($bits > 32) $bits = 32;
+        return long2ip((0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF);
+    }
+
+    // Split one nmcli terse line (-t -e yes): ':' separates, '\' escapes
+    private static function splitTerse($line)
+    {
+        $fields = array();
+        $cur = '';
+        $len = strlen($line);
+        for ($i = 0; $i < $len; $i++) {
+            $c = $line[$i];
+            if ($c == '\\' && $i + 1 < $len) {
+                $cur .= $line[++$i];
+            } elseif ($c == ':') {
+                $fields[] = $cur;
+                $cur = '';
+            } else {
+                $cur .= $c;
+            }
+        }
+        $fields[] = $cur;
+        return $fields;
+    }
+
+    /* NetworkManager profiles define how a DEVICE gets its IPv4 address
+     * (ipv4.method). This lists, for every device with a profile (the
+     * active one, or one bound by connection.interface-name), TRUE when the
+     * method is "auto" (DHCP). */
     private static function listar_bootproto_interfases()
     {
         $iflist = array();
-
-        $dir = '/etc/sysconfig/network-scripts';
-        foreach (scandir($dir) as $fileIf) {
-            if (strpos($fileIf, 'ifcfg-') !== 0) continue;
-
-            $if = NULL;
-            $type = 'none';
-            foreach (file($dir.'/'.$fileIf) as $lineaIfcfg) {
-                $regs = NULL;
-                if (preg_match('/^DEVICE\s*=\s*"?(\S+?)"?$/', trim($lineaIfcfg), $regs))
-                    $if = $regs[1];
-                $regs = NULL;
-                if (preg_match('/^BOOTPROTO\s*=\s*"?(\S+?)"?$/', trim($lineaIfcfg), $regs))
-                    $type = $regs[1];
+        list($ret, $out) = self::runCommand(array('nmcli', '-t', '-e', 'yes', '-f', 'NAME,UUID,TYPE,DEVICE', 'connection', 'show'));
+        if ($ret != 0) return $iflist;
+        foreach (explode("\n", $out) as $line) {
+            if (trim($line) == '') continue;
+            $f = self::splitTerse($line);
+            if (count($f) < 4 || $f[2] == 'loopback') continue;
+            if (!preg_match('/^[0-9a-fA-F-]{36}$/', $f[1])) continue;
+            $dev = $f[3];
+            if ($dev == '') {
+                list($r, $o) = self::runCommand(array('nmcli', '-g', 'connection.interface-name', 'connection', 'show', 'uuid', $f[1]));
+                $dev = ($r == 0) ? trim($o) : '';
             }
-            if (!is_null($if)) {
-                if (!isset($iflist[$if])) $iflist[$if] = FALSE;
-                if (!$iflist[$if]) $iflist[$if] = ($type == 'dhcp');
-            }
+            if ($dev == '' || (isset($iflist[$dev]) && $f[3] == '')) continue;
+            list($r, $o) = self::runCommand(array('nmcli', '-g', 'ipv4.method', 'connection', 'show', 'uuid', $f[1]));
+            if ($r == 0) $iflist[$dev] = (trim($o) == 'auto');
         }
         return $iflist;
     }
@@ -91,141 +147,87 @@ class paloNetwork
      *  TX packets  : Número de paquetes enviados
      *  TX bytes    : Número de bytes enviados
      *
+     * Data comes from `ip -j addr show` (JSON) and NetworkManager profiles.
+     *
      * @return array    Lista de interfases de red
      */
     static function obtener_interfases_red()
     {
         $interfases = array();
+        $alias = array();
 
-        // Se listan todas las interfases físicas, y se toman loopback y ether
-        /*
-        [root@elx2 net]# ip link show
-        1: lo: <LOOPBACK,UP,LOWER_UP> mtu 16436 qdisc noqueue
-            link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
-        2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast qlen 1000
-            link/ether 08:00:27:2b:f0:14 brd ff:ff:ff:ff:ff:ff
-        3: sit0: <NOARP> mtu 1480 qdisc noop
-            link/sit 0.0.0.0 brd 0.0.0.0
-         */
-        $output = NULL;
-        exec('/sbin/ip link show', $output);
-        $if_actual = NULL;  // La interfaz que se examina
-        $if_flags = NULL;
-        foreach ($output as $s) {
-            $regs = NULL;
-            if (preg_match('/^\d+:\s+([[:alnum:]\._-]+)(@\S+)?:\s*<(.*)>(.*)/', $s, $regs)) {
-                $if_actual = $regs[1];
-                $if_flags = explode(',', $regs[3]);
-                if(preg_match("/state DOWN/",$regs[4])) {  // State down in output, not in flags for a present card that is not plugged
-                     $if_flags = array_diff($if_flags, array('UP'));
-                     $if_flags[]='DOWN';
+        foreach (self::runJson(array('ip', '-j', 'addr', 'show')) as $link) {
+            if (!isset($link['ifname'], $link['link_type'])) continue;
+            if (!in_array($link['link_type'], array('ether', 'loopback'))) continue;
+            $if_actual = $link['ifname'];
+            if (!preg_match('/^[[:alnum:]\._-]+$/', $if_actual)) continue;
+            $flags = isset($link['flags']) ? $link['flags'] : array();
+            // A present card that is not plugged reports state DOWN
+            $bUp = in_array('UP', $flags) && !(isset($link['operstate']) && $link['operstate'] == 'DOWN');
+            $interfases[$if_actual] = array(
+                'Name'          =>  (($link['link_type'] == 'ether') ? $if_actual : 'Loopback'),
+                'Link'          =>  $link['link_type'],
+                'Type'          =>  NULL,
+                'HW_info'       =>  NULL,
+                'HWaddr'        =>  isset($link['address']) ? $link['address'] : NULL,
+                'Inet Addr'     =>  NULL,
+                'Mask'          =>  NULL,
+                'Running'       =>  $bUp ? 'Yes' : NULL,
+                'RX packets'    =>  0,
+                'RX bytes'      =>  0,
+                'TX packets'    =>  0,
+                'TX bytes'      =>  0,
+            );
+
+            /* La IP sin etiqueta de alias es la IP de la interfaz. Otras IPs
+             * (etiqueta eth0:N) definen alias de la interfaz. */
+            if (!isset($link['addr_info']) || !is_array($link['addr_info'])) continue;
+            foreach ($link['addr_info'] as $addr) {
+                if (!isset($addr['family'], $addr['local'], $addr['prefixlen']) || $addr['family'] != 'inet') continue;
+                $label = isset($addr['label']) ? $addr['label'] : $if_actual;
+                $sMaskIP = self::prefixToMask($addr['prefixlen']);
+                if ($label == $if_actual || strpos($label, $if_actual.':') !== 0) {
+                    if (is_null($interfases[$if_actual]['Inet Addr'])) {
+                        $interfases[$if_actual]['Inet Addr'] = $addr['local'];
+                        $interfases[$if_actual]['Mask'] = $sMaskIP;
+                    }
+                } elseif (preg_match('/^[[:alnum:]\._-]+:(\d+)$/', $label, $regs)) {
+                    $alias[$label] = array(
+                        'Name'          =>  $interfases[$if_actual]['Name'].' Alias '.$regs[1],
+                        'Type'          =>  NULL,
+                        'HWaddr'        =>  $interfases[$if_actual]['HWaddr'],
+                        'Inet Addr'     =>  $addr['local'],
+                        'Mask'          =>  $sMaskIP,
+                        'Running'       =>  $interfases[$if_actual]['Running'],
+                    );
                 }
-            } elseif (!is_null($if_actual) && preg_match('!\s*link/(loopback|ether) ([[:xdigit:]]{2}(:[[:xdigit:]]{2}){5})!', $s, $regs)) {
-                $interfases[$if_actual] = array(
-                    'Name'          =>  (($regs[1] == 'ether') ? 'Ethernet' : 'Loopback'),
-                    'Link'          =>  $regs[1],
-                    'Type'          =>  NULL,
-                    'HW_info'       =>  NULL,
-                    'HWaddr'        =>  $regs[2],
-                    'Inet Addr'     =>  NULL,
-                    'Mask'          =>  NULL,
-                    'Running'       =>  in_array('UP', $if_flags) ? 'Yes' : NULL,
-                    'RX packets'    =>  0,
-                    'RX bytes'      =>  0,
-                    'TX packets'    =>  0,
-                    'TX bytes'      =>  0,
-                );
-                if ($regs[1] == 'ether') {
-                    $interfases[$if_actual]['Name'] = $if_actual;
-                }
-            } else {
-                $if_actual = NULL;
             }
         }
 
         /* Para cada interfaz física, se leen las estadísticas de bytes y
          * paquetes transmitidos y recibidos, así como el controlador del
          * dispositivo de red. */
+        $sysfs = self::$paths['sysfs'];
         foreach (array_keys($interfases) as $if_actual) {
             $fuentes = array(
-                'RX packets'    =>  "/sys/class/net/$if_actual/statistics/rx_packets",
-                'RX bytes'      =>  "/sys/class/net/$if_actual/statistics/rx_bytes",
-                'TX packets'    =>  "/sys/class/net/$if_actual/statistics/tx_packets",
-                'TX bytes'      =>  "/sys/class/net/$if_actual/statistics/tx_bytes",
+                'RX packets'    =>  "$sysfs/$if_actual/statistics/rx_packets",
+                'RX bytes'      =>  "$sysfs/$if_actual/statistics/rx_bytes",
+                'TX packets'    =>  "$sysfs/$if_actual/statistics/tx_packets",
+                'TX bytes'      =>  "$sysfs/$if_actual/statistics/tx_bytes",
             );
             foreach ($fuentes as $k => $p) {
-                if (file_exists($p))
+                if (is_readable($p))
                     $interfases[$if_actual][$k] = trim(file_get_contents($p));
             }
 
             // Nombre del controlador del dispositivo de red
-            if (file_exists("/sys/class/net/$if_actual/device/driver")) {
-                $interfases[$if_actual]['HW_info'] = basename(readlink("/sys/class/net/$if_actual/device/driver"));
+            if (is_link("$sysfs/$if_actual/device/driver")) {
+                $interfases[$if_actual]['HW_info'] = basename(readlink("$sysfs/$if_actual/device/driver"));
             }
         }
+        $interfases = array_merge($interfases, $alias);
 
-        /* Para cada interfaz física, se listan sus IPs. La que tiene la
-           interfaz sin adornos es la IP de la interfaz. Otras IPs definen
-           alias de la interfaz. */
-        /*
-        [root@elx2 net]# ip addr show dev eth0
-        2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast qlen 1000
-            link/ether 08:00:27:2b:f0:14 brd ff:ff:ff:ff:ff:ff
-            inet 192.168.5.193/16 brd 192.168.255.255 scope global eth0
-            inet 192.168.6.1/24 brd 192.168.6.255 scope global eth0:0
-            inet6 fe80::a00:27ff:fe2b:f014/64 scope link
-               valid_lft forever preferred_lft forever
-        [root@elx2 net]# ip addr show dev lo
-        1: lo: <LOOPBACK,UP,LOWER_UP> mtu 16436 qdisc noqueue
-            link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00
-            inet 127.0.0.1/8 scope host lo
-            inet6 ::1/128 scope host
-               valid_lft forever preferred_lft forever
-        -bash-4.2# ip addr show dev mv-enp1s0
-        3: mv-enp1s0@if2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP qlen 1000
-            link/ether e6:d5:e6:7e:a7:aa brd ff:ff:ff:ff:ff:ff link-netnsid 0
-            inet 192.168.5.195/20 brd 192.168.15.255 scope global dynamic mv-enp1s0
-               valid_lft 83014sec preferred_lft 83014sec
-            inet6 fe80::e4d5:e6ff:fe7e:a7aa/64 scope link
-               valid_lft forever preferred_lft forever
-         */
-        foreach (array_keys($interfases) as $if_actual) {
-            $output = NULL;
-            exec('/sbin/ip addr show dev '.$if_actual, $output);
-            foreach ($output as $s) {
-                if (preg_match('|\s*inet (\d+\.\d+\.\d+.\d+)/(\d+).+\s(([[:alnum:]\._-]+)(:(\d+))?)\s*$|', trim($s), $regs)) {
-                    // Calcular IP de máscara a partir de número de bits
-                    $iMaskBits = $regs[2];
-                    $iMask = (0xFFFFFFFF << (32 - $iMaskBits)) & 0xFFFFFFFF;
-                    $sMaskIP = implode('.', array(
-                        ($iMask >> 24) & 0xFF,
-                        ($iMask >> 16) & 0xFF,
-                        ($iMask >>  8) & 0xFF,
-                        ($iMask      ) & 0xFF,
-                    ));
-
-                    // Verificar si es IP de interfaz o de alias
-                    if ($regs[3] == $if_actual) {
-                        $interfases[$if_actual]['Inet Addr'] = $regs[1];
-                        $interfases[$if_actual]['Mask'] = $sMaskIP;
-                    } else {
-                        $if_alias = $regs[3];
-                        $if_orig = $regs[4];
-                        $if_aliasnum = $regs[6];
-                        $interfases[$if_alias] = array(
-                            'Name'          =>  $interfases[$if_orig]['Name'].' Alias '.$if_aliasnum,
-                            'Type'          =>  NULL,
-                            'HWaddr'        =>  $interfases[$if_orig]['HWaddr'],
-                            'Inet Addr'     =>  $regs[1],
-                            'Mask'          =>  $sMaskIP,
-                            'Running'       =>  $interfases[$if_orig]['Running'],
-                        );
-                    }
-                }
-            }
-        }
-
-        // Tipo de interfaz de red configurada en /etc/sysconfig/network-scripts/
+        // Tipo de interfaz según el perfil de NetworkManager (ipv4.method)
         $if_tipo = self::listar_bootproto_interfases();
         foreach (array_keys($interfases) as $if_actual) {
             $interfases[$if_actual]['Type'] = (isset($if_tipo[$if_actual]) && $if_tipo[$if_actual]) ? 'dhcp' : 'static';
@@ -237,8 +239,7 @@ class paloNetwork
     // Es decir que no se incluye "lo" ni interfases virtuales
     static function obtener_interfases_red_fisicas()
     {
-        $arrInterfasesRedPreliminar=array();
-        $arrInterfasesRedPreliminar=self::obtener_interfases_red();
+        $arrInterfasesRedPreliminar = self::obtener_interfases_red();
 
         // Selecciono solo las interfases de red fisicas
         $arrInterfasesRed=array();
@@ -268,10 +269,10 @@ class paloNetwork
      *      dns:        arreglo con 0 o más DNS asignados
      *      host:       nombre de host para el sistema
      *      gateway:    El gateway predeterminado asignado para el sistema
+     *      gateway_dev: dispositivo del gateway predeterminado
      */
     static function obtener_configuracion_red()
     {
-        $archivoResolv = "/etc/resolv.conf";
         $arrResult = array(
             'dns'         =>  array(),
             'host'        =>  NULL,
@@ -279,36 +280,50 @@ class paloNetwork
             'gateway_dev' =>  NULL,
         );
 
-        //- Obtengo los dnss
-        if($fh=fopen($archivoResolv, "r")) {
-            while(!feof($fh)) {
-                $linea = fgets($fh, 4048);
-                if(preg_match("/^nameserver[[:space:]]+(.*)$/", $linea, $arrReg)) {
-                    $arrResult['dns'][] = $arrReg[1];
-                }
-            }
+        //- Hostname
+        if (is_readable(self::$paths['hostname']))
+            $arrResult['host'] = trim(file_get_contents(self::$paths['hostname']));
 
-        } else {
-            // Error?
+        //- Default gateway: `ip -j route show default`
+        foreach (self::runJson(array('ip', '-j', 'route', 'show', 'default')) as $route) {
+            if (isset($route['gateway'], $route['dev']) && filter_var($route['gateway'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                $arrResult['gateway'] = $route['gateway'];
+                $arrResult['gateway_dev'] = $route['dev'];
+                break;
+            }
         }
 
-        //- Obtengo el hostname
-        $arrResult['host'] = trim(file_get_contents("/proc/sys/kernel/hostname"));
-
-        //- Obtengo el Default Gateway
-        $arrOutput = NULL;
-        exec("/sbin/route -n", $arrOutput);
-        if(is_array($arrOutput)) {
-            foreach($arrOutput as $linea) {
-                if(preg_match("/^0.0.0.0[[:space:]]+(([[:digit:]]{1,3})\.([[:digit:]]{1,3})\.([[:digit:]]{1,3})\.([[:digit:]]{1,3}))/", $linea, $arrReg)) {
-                    $arrResult['gateway'] = $arrReg[1];
-                    $gwdevparts = explode(" ",$linea);
-                    $gwdev = array_pop($gwdevparts); 
-                    $arrResult['gateway_dev'] = $gwdev;
-                }
+        //- DNS of the gateway device as reported by NetworkManager
+        if (!is_null($arrResult['gateway_dev'])) {
+            list($ret, $out) = self::runCommand(array('nmcli', '-t', '-f', 'IP4.DNS', 'device', 'show', $arrResult['gateway_dev']));
+            if ($ret == 0) foreach (explode("\n", $out) as $linea) {
+                $regs = NULL;
+                if (preg_match('/^IP4\.DNS(\[\d+\])?:(\S+)$/', trim($linea), $regs)
+                    && filter_var($regs[2], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4))
+                    $arrResult['dns'][] = $regs[2];
+            }
+        }
+        //- Fallback: resolv.conf generated by NetworkManager
+        if (count($arrResult['dns']) == 0 && is_readable(self::$paths['resolv'])) {
+            foreach (file(self::$paths['resolv']) as $linea) {
+                $regs = NULL;
+                if (preg_match('/^nameserver\s+(\S+)/', $linea, $regs)) $arrResult['dns'][] = $regs[1];
             }
         }
         return $arrResult;
+    }
+
+    // Run issabel-helper with an argv array; sets errMsg on failure
+    private function runHelper(array $args)
+    {
+        $this->errMsg = '';
+        list($ret, $out, $err) = self::runCommand(array_merge(array('helper'), $args));
+        if ($ret != 0) {
+            $this->errMsg = trim($err.$out);
+            if ($this->errMsg == '') $this->errMsg = 'issabel-helper failed';
+            return FALSE;
+        }
+        return TRUE;
     }
 
     /**
@@ -320,6 +335,7 @@ class paloNetwork
      *      $arreglo["dns_ip_1"]    DNS primario de la maquina
      *      $arreglo["dns_ip_2"]    DNS secundario de la maquina
      *      $arreglo["gateway_ip"]  IP del gateway asociado a la interfaz externa
+     *      $arreglo["gateway_dev"] (opcional) dispositivo del gateway
      *  La función devuelve VERDADERO en caso de éxito, FALSO en caso de error.
      *
      * @param   mixed   $config_red Nueva configuración deseada de la red
@@ -328,29 +344,17 @@ class paloNetwork
      */
     function escribir_configuracion_red_sistema($config_red)
     {
-        $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper netconfig --genconf';
-
-        if(isset($config_red['gateway_dev'])) {
-            if($config_red['gateway_dev']<>'') {
-                $sComando .= ' --gateway-dev '.escapeshellarg($config_red['gateway_dev']);
-            }
+        $args = array('netconfig', '--genconf');
+        if (isset($config_red['gateway_dev']) && $config_red['gateway_dev'] != '') {
+            $args[] = '--gateway-dev'; $args[] = (string)$config_red['gateway_dev'];
         }
-        if(!isset($config_red['dns_ip_2'])) {
-            $config_red['dns_ip_2']='';
+        $args[] = '--host'; $args[] = (string)$config_red['host'];
+        $args[] = '--gateway'; $args[] = (string)$config_red['gateway_ip'];
+        $args[] = '--dns1'; $args[] = (string)$config_red['dns_ip_1'];
+        if (isset($config_red['dns_ip_2']) && $config_red['dns_ip_2'] != '') {
+            $args[] = '--dns2'; $args[] = (string)$config_red['dns_ip_2'];
         }
-        $sComando .= ' --host '.escapeshellarg($config_red['host']).
-            ' --gateway '.escapeshellarg($config_red['gateway_ip']).
-            ' --dns1 '.escapeshellarg($config_red['dns_ip_1']).
-            ($config_red['dns_ip_2'] == '' ? '' : ' --dns2 '.escapeshellarg($config_red['dns_ip_2'])).
-            ' 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
-                return FALSE;
-        }
-        return TRUE;
+        return $this->runHelper($args);
     }
 
     /**
@@ -366,20 +370,12 @@ class paloNetwork
      */
     function escribirConfiguracionInterfaseRed($dev, $tipo, $ip="", $mask="")
     {
-        $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper netconfig --ifconf'.
-            ' --device '.escapeshellarg($dev).
-            ' --bootproto '.escapeshellarg($tipo).
-            (($ip == '') ? '' : ' --ipaddr '.escapeshellarg($ip)).
-            (($mask == '') ? '' : ' --netmask '.escapeshellarg($mask)).
-            ' 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
-            return FALSE;
+        $args = array('netconfig', '--ifconf', '--device', (string)$dev, '--bootproto', (string)$tipo);
+        if ($tipo == 'static') {
+            if ($ip != '') { $args[] = '--ipaddr'; $args[] = (string)$ip; }
+            if ($mask != '') { $args[] = '--netmask'; $args[] = (string)$mask; }
         }
-        return TRUE;
+        return $this->runHelper($args);
     }
 
     /**

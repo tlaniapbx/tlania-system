@@ -34,36 +34,30 @@ unset($_SESSION);
 session_commit();
 if(!$isUserAuth) { die('Unauthorized'); }
 
-if ($_REQUEST){
+include_once __DIR__.'/libs/pingCommand.php';
 
-    if($_REQUEST['send'] == "ping" && isset($_REQUEST["hostname"])) {
-
-        $ping_host = escapeshellcmd(htmlspecialchars($_REQUEST['hostname']));
-        $cmd = "/usr/bin/ping -c 4 $ping_host";            
-
-    } else if($_REQUEST['send'] == 'tracepath' && isset($_REQUEST['hostname'])) {
-        $tracert_host = escapeshellcmd($_REQUEST['hostname']);
-        $cmd = "tracepath $tracert_host";            
-    }else{
-        //
-    }
-        
-    $cmd .= " 2>&1 || echo \"err_flag\"";
-        
-    $file = popen($cmd,"r");
-        while(!feof($file)) {
-            $line = fgets($file);
-            if($line == "err_flag\n") {
-                $error = true;
-                break;
-            }
-            echo $line."<br>";
-            
-            ob_flush();
-            flush();
-        }
-        pclose($file);
-
+$cmd = ping_build_command((string)($_REQUEST['send'] ?? ''), (string)($_REQUEST['hostname'] ?? ''));
+if (is_null($cmd)) {
+    echo htmlspecialchars('Invalid request');
+    exit;
 }
 
+// argv array: no shell, fixed options, host after "--"
+$pipes = NULL;
+$proc = proc_open($cmd, array(
+    0 => array('file', '/dev/null', 'r'),
+    1 => array('pipe', 'w'),
+    2 => array('redirect', 1),
+), $pipes);
+if (!is_resource($proc)) {
+    echo htmlspecialchars('Failed to run '.$cmd[0]);
+    exit;
+}
+while (($line = fgets($pipes[1])) !== FALSE) {
+    echo htmlspecialchars(rtrim($line, "\n"))."<br>\n";
+    if (ob_get_level() > 0) ob_flush();
+    flush();
+}
+fclose($pipes[1]);
+proc_close($proc);
 ?>

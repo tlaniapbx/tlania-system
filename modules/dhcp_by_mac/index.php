@@ -117,10 +117,12 @@ function reportDHCP_Configuration($smarty, $module_name, $local_templates_dir, &
 
     if(is_array($arrResult) && $total>0){
         foreach($arrResult as $key => $value){ 
-        $arrTmp[0]  = "<input type='checkbox' name='DhcpConfID_{$value['id']}' />";
-        $arrTmp[1] = "<a href='?menu=$module_name&action=view_dhcpconf&id=".$value['id']."'>".$value['hostname']."</a>";;
-        $arrTmp[2] = $value['ipaddress'];
-        $arrTmp[3] = $value['macaddress'];
+        $id = (int)$value['id'];
+        $arrTmp = array();
+        $arrTmp[0]  = "<input type='checkbox' name='DhcpConfID_{$id}' />";
+        $arrTmp[1] = "<a href='?menu=$module_name&action=view_dhcpconf&id=".$id."'>".htmlspecialchars((string)$value['hostname'])."</a>";
+        $arrTmp[2] = htmlspecialchars((string)$value['ipaddress']);
+        $arrTmp[3] = htmlspecialchars((string)$value['macaddress']);
             $arrData[] = $arrTmp;
         }
     }
@@ -209,11 +211,11 @@ function viewFormDHCP_Configuration($smarty, $module_name, $local_templates_dir,
     //end, Form data persistence to errors and other events.
     if($action=="view_dhcpconf" || $edit=="true"){ // the action is to view or view_edit.
         $dataDhcpConfig = $pDHCP_Configuration->leerInfoIPFija($id);
-        if(is_array($dataDhcpConfig) & count($dataDhcpConfig)>0)
+        if(is_array($dataDhcpConfig) && count($dataDhcpConfig)>0)
             $_DATA = $dataDhcpConfig;
         else{
             $smarty->assign("mb_title", _tr('Error get Data'));
-            $smarty->assign("mb_message", $pDHCP_Configuration->errMsg);
+            $smarty->assign("mb_message", nl2br(htmlspecialchars($pDHCP_Configuration->errMsg)));
         }
     }
 
@@ -264,9 +266,10 @@ function saveDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$p
     }else {
         $arrDhcpPost = array();
         $hostname = getParameter("hostname");
-        if(preg_match("/^([a-zA-Z]+)[[:space:]]+([a-zA-Z]+)$/", $hostname, $arrReg))
-            $arrDhcpPost['hostname'] = $arrReg[1]."_".$arrReg[2];
-        else $arrDhcpPost['hostname'] = getParameter("hostname");
+        // "first second" becomes first-second (underscore is not valid in a host name)
+        if(preg_match("/^([a-zA-Z0-9]+)[[:space:]]+([a-zA-Z0-9]+)$/", (string)$hostname, $arrReg))
+            $arrDhcpPost['hostname'] = $arrReg[1]."-".$arrReg[2];
+        else $arrDhcpPost['hostname'] = (string)$hostname;
 
         $arrDhcpPost['ipaddress'] = getParameter("ipaddress");
         $arrDhcpPost['macaddress'] = getParameter("macaddress");
@@ -278,7 +281,7 @@ function saveDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$p
             $r = $pDHCP_Configuration->insertarIpFija($arrDhcpPost['hostname'], $arrDhcpPost['ipaddress'], $arrDhcpPost['macaddress']);
         }
         if (!$r) {
-            $smarty->assign("mb_message", $pDHCP_Configuration->errMsg);
+            $smarty->assign("mb_message", nl2br(htmlspecialchars($pDHCP_Configuration->errMsg)));
     
             $smarty->assign("REQUIRED_FIELD", _tr('Required field'));
             $smarty->assign("SAVE", _tr('Save'));
@@ -290,6 +293,7 @@ function saveDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$p
             return $contenidoModulo;
         } else {
             header("Location: ?menu=$module_name&action=show");
+            return '';
         }
     }
 }
@@ -297,14 +301,15 @@ function saveDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$p
 function deleteDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$pDB, $arrConf){
     $pDHCP_Configuration = new paloSantoDHCP_Configuration($pDB);
     foreach($_POST as $key => $values){
-        if(substr($key,0,11) == "DhcpConfID_")
+        if(substr($key,0,11) == "DhcpConfID_" && ctype_digit(substr($key, 11)))
         {
-            $dhcpConfId = substr($key, 11);
+            $dhcpConfId = (int)substr($key, 11);
             $pDHCP_Configuration->borrarIpFija($dhcpConfId);
         }
     }
 
     header("Location: ?menu=$module_name&action=show");
+    return '';
 }
 
 function createFieldForm()

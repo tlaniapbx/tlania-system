@@ -98,8 +98,8 @@ function reportDhcpClientlist($smarty, $module_name, $local_templates_dir, &$pDB
             //$arrTmp[0]  = "<input type='checkbox' name='DhcpListID_$i'  />";
 //          $arrTmp[1] = "<a href='?menu=$module_name&action=show&id=".$id."'>".$arrResult[$id]['iphost']."</a>";
             $arrData[] = array(
-                $arrResult[$i]['iphost'],
-                $arrResult[$i]['macaddress'],
+                htmlspecialchars($arrResult[$i]['iphost']),
+                htmlspecialchars($arrResult[$i]['macaddress']),
                 ($arrResult[$i]['binding state'] == 'active') ? _tr('Yes') : _tr('No'),
                 "<a href='?menu=$module_name&action=see_dhcpclient&id=".$i."'>"._tr('View Details')."</a>",
             );
@@ -180,11 +180,11 @@ function viewFormDhcpClientlist($smarty, $module_name, $local_templates_dir, &$p
 
     if($action=="see_dhcpclient" || $action=="view_edit"){ // the action is to view or view_edit.
         $dataDhcplist = $pDhcpClientlist->getDhcpClientListById($id);
-        if(is_array($dataDhcplist) & count($dataDhcplist)>0)
+        if(is_array($dataDhcplist) && count($dataDhcplist)>0)
             $_DATA = $dataDhcplist;
         else{
             $smarty->assign("mb_title", _tr("Error get Data"));
-            $smarty->assign("mb_message", $pDhcpClientlist->errMsg);
+            $smarty->assign("mb_message", htmlspecialchars($pDhcpClientlist->errMsg));
         }
     }
 
@@ -233,6 +233,7 @@ function saveNewDhcpClient($smarty, $module_name, $local_templates_dir, &$pDB, $
 
         header("Location: ?menu=$module_name&action=");
     }
+    return '';
 }
 
 function createFieldForm()

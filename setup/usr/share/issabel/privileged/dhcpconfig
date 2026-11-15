@@ -23,489 +23,646 @@
   +----------------------------------------------------------------------+
   $Id: dhcpconfig.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once 'Console/Getopt.php';
 
-load_default_timezone();
+/*
+ * Privileged helper (runs as root through issabel-helper/sudo) for the DHCP
+ * server. EL10 edition: ISC dhcpd is not available, the server is Kea
+ * DHCPv4 (kea-dhcp4.service, /etc/kea/kea-dhcp4.conf JSON, memfile leases
+ * in /var/lib/kea/kea-leases4.csv).
+ *
+ * The GUI settings (range, lease time, gateway, DNS, WINS, PXE) are stored
+ * in the "user-context" of the generated subnet, so --refresh can rebuild
+ * the file after a fixed-IP change. A legacy /etc/dhcp/dhcpd.conf is read
+ * once to seed the settings when the Kea file has none.
+ *
+ *  --dumpconfig            print the stored settings as JSON
+ *  --dumpleases            print the Kea lease files (CSV) in load order
+ *  --status                print "active" or "inactive"
+ *  --config --ip-start A --ip-end B --lease-time N [--gateway G] [--dns1 D
+ *           [--dns2 D]] [--wins W] [--next-server S] [--filename F] [--phonesonly]
+ *  --refresh               rebuild the config with the fixed IPs of network.db
+ *  --start / --stop        start+enable / stop+disable kea-dhcp4
+ */
 
-// Parse command-line options
-$opt = Console_Getopt::getopt($argv, '', array(
-    'dumpconfig', // Dump DHCP configuration
-    'refresh',  // Rewrites /etc/dhcpd.conf from current config and network.db
-    'config',   // Configurate DHCP options
-    'start',    // Start DHCP service and mark as autostart
-    'stop',     // Stop DHCP service and remove from autostart
-    //'restart',  // Restart DHCP service
+define('DC_SERVICE', 'kea-dhcp4.service');
+define('DC_LEASE_FILE', '/var/lib/kea/kea-leases4.csv');
 
-    // DHCP configuration options
-    'ip-start=',    // Start of IP range
-    'ip-end=',      // End of IP range
-    'lease-time=',  // Lease time
-    'dns1=',        // DNS 1 (optional)
-    'dns2=',        // DNS 2 (optional)
-    'gateway=',     // Network gateway (optional)
-    'wins=',        // New hostname (optional)
-    'next-server=',  // PXE Boot Server
-    'filename=',     // Filename for PXE Boot
-    'phonesonly',   // If specified, restrict DHCP to known phones only
-));
-if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
-validateOptions($opt);
-foreach ($opt[0] as $option) switch ($option[0]) {
-case '--dumpconfig':
-    exit(action_dumpconfig($opt) ? 0 : 1);
-case '--refresh':
-    exit(action_refresh($opt) ? 0 : 1);
-case '--config':
-    exit(action_configuration($opt) ? 0 : 1);
-case '--start':
-    exit(action_start($opt) ? 0 : 1);
-case '--stop':
-    exit(action_stop($opt) ? 0 : 1);
+// Run main only when executed directly (the test suite includes this file).
+if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    exit(dc_main($_SERVER['argv']));
 }
-error_exit("No action specified (--config or --start or --stop)\n");
 
-function error_exit($sMsg, $errorcode = 1)
+function dc_main(array $argv)
+{
+    require_once 'Console/Getopt.php';
+
+    $opt = Console_Getopt::getopt($argv, '', array(
+        'dumpconfig',   // Dump DHCP settings (JSON)
+        'dumpleases',   // Dump lease files (CSV)
+        'status',       // Print service status
+        'refresh',      // Rewrite configuration from stored settings and network.db
+        'config',       // Configure DHCP options
+        'start',        // Start DHCP service and mark as autostart
+        'stop',         // Stop DHCP service and remove from autostart
+
+        // DHCP configuration options
+        'ip-start=',    // Start of IP range
+        'ip-end=',      // End of IP range
+        'lease-time=',  // Lease time
+        'dns1=',        // DNS 1 (optional)
+        'dns2=',        // DNS 2 (optional)
+        'gateway=',     // Network gateway (optional)
+        'wins=',        // WINS server (optional)
+        'next-server=', // PXE Boot Server
+        'filename=',    // Filename for PXE Boot
+        'phonesonly',   // If specified, restrict DHCP to known phones only
+    ));
+    if (PEAR::isError($opt)) return dc_fail($opt->getMessage()."\n");
+    $errors = dc_validate_options($opt[0]);
+    if (count($errors) > 0) return dc_fail(implode("\n", $errors)."\n");
+
+    dc_load_default_timezone();
+    foreach ($opt[0] as $option) switch ($option[0]) {
+    case '--dumpconfig':
+        return dc_action_dumpconfig() ? 0 : 1;
+    case '--dumpleases':
+        return dc_action_dumpleases() ? 0 : 1;
+    case '--status':
+        echo dc_is_active() ? "active\n" : "inactive\n";
+        return 0;
+    case '--refresh':
+        return dc_action_refresh() ? 0 : 1;
+    case '--config':
+        return dc_action_configuration($opt[0]) ? 0 : 1;
+    case '--start':
+        return dc_action_start() ? 0 : 1;
+    case '--stop':
+        return dc_action_stop() ? 0 : 1;
+    }
+    return dc_fail("No action specified (--config or --start or --stop)\n");
+}
+
+function dc_fail($sMsg)
 {
     fwrite(STDERR, $sMsg);
-    exit($errorcode);
+    return 1;
 }
 
-function load_default_timezone()
+// Paths of external programs and files. Overridable only by code that
+// includes this file (the test suite); never from the command line.
+function dc_path($key)
+{
+    static $defaults = array(
+        'kea-dhcp4'     => '/usr/sbin/kea-dhcp4',
+        'systemctl'     => '/usr/bin/systemctl',
+        'ip'            => '/usr/sbin/ip',
+        'kea_conf'      => '/etc/kea/kea-dhcp4.conf',
+        'kea_lease_dir' => '/var/lib/kea',
+        'network_db'    => '/var/www/db/network.db',
+        'legacy_dhcpd'  => array('/etc/dhcp/dhcpd.conf', '/etc/dhcpd.conf'),
+        'issabel_conf'  => '/etc/issabel.conf',
+        'hostname'      => '/proc/sys/kernel/hostname',
+    );
+    if (isset($GLOBALS['ISSABEL_PRIV_PATHS'][$key])) return $GLOBALS['ISSABEL_PRIV_PATHS'][$key];
+    return $defaults[$key];
+}
+
+/**
+ * Run a program with an argv array (no shell). The first element is a key
+ * of dc_path(). Returns array(exit code, stdout, stderr).
+ */
+function dc_run(array $argv)
+{
+    $argv[0] = dc_path($argv[0]);
+    $pipes = NULL;
+    $proc = proc_open($argv, array(
+        0 => array('file', '/dev/null', 'r'),
+        1 => array('pipe', 'w'),
+        2 => array('pipe', 'w'),
+    ), $pipes);
+    if (!is_resource($proc)) return array(127, '', "failed to run {$argv[0]}\n");
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $ret = proc_close($proc);
+    return array($ret, (string)$out, (string)$err);
+}
+
+function dc_load_default_timezone()
 {
     $sDefaultTimezone = @date_default_timezone_get();
     if ($sDefaultTimezone == 'UTC') {
-        $sDefaultTimezone = 'America/New_York';
         $regs = NULL;
-        if (is_link("/etc/localtime") && preg_match("|/usr/share/zoneinfo/(.+)|", readlink("/etc/localtime"), $regs)) {
+        if (is_link('/etc/localtime') && preg_match('|/usr/share/zoneinfo/(.+)|', (string)readlink('/etc/localtime'), $regs)) {
             $sDefaultTimezone = $regs[1];
-        } elseif (file_exists('/etc/sysconfig/clock')) {
-            foreach (file('/etc/sysconfig/clock') as $s) {
-                $regs = NULL;
-                if (preg_match('/^ZONE\s*=\s*"(.+)"/', $s, $regs)) {
-                    $sDefaultTimezone = $regs[1];
-                }
-            }
         }
     }
-    date_default_timezone_set($sDefaultTimezone);
+    if (!@date_default_timezone_set($sDefaultTimezone)) date_default_timezone_set('UTC');
 }
 
-// Parse and validate known command-line options
-function validateOptions($opt)
+function dc_is_ipv4($s)
 {
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--lease-time':
-        if (!ctype_digit($option[1]))
-            error_exit('Option '.$option[0].": Invalid lease time\n");
-        break;
-    case '--dns1':
-    case '--dns2':
-    case '--gateway':
-    case '--wins':
-    case '--next-server':
-    case '--ip-start':
-    case '--ip-end':
-        $regs = NULL;
-        if (!preg_match('/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/', $option[1], $regs))
-            error_exit('Option '.$option[0].": Invalid IP address\n");
-        for ($i = 1; $i <= 4; $i++) if ($regs[$i] > 255)
-            error_exit('Option '.$option[0].": Invalid IP address\n");
-        break;
-    }
+    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $s)
+        && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
 }
 
-// Dump configuration
-function action_dumpconfig($opt)
+// RFC 952/1123 host label (no dots, no underscore)
+function dc_is_host_label($s)
 {
-    if (file_exists('/etc/dhcp/dhcpd.conf')) {
-        readfile('/etc/dhcp/dhcpd.conf');
-        return TRUE;
-    } elseif (file_exists('/etc/dhcpd.conf')) {
-        readfile('/etc/dhcpd.conf');
-        return TRUE;
-    } else {
-        return FALSE;
-    }
+    return is_string($s) && preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $s);
 }
 
-// Execute DNS configuration. Returns TRUE on success
-function action_configuration($opt)
+function dc_is_domain($s)
 {
-    $bExito = TRUE;
-
-    $sIpStart = $sIpEnd = $iLeaseTime = $sGateway = $sDNS1 = $sDNS2 = $sWINS = $sNEXTSERVER = $sFILENAME = NULL;
-    $bPhonesOnly = FALSE;
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--ip-start':
-        $sIpStart = $option[1];
-        break;
-    case '--ip-end':
-        $sIpEnd = $option[1];
-        break;
-    case '--lease-time':
-        $iLeaseTime = $option[1];
-        break;
-    case '--gateway':
-        $sGateway = $option[1];
-        break;
-    case '--dns1':
-        $sDNS1 = $option[1];
-        break;
-    case '--dns2':
-        $sDNS2 = $option[1];
-        break;
-    case '--wins':
-        $sWINS = $option[1];
-        break;
-    case '--next-server':
-        $sNEXTSERVER = $option[1];
-        break;
-    case '--filename':
-        $sFILENAME = $option[1];
-        break;
-    case '--filename':
-        $sFILENAME = $option[1];
-        break;
-    case '--phonesonly':
-        $bPhonesOnly = TRUE;
-    	break;
-    }
-
-    // Check required parameters
-    if ($bExito && is_null($sIpStart)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: start of IP range must be specified\n");
-    }
-    if ($bExito && is_null($sIpEnd)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: end of IP range must be specified\n");
-    }
-    if ($bExito && is_null($iLeaseTime)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: lease time must be specified\n");
-    }
-    if (is_null($sDNS1) && !is_null($sDNS2)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: DNS 2 requires DNS 1 to be set\n");
-    }
-
-    if ($bExito) {
-        $bExito = configureDHCP($sIpStart, $sIpEnd, $iLeaseTime, $sGateway,
-            $sDNS1, $sDNS2, $sWINS, $sNEXTSERVER, $sFILENAME, $bPhonesOnly);
-    }
-    return $bExito;
+    if (!is_string($s) || $s === '' || strlen($s) > 253) return FALSE;
+    foreach (explode('.', $s) as $l) if (!dc_is_host_label($l)) return FALSE;
+    return TRUE;
 }
 
-// Write out DHCP configuration from requested parameters. Return TRUE on success
-function configureDHCP($sIpStart, $sIpEnd, $iLeaseTime, $sGateway = NULL,
-    $sDNS1 = NULL, $sDNS2 = NULL, $sWINS = NULL, $sNEXTSERVER = NULL, $sFILENAME = NULL, $bPhonesOnly = FALSE)
+function dc_is_mac($s)
 {
-    $bExito = TRUE;
+    return is_string($s) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $s);
+}
 
-    // Fix reversed start and end
-    if ((explode(".", $sIpStart) > explode(".", $sIpEnd))) {
-        $t = $sIpStart; $sIpStart = $sIpEnd; $sIpEnd = $t;
-    }
+// PXE boot file: relative path of safe characters, no ".." component
+function dc_is_filename($s)
+{
+    if (!is_string($s) || !preg_match('|^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$|', $s)) return FALSE;
+    return !in_array('..', explode('/', $s), TRUE);
+}
 
-    // Optional and derived parameters
-    $sConfigWINS = $sConfigDNS = $sConfigGateway = '';
-    if (!is_null($sGateway))
-        $sConfigGateway = "\toption routers\t\t\t{$sGateway};\n";
-    if (!is_null($sWINS))
-        $sConfigWINS = "\toption netbios-name-servers\t{$sWINS};\n";
-    if (!is_null($sNEXTSERVER))
-        $sConfigNEXTSERVER = "\tnext-server\t{$sNEXTSERVER};\n";
-    if (!is_null($sFILENAME))
-        $sConfigFILENAME = "\tfilename\t\"{$sFILENAME}\";\n";
-    $dnsList = array();
-    if (!is_null($sDNS1)) $dnsList[] = $sDNS1;
-    if (!is_null($sDNS2)) $dnsList[] = $sDNS2;
-    if (count($dnsList) > 0)
-        $sConfigDNS .= "\toption domain-name-servers\t".implode(', ', $dnsList).";\n";
-
-    // Get timezone offset
-    $sTimezoneOffset = date("Z");
-    $sTimezoneName = date_default_timezone_get();
-
-    // Find out hostname
-    $sHostname = trim(file_get_contents("/proc/sys/kernel/hostname"));
-
-    // Figure out a domain for the hostname
-    $sDomain = array_pop(explode('.', $sHostname, 2));
-
-    /* There might be multiple interfaces on the machine. The configuration
-     * file must be built with the subnet/mask information of the interface
-     * that contains the required IP range */
-    $sIpAddress = $sNetwork = $sNetmask = NULL;
-    foreach (listIpAddresses() as $addrInfo) {
-        $sNetwork_start = construir_ip_red($sIpStart, $addrInfo['netmask']);
-        $sNetwork_end   = construir_ip_red($sIpEnd, $addrInfo['netmask']);
-        if ($addrInfo['network'] == $sNetwork_start && $addrInfo['network'] == $sNetwork_end) {
-            $sNetwork = $addrInfo['network'];
-            $sNetmask = $addrInfo['netmask'];
-            $sIpAddress = $addrInfo['ipaddr'];
+// Parse and validate known command-line options. Returns error messages.
+function dc_validate_options(array $options)
+{
+    $errors = array();
+    foreach ($options as $option) {
+        $name = $option[0];
+        $value = isset($option[1]) ? $option[1] : NULL;
+        switch ($name) {
+        case '--lease-time':
+            if (!is_string($value) || !ctype_digit($value) || (int)$value < 1 || (int)$value > 31536000)
+                $errors[] = "Option $name: Invalid lease time";
+            break;
+        case '--dns1':
+        case '--dns2':
+        case '--gateway':
+        case '--wins':
+        case '--next-server':
+        case '--ip-start':
+        case '--ip-end':
+            if (!dc_is_ipv4($value))
+                $errors[] = "Option $name: Invalid IP address";
+            break;
+        case '--filename':
+            if (!dc_is_filename($value))
+                $errors[] = "Option $name: Invalid boot file name";
             break;
         }
     }
-    if (is_null($sIpAddress)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: start or end IPs are outside range on all configured interfaces\n");
-    } else {
-        // Query all configured fixed IPs for DHCP
-        $ipsInsideNet = array();
-        $ipsOutsideNet = array();
-
-        // network.db exists in Elastix 2.0 only
-        if (file_exists('/var/www/db/network.db')) {
-            try {
-                $conn = new PDO('sqlite:/var/www/db/network.db');
-                $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-                $sth = $conn->query('SELECT hostname, ipaddress, macaddress FROM dhcp_conf ORDER BY ipaddress');
-                $ips = $sth->fetchAll(PDO::FETCH_ASSOC);
-
-                // Classify IPs on whether they are inside or outside subnet
-                foreach ($ips as $ip) {
-                    if (construir_ip_red($ip['ipaddress'], $sNetmask) == $sNetwork)
-                        $ipsInsideNet[] = $ip;
-                    else $ipsOutsideNet[] = $ip;
-                }
-                $conn = NULL;
-            } catch (PDOException $e) {
-                $bExito = FALSE;
-                fprintf(STDERR, "ERR: failed to query fixed IPs for DHCP - %s\n", $e->getMessage());
-            }
-        }
-
-        $sMacClass = '';
-        $sMacAllow = '';
-        if ($bExito && $bPhonesOnly) {
-            $sMysqlRootPass = 'iSsAbEl.2o17';
-            foreach (file('/etc/issabel.conf') as $s) {
-                $regs = NULL;
-                if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/', trim($s), $regs)) {
-                    $sMysqlRootPass = $regs[1];
-                    break;
-                }
-            }
-
-            try {
-                $conn = new PDO('mysql:host=localhost;dbname=endpointconfig', 'root', $sMysqlRootPass);
-                $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-                $sth = $conn->query('SELECT mac_prefix FROM mac_prefix ORDER BY mac_prefix');
-                $macs = $sth->fetchAll(PDO::FETCH_COLUMN);
-                if (count($macs) > 0) {
-                    $sMacAllow = 'allow members of "issabel-known-phones";';
-                    $sMacClass = "class \"issabel-known-phones\" {\n".
-                        "\tmatch if substring(hardware,1,3) = ".
-                        implode("\n\t\tor substring(hardware,1,3) = ", $macs).";\n}";
-                }
-                $conn = NULL;
-            } catch (PDOException $e) {
-                $bExito = FALSE;
-                fprintf(STDERR, "ERR: failed to query known phone MAC prefixes - %s\n", $e->getMessage());
-            }
-        }
-
-        if ($bExito) {
-            $sConfigIPs_inside = $sConfigIPs_outside = '';
-            foreach ($ipsInsideNet as $ip) {
-                $sConfigIPs_inside .= "\n".
-                    "\thost {$ip['hostname']} {\n".
-                    "\t\thardware ethernet {$ip['macaddress']};\n".
-                    "\t\tfixed-address {$ip['ipaddress']};\n".
-                    "\t}\n";
-            }
-            foreach ($ipsOutsideNet as $ip) {
-                $sConfigIPs_outside .= "\n".
-                    "host {$ip['hostname']} {\n".
-                    "\thardware ethernet {$ip['macaddress']};\n".
-                    "\tfixed-address {$ip['ipaddress']};\n".
-                    "}\n";
-            }
-
-            $sPlantilla = <<<PLANTILLA_DHCP
-ddns-update-style interim;
-ignore client-updates;
-allow booting;
-allow bootp;
-
-# The following option tells Cisco phones the address of the TFTP server
-option cisco-tftp-server code 150 = ip-address;
-
-# The following option tells Polycom phones the URL of the boot server
-#option polycom-boot-server code 160 = string;
-
-$sMacClass
-subnet $sNetwork netmask $sNetmask {
-$sConfigGateway
-
-	option subnet-mask		$sNetmask;
-	option nis-domain		"$sDomain";
-	option domain-name		"$sDomain";
-$sConfigDNS
-	option time-offset		$sTimezoneOffset; # $sTimezoneName
-	option ntp-servers		$sIpAddress;
-	option tftp-server-name		"$sIpAddress";
-$sConfigWINS
-$sConfigNEXTSERVER
-$sConfigFILENAME
-
-	option cisco-tftp-server	$sIpAddress;
-#	class "polycom-phones" {
-#		match if substring(hardware,1,3) = 00:04:f2;
-#		option polycom-boot-server	"tftp://$sIpAddress";
-#	}
-
-	pool {
-		range dynamic-bootp $sIpStart $sIpEnd;
-		$sMacAllow
-	}
-	default-lease-time $iLeaseTime;
-	max-lease-time 50000;
-$sConfigIPs_inside
-}
-$sConfigIPs_outside
-PLANTILLA_DHCP;
-            if (file_exists('/etc/dhcp/dhcpd.conf')) {
-                file_put_contents('/etc/dhcp/dhcpd.conf', $sPlantilla);
-            } else {
-                file_put_contents('/etc/dhcpd.conf', $sPlantilla);
-            }
-        }
-    }
-
-    // Restart dhcp service for changes to take effect
-    if ($bExito && is_dhcp_active()) {
-        $output = $ret = NULL;
-        exec('/sbin/service dhcpd restart', $output, $ret);
-        $bExito = ($ret == 0);
-    }
-
-    return $bExito;
+    return $errors;
 }
 
-// List IPv4/Netmask for all Ethernet interfaces
-function listIpAddresses()
+function dc_empty_settings()
 {
-    $iflist = array(); $if = NULL;
-    $output = NULL;
-    exec('/sbin/ip addr show', $output);
-    $bIsEther = FALSE;
-    $ip = NULL;
-    foreach ($output as $s) {
+    return array('ip_start' => NULL, 'ip_end' => NULL, 'lease_time' => NULL,
+        'gateway' => NULL, 'dns1' => NULL, 'dns2' => NULL, 'wins' => NULL,
+        'next_server' => NULL, 'filename' => NULL, 'phonesonly' => FALSE);
+}
+
+// Validate a settings array (from options, user-context or legacy file)
+function dc_check_settings(array $s)
+{
+    $errors = array();
+    if (!dc_is_ipv4($s['ip_start'])) $errors[] = 'ERR: start of IP range must be specified';
+    if (!dc_is_ipv4($s['ip_end'])) $errors[] = 'ERR: end of IP range must be specified';
+    if (!is_int($s['lease_time']) || $s['lease_time'] < 1) $errors[] = 'ERR: lease time must be specified';
+    foreach (array('gateway', 'dns1', 'dns2', 'wins', 'next_server') as $k) {
+        if (!is_null($s[$k]) && !dc_is_ipv4($s[$k])) $errors[] = "ERR: invalid $k";
+    }
+    if (!is_null($s['filename']) && !dc_is_filename($s['filename'])) $errors[] = 'ERR: invalid filename';
+    if (is_null($s['dns1']) && !is_null($s['dns2'])) $errors[] = 'ERR: DNS 2 requires DNS 1 to be set';
+    return $errors;
+}
+
+// Execute DHCP configuration from command-line options. TRUE on success
+function dc_action_configuration(array $options)
+{
+    $map = array('--ip-start' => 'ip_start', '--ip-end' => 'ip_end', '--lease-time' => 'lease_time',
+        '--gateway' => 'gateway', '--dns1' => 'dns1', '--dns2' => 'dns2', '--wins' => 'wins',
+        '--next-server' => 'next_server', '--filename' => 'filename');
+    $s = dc_empty_settings();
+    foreach ($options as $option) {
+        if (isset($map[$option[0]])) $s[$map[$option[0]]] = $option[1];
+        if ($option[0] == '--phonesonly') $s['phonesonly'] = TRUE;
+    }
+    if (!is_null($s['lease_time'])) $s['lease_time'] = (int)$s['lease_time'];
+    return dc_configure($s);
+}
+
+// IPv4 addresses of the non-loopback interfaces (`ip -j addr show`)
+function dc_list_ip_addresses()
+{
+    $list = array();
+    list($ret, $out) = dc_run(array('ip', '-j', 'addr', 'show'));
+    if ($ret != 0) return $list;
+    $links = json_decode($out, TRUE);
+    if (!is_array($links)) return $list;
+    foreach ($links as $link) {
+        if (!isset($link['ifname'], $link['addr_info']) || !is_array($link['addr_info'])) continue;
+        if (isset($link['link_type']) && $link['link_type'] == 'loopback') continue;
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/', $link['ifname'])) continue;
+        foreach ($link['addr_info'] as $a) {
+            if (!isset($a['family'], $a['local'], $a['prefixlen']) || $a['family'] != 'inet') continue;
+            if (!dc_is_ipv4($a['local'])) continue;
+            $p = (int)$a['prefixlen'];
+            if ($p < 1 || $p > 30) continue;
+            $mask = (0xFFFFFFFF << (32 - $p)) & 0xFFFFFFFF;
+            $list[] = array(
+                'ifname'    => $link['ifname'],
+                'ipaddr'    => $a['local'],
+                'prefixlen' => $p,
+                'netmask'   => long2ip($mask),
+                'network'   => long2ip(ip2long($a['local']) & $mask),
+            );
+        }
+    }
+    return $list;
+}
+
+function dc_in_subnet($ip, array $iface)
+{
+    $mask = ip2long($iface['netmask']);
+    return (ip2long($ip) & $mask) == ip2long($iface['network']);
+}
+
+// Fixed IPs from network.db (dhcp_by_mac module)
+function dc_load_reservations()
+{
+    $sDb = dc_path('network_db');
+    if (!file_exists($sDb)) return array();
+    try {
+        $conn = new PDO('sqlite:'.$sDb);
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $sth = $conn->query('SELECT hostname, ipaddress, macaddress FROM dhcp_conf ORDER BY ipaddress');
+        return $sth->fetchAll(PDO::FETCH_ASSOC);
+    } catch (PDOException $e) {
+        fprintf(STDERR, "ERR: failed to query fixed IPs for DHCP - %s\n", $e->getMessage());
+        return NULL;
+    }
+}
+
+// Known phone MAC prefixes (endpointconfig database)
+function dc_load_phone_prefixes()
+{
+    $sMysqlRootPass = 'iSsAbEl.2o17';
+    $sConf = dc_path('issabel_conf');
+    if (is_readable($sConf)) foreach (file($sConf) as $s) {
         $regs = NULL;
-        if (preg_match('/^\d+:\s+([\w\.-]+)(@\w+)?:\s*<(.*)>/', $s, $regs)) {
-            $if = $regs[1];
-            $bIsEther = FALSE;
-        } elseif (strpos($s, 'link/ether') !== FALSE) {
-            $bIsEther = TRUE;
-        } elseif (preg_match('|\s*inet (\d+\.\d+\.\d+.\d+)/(\d+) brd (\d+\.\d+\.\d+.\d+).+\s(([\w\.-]+)(:(\d+)?)?)\s*$|', trim($s), $regs)) {
-            // Calcular IP de máscara a partir de número de bits
-            $iMaskBits = $regs[2];
-            $iMask = (0xFFFFFFFF << (32 - $iMaskBits)) & 0xFFFFFFFF;
-            $sMaskIP = implode('.', array(
-                ($iMask >> 24) & 0xFF,
-                ($iMask >> 16) & 0xFF,
-                ($iMask >>  8) & 0xFF,
-                ($iMask      ) & 0xFF,
-            ));
-            if (!is_null($if) && !isset($iflist[$if])) {
-                $iflist[$if] = array(
-                    'ipaddr'    =>  $regs[1],
-                    'broadcast' =>  $regs[3],
-                    'netmask'   =>  $sMaskIP,
-                    'network'   =>  construir_ip_red($regs[1], $sMaskIP),
-                );
+        if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/', trim($s), $regs)) {
+            $sMysqlRootPass = $regs[1];
+            break;
+        }
+    }
+    try {
+        $conn = new PDO('mysql:host=localhost;dbname=endpointconfig', 'root', $sMysqlRootPass);
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $sth = $conn->query('SELECT mac_prefix FROM mac_prefix ORDER BY mac_prefix');
+        return $sth->fetchAll(PDO::FETCH_COLUMN);
+    } catch (PDOException $e) {
+        fprintf(STDERR, "ERR: failed to query known phone MAC prefixes - %s\n", $e->getMessage());
+        return NULL;
+    }
+}
+
+/**
+ * Build the Kea DHCPv4 configuration (as a PHP array for json_encode).
+ *
+ * @param array $s          validated settings (dc_empty_settings() keys)
+ * @param array $iface      interface whose subnet holds the range
+ * @param array $reservations rows hostname/ipaddress/macaddress
+ * @param array $phonePrefixes MAC prefixes "00:04:f2" (phonesonly)
+ * @param string $sDomain   domain of the server hostname ('' if none)
+ * @param int $iTzOffset    seconds east of UTC (DHCP option 2)
+ * @param array $warnings   receives messages for skipped entries
+ */
+function dc_build_kea_config(array $s, array $iface, array $reservations, array $phonePrefixes,
+    $sDomain, $iTzOffset, &$warnings)
+{
+    $warnings = array();
+    $sIpStart = $s['ip_start'];
+    $sIpEnd = $s['ip_end'];
+    if (ip2long($sIpStart) > ip2long($sIpEnd)) { $t = $sIpStart; $sIpStart = $sIpEnd; $sIpEnd = $t; }
+    $sServer = $iface['ipaddr'];
+
+    $options = array();
+    if (!is_null($s['gateway'])) $options[] = array('name' => 'routers', 'data' => $s['gateway']);
+    $dns = array_values(array_filter(array($s['dns1'], $s['dns2']), function ($x) { return !is_null($x); }));
+    if (count($dns) > 0) $options[] = array('name' => 'domain-name-servers', 'data' => implode(', ', $dns));
+    if (!is_null($s['wins'])) $options[] = array('name' => 'netbios-name-servers', 'data' => $s['wins']);
+    if (dc_is_domain($sDomain)) {
+        $options[] = array('name' => 'domain-name', 'data' => $sDomain);
+        $options[] = array('name' => 'nis-domain', 'data' => $sDomain);
+    }
+    $options[] = array('name' => 'time-offset', 'data' => (string)(int)$iTzOffset);
+    $options[] = array('name' => 'ntp-servers', 'data' => $sServer);
+    $options[] = array('name' => 'tftp-server-name', 'data' => $sServer);
+    // Tells Cisco phones the address of the TFTP server
+    $options[] = array('name' => 'cisco-tftp-server', 'data' => $sServer);
+
+    $hosts = array();
+    foreach ($reservations as $r) {
+        $h = isset($r['hostname']) ? $r['hostname'] : NULL;
+        $ip = isset($r['ipaddress']) ? $r['ipaddress'] : NULL;
+        $mac = isset($r['macaddress']) ? $r['macaddress'] : NULL;
+        $desc = json_encode(array($h, $ip, $mac));
+        if (!dc_is_host_label($h)) { $warnings[] = "skipped fixed IP with invalid hostname: $desc"; continue; }
+        if (!dc_is_mac($mac)) { $warnings[] = "skipped fixed IP with invalid MAC: $desc"; continue; }
+        if (!dc_is_ipv4($ip)) { $warnings[] = "skipped fixed IP with invalid address: $desc"; continue; }
+        if (!dc_in_subnet($ip, $iface)) { $warnings[] = "skipped fixed IP outside the DHCP subnet: $desc"; continue; }
+        $hosts[] = array('hw-address' => strtolower($mac), 'ip-address' => $ip, 'hostname' => $h);
+    }
+
+    $pool = array('pool' => "$sIpStart - $sIpEnd");
+    $classes = array();
+    if ($s['phonesonly']) {
+        $tests = array();
+        foreach ($phonePrefixes as $p) {
+            if (is_string($p) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){2}$/', $p)) {
+                $tests[] = 'substring(pkt4.mac,0,3) == 0x'.strtolower(str_replace(':', '', $p));
+            } else {
+                $warnings[] = 'skipped invalid phone MAC prefix: '.json_encode($p);
+            }
+        }
+        if (count($tests) > 0) {
+            $classes[] = array('name' => 'issabel-known-phones', 'test' => implode(' or ', $tests));
+            $pool['client-classes'] = array('issabel-known-phones');
+        }
+    }
+
+    $subnet = array(
+        'id'            => 1,
+        'subnet'        => $iface['network'].'/'.$iface['prefixlen'],
+        'pools'         => array($pool),
+        'option-data'   => $options,
+    );
+    if (!is_null($s['next_server'])) $subnet['next-server'] = $s['next_server'];
+    if (!is_null($s['filename'])) $subnet['boot-file-name'] = $s['filename'];
+    $subnet['reservations'] = $hosts;
+    $stored = $s;
+    $stored['ip_start'] = $sIpStart;
+    $stored['ip_end'] = $sIpEnd;
+    $subnet['user-context'] = array('issabel' => $stored);
+
+    $dhcp4 = array(
+        'interfaces-config' => array('interfaces' => array($iface['ifname'])),
+        'lease-database'    => array('type' => 'memfile', 'persist' => TRUE, 'name' => DC_LEASE_FILE, 'lfc-interval' => 3600),
+        'valid-lifetime'    => $s['lease_time'],
+        'max-valid-lifetime'=> max(50000, $s['lease_time']),
+        'option-def'        => array(
+            array('name' => 'cisco-tftp-server', 'code' => 150, 'type' => 'ipv4-address', 'array' => TRUE, 'space' => 'dhcp4'),
+        ),
+    );
+    if (count($classes) > 0) $dhcp4['client-classes'] = $classes;
+    $dhcp4['subnet4'] = array($subnet);
+    $dhcp4['loggers'] = array(array(
+        'name'              => 'kea-dhcp4',
+        'output-options'    => array(array('output' => 'stdout')),
+        'severity'          => 'INFO',
+    ));
+    return array('Dhcp4' => $dhcp4);
+}
+
+/**
+ * Write the configuration: temporary file next to the target, checked with
+ * `kea-dhcp4 -t`, then renamed over the target. TRUE on success.
+ */
+function dc_write_config(array $config)
+{
+    $sPath = dc_path('kea_conf');
+    $json = json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    if (!is_string($json)) {
+        fwrite(STDERR, "ERR: failed to encode the Kea configuration\n");
+        return FALSE;
+    }
+    $json .= "\n";
+    $dir = dirname($sPath);
+    if (!is_dir($dir)) {
+        fwrite(STDERR, "ERR: $dir does not exist (is kea installed?)\n");
+        return FALSE;
+    }
+    $st = @stat($sPath);
+    $tmp = NULL;
+    $fh = FALSE;
+    for ($i = 0; $i < 10 && is_null($tmp); $i++) {
+        $cand = $dir.'/.'.basename($sPath).'.'.bin2hex(random_bytes(6));
+        $fh = @fopen($cand, 'x');
+        if ($fh !== FALSE) $tmp = $cand;
+    }
+    if (is_null($tmp)) {
+        fwrite(STDERR, "ERR: cannot create a temporary file in $dir\n");
+        return FALSE;
+    }
+    chmod($tmp, is_array($st) ? ($st['mode'] & 07777) : 0640);
+    $ok = (fwrite($fh, $json) === strlen($json)) && fflush($fh);
+    fclose($fh);
+    if ($ok && is_array($st) && posix_geteuid() == 0) {
+        @chown($tmp, $st['uid']);
+        @chgrp($tmp, $st['gid']);
+    }
+    if ($ok) {
+        list($ret, $out, $err) = dc_run(array('kea-dhcp4', '-t', $tmp));
+        if ($ret != 0) {
+            fwrite(STDERR, "ERR: kea-dhcp4 rejected the generated configuration:\n$err$out");
+            $ok = FALSE;
+        }
+    }
+    if ($ok) $ok = rename($tmp, $sPath);
+    if (!$ok) {
+        @unlink($tmp);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Build and install the configuration for the given settings. TRUE on success
+function dc_configure(array $s)
+{
+    $errors = dc_check_settings($s);
+    if (count($errors) > 0) {
+        fwrite(STDERR, implode("\n", $errors)."\n");
+        return FALSE;
+    }
+
+    /* There might be multiple interfaces on the machine. The configuration
+     * is built with the subnet of the interface that contains the range */
+    $iface = NULL;
+    foreach (dc_list_ip_addresses() as $a) {
+        if (dc_in_subnet($s['ip_start'], $a) && dc_in_subnet($s['ip_end'], $a)) { $iface = $a; break; }
+    }
+    if (is_null($iface)) {
+        fwrite(STDERR, "ERR: start or end IPs are outside range on all configured interfaces\n");
+        return FALSE;
+    }
+
+    $reservations = dc_load_reservations();
+    if (is_null($reservations)) return FALSE;
+    $prefixes = array();
+    if ($s['phonesonly']) {
+        $prefixes = dc_load_phone_prefixes();
+        if (is_null($prefixes)) return FALSE;
+    }
+
+    // Domain of the server hostname
+    $sHostname = is_readable(dc_path('hostname')) ? trim(file_get_contents(dc_path('hostname'))) : '';
+    $partes = explode('.', $sHostname, 2);
+    $sDomain = (count($partes) == 2) ? $partes[1] : '';
+
+    $warnings = array();
+    $config = dc_build_kea_config($s, $iface, $reservations, $prefixes, $sDomain, (int)date('Z'), $warnings);
+    foreach ($warnings as $w) fwrite(STDERR, "WARN: $w\n");
+    if (!dc_write_config($config)) return FALSE;
+
+    // Restart the service for changes to take effect
+    if (dc_is_active()) {
+        list($ret, , $err) = dc_run(array('systemctl', 'restart', DC_SERVICE));
+        if ($ret != 0) {
+            fwrite(STDERR, "ERR: failed to restart ".DC_SERVICE.": $err");
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/**
+ * Parse a legacy ISC dhcpd.conf generated by older Issabel versions into
+ * settings. Returns NULL when no usable range is found.
+ */
+function dc_parse_legacy_dhcpd($sText)
+{
+    $s = dc_empty_settings();
+    $iSubnets = 0;
+    foreach (preg_split('/\r?\n/', $sText) as $line) {
+        $regs = NULL;
+        if (preg_match('/^\s*#/', $line)) continue;
+        if (preg_match('/^\s*subnet\s+(\S+)\s+netmask\s+(\S+)/', $line)) {
+            $iSubnets++;
+        } elseif (preg_match('/^\s*option\s+routers\s+([\d.]+)\s*;/', $line, $regs)) {
+            $s['gateway'] = $regs[1];
+        } elseif (preg_match('/^\s*option\s+netbios-name-servers\s+([\d.]+)\s*;/', $line, $regs)) {
+            $s['wins'] = $regs[1];
+        } elseif (preg_match('/^\s*next-server\s+([\d.]+)\s*;/', $line, $regs)) {
+            $s['next_server'] = $regs[1];
+        } elseif (preg_match('/^\s*filename\s+"?([^";\s]+)"?\s*;/', $line, $regs)) {
+            $s['filename'] = $regs[1];
+        } elseif (preg_match('/^\s*option\s+domain-name-servers\s+([\d.,\s]+);/', $line, $regs)) {
+            $dns = preg_split('/[,\s]+/', trim($regs[1]), -1, PREG_SPLIT_NO_EMPTY);
+            if (isset($dns[0])) $s['dns1'] = $dns[0];
+            if (isset($dns[1])) $s['dns2'] = $dns[1];
+        } elseif (preg_match('/^\s*range\s+(dynamic-bootp\s+)?([\d.]+)\s+([\d.]+)\s*;/', $line, $regs)) {
+            $s['ip_start'] = $regs[2];
+            $s['ip_end'] = $regs[3];
+        } elseif (preg_match('/^\s*default-lease-time\s+(\d+)/', $line, $regs)) {
+            $s['lease_time'] = (int)$regs[1];
+        } elseif (strpos($line, 'issabel-known-phones') !== FALSE && preg_match('/^\s*allow\s+members/', $line)) {
+            $s['phonesonly'] = TRUE;
+        }
+    }
+    if ($iSubnets > 1) {
+        fwrite(STDERR, "WARN: legacy dhcpd.conf has multiple subnets, only the range is migrated\n");
+    }
+    if (is_null($s['ip_start']) || is_null($s['ip_end'])) return NULL;
+    if (is_null($s['lease_time'])) $s['lease_time'] = 7200;
+    return $s;
+}
+
+// Settings stored in the Kea configuration, or seeded from legacy dhcpd.conf
+function dc_read_settings()
+{
+    $sPath = dc_path('kea_conf');
+    if (is_readable($sPath)) {
+        $config = json_decode((string)file_get_contents($sPath), TRUE);
+        if (isset($config['Dhcp4']['subnet4']) && is_array($config['Dhcp4']['subnet4'])) {
+            foreach ($config['Dhcp4']['subnet4'] as $subnet) {
+                if (!isset($subnet['user-context']['issabel']) || !is_array($subnet['user-context']['issabel'])) continue;
+                $s = array_merge(dc_empty_settings(),
+                    array_intersect_key($subnet['user-context']['issabel'], dc_empty_settings()));
+                $s['phonesonly'] = (bool)$s['phonesonly'];
+                if (!is_null($s['lease_time'])) $s['lease_time'] = (int)$s['lease_time'];
+                return (count(dc_check_settings($s)) == 0) ? $s : NULL;
             }
         }
     }
-    return $iflist;
-}
-
-function construir_ip_red($ip, $mascara)
-{
-    $ip = explode(".", $ip);
-    $mascara = explode(".", $mascara);
-    for ($i = 0; $i < 4; $i++) $ip[$i] = (int)$ip[$i] & (int)$mascara[$i];
-    return implode(".", $ip);
-}
-
-// Starts DHCP and marks it for autostart. Returns TRUE on success.
-function action_start($opt)
-{
-    $output = $ret = NULL;
-	if (!is_dhcp_active()) {
-		exec('/sbin/service dhcpd start', $output, $ret);
-        if ($ret != 0) return FALSE;
-	}
-    exec('/sbin/chkconfig --level 235 dhcpd on', $output, $ret);
-    return ($ret == 0);
-}
-
-// Stops DHCP and removes it from autostart. Returns TRUE on success
-function action_stop($opt)
-{
-    $output = $ret = NULL;
-    if (is_dhcp_active()) {
-        exec('/sbin/service dhcpd stop', $output, $ret);
-        if ($ret != 0) return FALSE;
+    foreach ((array)dc_path('legacy_dhcpd') as $sLegacy) {
+        if (is_readable($sLegacy)) {
+            $s = dc_parse_legacy_dhcpd((string)file_get_contents($sLegacy));
+            if (!is_null($s) && count(dc_check_settings($s)) == 0) return $s;
+        }
     }
-    exec('/sbin/chkconfig --level 235 dhcpd off', $output, $ret);
-    return ($ret == 0);
+    return NULL;
+}
+
+// Dump settings as JSON for the GUI
+function dc_action_dumpconfig()
+{
+    $s = dc_read_settings();
+    if (is_null($s)) {
+        fwrite(STDERR, "ERR: DHCP server not configured\n");
+        return FALSE;
+    }
+    echo json_encode($s, JSON_UNESCAPED_SLASHES)."\n";
+    return TRUE;
+}
+
+// Dump the lease files in the order Kea loads them (.2, .1, current)
+function dc_action_dumpleases()
+{
+    $base = dc_path('kea_lease_dir').'/'.basename(DC_LEASE_FILE);
+    foreach (array("$base.2", "$base.1", $base) as $f) {
+        if (is_file($f) && is_readable($f)) readfile($f);
+    }
+    return TRUE;
+}
+
+// Rebuild the configuration with the current fixed IPs. TRUE on success
+function dc_action_refresh()
+{
+    $s = dc_read_settings();
+    if (is_null($s)) {
+        // Fixed IPs are stored in network.db and applied once DHCP is configured
+        fwrite(STDERR, "NOTICE: DHCP server not configured yet, nothing to refresh\n");
+        return TRUE;
+    }
+    return dc_configure($s);
 }
 
 // Check whether DHCP is running
-function is_dhcp_active()
+function dc_is_active()
 {
-    $output = $ret = NULL;
-    exec('/sbin/service dhcpd status > /dev/null 2>&1', $output, $ret);
+    list($ret) = dc_run(array('systemctl', 'is-active', '--quiet', DC_SERVICE));
     return ($ret == 0);
 }
 
-// Refresh /etc/dhcpd.conf with fixed IPs from /var/www/db/network.db
-function action_refresh($opt)
+// Starts DHCP and marks it for autostart. Returns TRUE on success.
+function dc_action_start()
 {
-    $bExito = TRUE;
-
-    $sIpStart = $sIpEnd = $iLeaseTime = $sGateway = $sDNS1 = $sDNS2 = $sWINS = $sNEXTSERVER = $sFILENAME = NULL;
-    $bSeenSubnet = FALSE;
-    $bPhonesOnly = FALSE;
-    foreach (file('/etc/dhcp/dhcpd.conf') as $s) {
-        $regs = NULL;
-        if (preg_match('/^\s*subnet\s+(\S+)\s+netmask\s+(\S+)/', $s, $regs)) {
-            if ($bSeenSubnet) {
-                $bExito = FALSE;
-                fprintf(STDERR, "ERR: cannot handle multiple subnets\n");
-            } else $bSeenSubnet = TRUE;
-        } elseif (preg_match('/^\s*option\s+routers\s+(\S+)\s*;/', $s, $regs)) {
-            $sGateway = $regs[1];
-        } elseif (preg_match('/^\s*option\s+netbios-name-servers\s+(\S+)\s*;/', $s, $regs)) {
-            $sWINS = $regs[1];
-        } elseif (preg_match('/^\s*next-server\s+(\S+)\s*;/', $s, $regs)) {
-            $sNEXTSERVER = $regs[1];
-        } elseif (preg_match('/^\s*filename\s+(\S+)\s*;/', $s, $regs)) {
-            $sFILENAME = $regs[1];
-        } elseif (preg_match('/^\s*option\s+domain-name-servers\s+(\S+)\s*;/', $s, $regs)) {
-            if (is_null($sDNS1))
-                $sDNS1 = $regs[1];
-            else $sDNS2 = $regs[1];
-        } elseif (preg_match('/^\s*range\s+dynamic-bootp\s+(\S+)\s+(\S+)\s*;/', $s, $regs)) {
-            $sIpStart = $regs[1];
-            $sIpEnd = $regs[2];
-        } elseif (preg_match('/^\s*default-lease-time\s+(\d+)/', $s, $regs)) {
-            $iLeaseTime = $regs[1];
-        } elseif (strpos($s, 'issabel-known-phones') !== FALSE) {
-            $bPhonesOnly = TRUE;
-        }
-
-        if (!$bExito) break;
+    if (!dc_is_active()) {
+        list($ret, , $err) = dc_run(array('systemctl', 'start', DC_SERVICE));
+        if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
     }
-
-    if ($bExito) {
-        $bExito = configureDHCP($sIpStart, $sIpEnd, $iLeaseTime, $sGateway,
-            $sDNS1, $sDNS2, $sWINS, $sNEXTSERVER, $sFILENAME, $bPhonesOnly);
-    }
-
-    return $bExito;
+    list($ret, , $err) = dc_run(array('systemctl', 'enable', DC_SERVICE));
+    if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
+    return TRUE;
 }
-?>
+
+// Stops DHCP and removes it from autostart. Returns TRUE on success
+function dc_action_stop()
+{
+    if (dc_is_active()) {
+        list($ret, , $err) = dc_run(array('systemctl', 'stop', DC_SERVICE));
+        if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
+    }
+    list($ret, , $err) = dc_run(array('systemctl', 'disable', DC_SERVICE));
+    if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
+    return TRUE;
+}

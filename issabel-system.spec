@@ -56,6 +56,10 @@ Requires: iproute
 Requires: NetworkManager
 # DHCP server: Kea DHCPv4 (ISC dhcpd is not available on EL10)
 Requires: kea
+# ping/tracepath for the ping module
+Requires: iputils
+# restorecon after rewriting /etc/hosts and postfix main.cf (optional)
+Recommends: policycoreutils
 # NTP client: chronyc
 Requires: chrony
 # commands: at, atq

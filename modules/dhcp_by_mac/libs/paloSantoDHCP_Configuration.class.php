@@ -56,6 +56,16 @@ class paloSantoDHCP_Configuration
      * 
      * @return  FALSE en caso de error, o número de IPs que coinciden
      */
+    /**
+     * RFC 952/1123 host label: letters, digits and inner hyphens, 1-63
+     * characters. The hostname is written into the DHCP server config.
+     */
+    static function isValidHostLabel($hostname)
+    {
+        return is_string($hostname)
+            && preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $hostname);
+    }
+
     function contarIpFijas($filter_field = '', $filter_value = '')
     {    	
         if (!in_array($filter_field, array('hostname', 'ipaddress', 'macaddress')))
@@ -140,15 +150,16 @@ class paloSantoDHCP_Configuration
     function insertarIpFija($hostname, $ipaddress, $macaddress)
     {
         // Verificar que parámetros son válidos
-        if (!preg_match('/^([[:alnum:]-]+)$/', $hostname)) {
+        if (!self::isValidHostLabel($hostname)) {
             $this->errMsg = _tr('Invalid hostname');
         	return FALSE;
         }
-        if (!preg_match('/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/', $ipaddress)) {
+        if (!is_string($ipaddress) || !preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $ipaddress)
+            || filter_var($ipaddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === FALSE) {
             $this->errMsg = _tr('Invalid IP address');
         	return FALSE;
         }
-        if (!preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $macaddress)) {
+        if (!is_string($macaddress) || !preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $macaddress)) {
             $this->errMsg = _tr('Invalid MAC address');
             return FALSE;
         }
@@ -190,15 +201,16 @@ class paloSantoDHCP_Configuration
     function actualizarIpFija($id, $hostname, $ipaddress, $macaddress)
     {    	
         // Verificar que parámetros son válidos
-        if (!preg_match('/^([[:alnum:]-]+)$/', $hostname)) {
+        if (!self::isValidHostLabel($hostname)) {
             $this->errMsg = _tr('Invalid hostname');
             return FALSE;
         }
-        if (!preg_match('/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/', $ipaddress)) {
+        if (!is_string($ipaddress) || !preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $ipaddress)
+            || filter_var($ipaddress, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === FALSE) {
             $this->errMsg = _tr('Invalid IP address');
             return FALSE;
         }
-        if (!preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $macaddress)) {
+        if (!is_string($macaddress) || !preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $macaddress)) {
             $this->errMsg = _tr('Invalid MAC address');
             return FALSE;
         }
@@ -247,15 +259,26 @@ class paloSantoDHCP_Configuration
         return $this->_actualizarConfiguracionDHCP();
     }
     
-    // Llamar al programa privilegiado
+    // Llamar al programa privilegiado (argv, no shell)
     private function _actualizarConfiguracionDHCP()
     {
         $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper dhcpconfig --refresh 2>&1';
-        $output = $ret = NULL;
-        exec($sComando, $output, $ret);
-        if ($ret != 0) {
-            $this->errMsg = implode('', $output);
+        $pipes = NULL;
+        $proc = @proc_open(array('/usr/bin/issabel-helper', 'dhcpconfig', '--refresh'), array(
+            0 => array('file', '/dev/null', 'r'),
+            1 => array('pipe', 'w'),
+            2 => array('pipe', 'w'),
+        ), $pipes);
+        if (!is_resource($proc)) {
+            $this->errMsg = 'Failed to run issabel-helper';
+            return FALSE;
+        }
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($proc) != 0) {
+            $this->errMsg = trim($err.$out);
             return FALSE;
         }
         return TRUE;

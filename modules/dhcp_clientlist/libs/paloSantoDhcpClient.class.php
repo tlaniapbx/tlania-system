@@ -46,41 +46,109 @@ class paloSantoDhcpClienList {
     }
 
 
-    /////////NEW FUNCTIONS FOR MODULE DHCP_CLIENT
-    
+    /**
+     * List the DHCP leases of Kea DHCPv4. The memfile lease files are only
+     * readable by root/kea, so they are dumped by the dhcpconfig helper.
+     *
+     * @return array    leases indexed from 1 (iphost, macaddress, hostname,
+     *                  date_starts, date_ends, binding state)
+     */
     function getDhcpClientList()
     {
-	    $data = array();
-	    $i = 0;    // Por compat, la lista empieza desde 1
-        foreach (file('/var/lib/dhcpd/dhcpd.leases') as $line) {
-            // Saltarse los comentarios
-            if (preg_match('/^\s*#/', $line)) continue;
-            
-            $regs = NULL;
-            if (preg_match('/^\s*lease\s+([0-9.]+)/i', $line, $regs)) {
-                $data[++$i] = array('iphost'    =>  $regs[1]);
-            } elseif (preg_match('|^\s*starts\s+\d+\s+([0-9/]+)\s+([0-9:]+)|i', $line, $regs)) {
-                $data[$i]['date_starts'] = $regs[1].' '.$regs[2];
-            } elseif (preg_match('|^\s*ends\s+\d+\s+([0-9/]+)\s+([0-9:]+)|i', $line, $regs)) {
-                $data[$i]['date_ends'] = $regs[1].' '.$regs[2];
-            } elseif (preg_match('/hardware\s+\S+\s+([a-z0-9:]+)/i', $line, $regs)) {
-                $data[$i]['macaddress'] = $regs[1];
-            } elseif (preg_match('/^\s*binding\sstate\s+(\w+)/i', $line, $regs)) {
-                $data[$i]['binding state'] = $regs[1];
+        $this->errMsg = '';
+        $pipes = NULL;
+        $proc = @proc_open(array('/usr/bin/issabel-helper', 'dhcpconfig', '--dumpleases'), array(
+            0 => array('file', '/dev/null', 'r'),
+            1 => array('pipe', 'w'),
+            2 => array('pipe', 'w'),
+        ), $pipes);
+        if (!is_resource($proc)) {
+            $this->errMsg = 'Failed to run issabel-helper';
+            return array();
+        }
+        $csv = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($proc) != 0) {
+            $this->errMsg = trim((string)$err);
+            return array();
+        }
+        return self::parseKeaLeases((string)$csv, time());
+    }
+
+    /**
+     * Parse Kea memfile DHCPv4 lease CSV (one or more files concatenated in
+     * load order, each with its header line). Columns are located by the
+     * header: address,hwaddr,client_id,valid_lifetime,expire,subnet_id,
+     * fqdn_fwd,fqdn_rev,hostname,state,... The file is append-only, so the
+     * last entry for an address wins; valid_lifetime 0 marks a deleted lease.
+     * state: 0 default, 1 declined, 2 expired-reclaimed.
+     *
+     * @param   string  $csv    CSV contents
+     * @param   int     $now    current UNIX time
+     *
+     * @return  array   leases indexed from 1
+     */
+    static function parseKeaLeases($csv, $now)
+    {
+        $byAddress = array();
+        $cols = NULL;
+        foreach (preg_split('/\r?\n/', $csv) as $line) {
+            if (trim($line) == '') continue;
+            $f = str_getcsv($line, ',', '"', '');
+            if ($f[0] == 'address') {
+                $cols = array_flip($f);
+                continue;
             }
+            if (is_null($cols) || !isset($cols['hwaddr'], $cols['valid_lifetime'], $cols['expire'])) continue;
+            $address = $f[$cols['address']];
+            if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) continue;
+            $get = function ($k) use ($f, $cols) {
+                return (isset($cols[$k]) && isset($f[$cols[$k]])) ? $f[$cols[$k]] : '';
+            };
+            // Latest entry wins; the address keeps its first-seen position
+            $byAddress[$address] = array(
+                'hwaddr'    =>  $get('hwaddr'),
+                'valid'     =>  (int)$get('valid_lifetime'),
+                'expire'    =>  (int)$get('expire'),
+                'hostname'  =>  $get('hostname'),
+                'state'     =>  (int)$get('state'),
+            );
         }
 
+        $data = array();
+        $i = 0;    // Por compat, la lista empieza desde 1
+        foreach ($byAddress as $address => $l) {
+            if ($l['valid'] == 0) continue;     // deleted lease
+            if ($l['state'] == 1) {
+                $sState = 'declined';
+            } elseif ($l['state'] == 0 && $l['expire'] > $now) {
+                $sState = 'active';
+            } else {
+                $sState = 'free';
+            }
+            $data[++$i] = array(
+                'iphost'        =>  $address,
+                'macaddress'    =>  preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $l['hwaddr']) ? strtolower($l['hwaddr']) : '',
+                'hostname'      =>  preg_match('/^[A-Za-z0-9._-]{1,253}$/', $l['hostname']) ? $l['hostname'] : '',
+                'date_starts'   =>  date('Y/m/d H:i:s', $l['expire'] - $l['valid']),
+                'date_ends'     =>  date('Y/m/d H:i:s', $l['expire']),
+                'binding state' =>  $sState,
+            );
+        }
         return $data;
     }
-    
+
     function getDhcpClientListById($id)
     {
         $result = array();
+        $id = ctype_digit((string)$id) ? (int)$id : 0;
         $arrResult = $this->getDhcpClientList();
 
         if ($id >= 1 && $id <= count($arrResult)) {
             $result = $arrResult[$id];
-            if ($result['date_ends'] == '') $result['date_ends'] = 'never';
+            if (!isset($result['date_ends']) || $result['date_ends'] == '') $result['date_ends'] = 'never';
         }
 
         return $result;

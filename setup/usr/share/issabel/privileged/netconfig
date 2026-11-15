@@ -24,456 +24,529 @@
   +----------------------------------------------------------------------+
   $Id: netconfig.php, Thu 15 Nov 2018 09:20:41 AM EST, nicolas@issabel.com
 */
-require_once 'Console/Getopt.php';
 
-// Parse command-line options
-$opt = Console_Getopt::getopt($argv, '', array(
-    'genconf',  // General network configuration
-    'ifconf',   // Interface-specific configuration
+/*
+ * Privileged helper (runs as root through issabel-helper/sudo) for the
+ * network configuration. EL9+/AlmaLinux 10 edition: NetworkManager keyfile
+ * profiles are changed with nmcli (no ifcfg files, no network-scripts, no
+ * route command), the hostname with hostnamectl. /etc/resolv.conf is owned
+ * by NetworkManager. Every external command is run with an argv array
+ * (no shell), and every value is validated before use.
+ *
+ *  --genconf [--host H] [--gateway G [--gateway-dev DEV]] [--dns1 D1 [--dns2 D2]]
+ *  --ifconf --device DEV --bootproto dhcp|static [--ipaddr IP --netmask MASK]
+ */
 
-    // General network configuration options
-    'host=',        // New hostname
-    'dns1=',        // DNS 1
-    'dns2=',        // DNS 2
-    'gateway=',     // Network gateway
-    'gateway-dev=',     // Network gateway device
-
-    // Interface configuration options
-    'device=',      // ethN
-    'bootproto=',   // Either 'dhcp' or 'static'
-    'ipaddr=',      // IP address for the interface
-    'netmask=',     // Network mask for interface
-));
-if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
-validateOptions($opt);
-foreach ($opt[0] as $option) switch ($option[0]) {
-case '--genconf':
-    exit(action_generalConfiguration($opt) ? 0 : 1);
-case '--ifconf':
-    exit(action_interfaceConfiguration($opt) ? 0 : 1);
+// Run main only when executed directly (the test suite includes this file).
+if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) {
+    exit(nc_main($_SERVER['argv']));
 }
-error_exit("No action specified (--genconf or --ifconf)\n");
 
-function error_exit($sMsg, $errorcode = 1)
+function nc_main(array $argv)
+{
+    require_once 'Console/Getopt.php';
+
+    $opt = Console_Getopt::getopt($argv, '', array(
+        'genconf',      // General network configuration
+        'ifconf',       // Interface-specific configuration
+
+        // General network configuration options
+        'host=',        // New hostname
+        'dns1=',        // DNS 1
+        'dns2=',        // DNS 2
+        'gateway=',     // Network gateway
+        'gateway-dev=', // Network gateway device
+
+        // Interface configuration options
+        'device=',      // ethN
+        'bootproto=',   // Either 'dhcp' or 'static'
+        'ipaddr=',      // IP address for the interface
+        'netmask=',     // Network mask for interface
+    ));
+    if (PEAR::isError($opt)) return nc_fail($opt->getMessage()."\n");
+    $errors = nc_validate_options($opt[0]);
+    if (count($errors) > 0) return nc_fail(implode("\n", $errors)."\n");
+
+    $values = array();
+    $action = NULL;
+    foreach ($opt[0] as $option) {
+        if ($option[0] == '--genconf' || $option[0] == '--ifconf') {
+            if (is_null($action)) $action = $option[0];
+        } else {
+            $values[substr($option[0], 2)] = $option[1];
+        }
+    }
+    if ($action == '--genconf') return nc_action_genconf($values) ? 0 : 1;
+    if ($action == '--ifconf') return nc_action_ifconf($values) ? 0 : 1;
+    return nc_fail("No action specified (--genconf or --ifconf)\n");
+}
+
+function nc_fail($sMsg)
 {
     fwrite(STDERR, $sMsg);
-    exit($errorcode);
+    return 1;
 }
 
-// Parse and validate known command-line options
-function validateOptions($opt)
+// Paths of external programs and files. Overridable only by code that
+// includes this file (the test suite); never from the command line.
+function nc_path($key)
 {
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case 'genconf':
-    case '--gateway-dev':
-        break;
-    case 'ifconf':
-        break;
-    case '--host':
-        if (!preg_match('/^(([[:alnum:]-]+)\.)+([[:alnum:]])+$/', $option[1]))
-            error_exit('Option '.$option[0].": Invalid hostname\n");
-        if (count(explode('.', $option[1])) < 2)
-            error_exit('Option '.$option[0].": Invalid hostname - domain-only not acceptable\n");
-        break;
-    case '--device':
-        // Only support ethernet for now
-        if (!preg_match('/^[[:alnum:]\._-]+$/', $option[1]))
-            error_exit('Option '.$option[0].": Invalid network device\n");
-        break;
-    case '--bootproto':
-        if (!in_array($option[1], array('dhcp', 'static')))
-            error_exit('Option '.$option[0].": Invalid bootproto\n");
-        break;
-    case '--dns1':
-    case '--dns2':
-    case '--gateway':
-    case '--ipaddr':
-    case '--netmask':
-        $regs = NULL;
-        if (!preg_match('/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/', $option[1], $regs))
-            error_exit('Option '.$option[0].": Invalid IP address\n");
-        for ($i = 1; $i <= 4; $i++) if ($regs[$i] > 255)
-            error_exit('Option '.$option[0].": Invalid IP address\n");
-        if ($option[0] == '--netmask') {
-            $b = FALSE;
-            for ($i = 1; $i <= 4; $i++) {
-                if ($regs[$i] == 255 && !$b) continue;
-                if ($regs[$i] != 0 && $b)
-                    error_exit('Option '.$option[0].": Invalid network mask (1)\n");
-                if ($regs[$i] == 0 && $b) continue;
-                $b = TRUE;
-                if (!in_array($regs[$i], array(255, 254, 252, 248, 240, 224, 192, 128, 0)))
-                    error_exit('Option '.$option[0].": Invalid network mask (2)\n");
-            }
-        }
-        break;
-    }
-}
-
-// Execute hostname/DNS/gateway configuration. Returns TRUE on success.
-function action_generalConfiguration($opt)
-{
-    /* In order to update the general network configuration, the following
-     * actions are taken:
-     * - All references to GATEWAY are removed from /etc/sysconfig/network-scripts/ifcfg-eth*
-     * - If a new hostname is given, it is set with the hostname command, and
-     *   replaced in /etc/postfix/main.cf, and in /etc/sysconfig/network
-     * - If a new gateway is given, it is set in /etc/sysconfig/network, and
-     *   also used to run a route command to set the gateway.
-     * - If there are new DNS servers, they are set in /etc/resolv.conf
-     * - After all changes, service network restart
-     * - If hostname changed, service postfix restart
-     */
-    $bExito = TRUE;
-
-    $sHostname = $sGateway = $sDNS1 = $sDNS2 = $sGatewayDev = NULL;
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--host':
-        $sHostname = $option[1];
-        break;
-    case '--gateway':
-        $sGateway = $option[1];
-        break;
-    case '--gateway-dev':
-        $sGatewayDev = $option[1];
-        break;
-    case '--dns1':
-        $sDNS1 = $option[1];
-        break;
-    case '--dns2':
-        $sDNS2 = $option[1];
-        break;
-    }
-
-    if (is_null($sDNS1) && !is_null($sDNS2)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: DNS 2 requires DNS 1 to be set\n");
-    }
-
-    // Change default gateway
-    if ($bExito && !is_null($sGateway)) setDefaultGateway($sGateway, $sGatewayDev);
-
-    // Change hostname
-    if ($bExito && !is_null($sHostname)) setHostname($sHostname);
-
-    // Change DNS servers
-    if ($bExito && !is_null($sDNS1)) setDNS($sDNS1, $sDNS2);
-
-    // Restart affected services
-    if ($bExito) {
-        $output = $ret = NULL;
-        $srv='network.service';
-        if(is_readable('/etc/redhat-release')) {
-            $ver = explode(" ",trim(file_get_contents('/etc/redhat-release')));
-            $partes = preg_split("/\./",$ver[3]);
-            if(intval($partes[0]>=8)) {
-                $srv="NetworkManager.service";
-            }
-        }
-        exec("/usr/bin/systemctl restart $srv 2>&1", $output, $ret);
-        if ($ret != 0) {
-            fputs(STDERR, "ERR: failed to restart network service. Output follows:\n");
-            fputs(STDERR, implode('', $output));
-            $bExito = FALSE;
-        }
-        exec("/usr/bin/systemctl restart postfix 2>&1", $output, $ret);
-        if ($ret != 0) {
-            fputs(STDERR, "ERR: failed to restart postfix service. Output follows:\n");
-            fputs(STDERR, implode('', $output));
-            $bExito = FALSE;
-        }
-    }
-
-    return $bExito;
-}
-
-// Set default gateway. Gateway already assumed to be in a.b.c.d format.
-function setDefaultGateway($sGateway, $sGatewayDev='')
-{
-    $interfaces = listEthernetInterfaces();
-
-    // Remove all mention of GATEWAY from files in network-scripts
-    foreach ($interfaces as $sInterface) {
-        $sArchivo = '/etc/sysconfig/network-scripts/ifcfg-'.$sInterface;
-        if (file_exists($sArchivo)) {
-            $bClavePresente = FALSE;
-            $contenidoNuevo = array();
-            foreach (file($sArchivo) as $sLinea) {
-                if (!preg_match('/^GATEWAY\s*=/', $sLinea))
-                    $contenidoNuevo[] = $sLinea;
-                else $bClavePresente = TRUE;
-            }
-            if ($bClavePresente) file_put_contents($sArchivo, $contenidoNuevo);
-        }
-    }
-
-    // In /etc/sysconfig/network replace GATEWAY or add it if absent
-    $bGatewayPresente = FALSE;
-    $bGatewayDevPresente = FALSE;
-    $contenidoNuevo = array();
-    foreach (file('/etc/sysconfig/network') as $sLinea) {
-        if (preg_match('/^GATEWAY\s*=/', $sLinea)) {
-            $bGatewayPresente=TRUE;
-            $contenidoNuevo[] = "GATEWAY=$sGateway\n";
-        } else if(preg_match('/^GATEWAYDEV\s*=/', $sLinea)) {
-            if($sGatewayDev<>'') {
-                $bGatewayDevPresente=TRUE;
-                $contenidoNuevo[] = "GATEWAYDEV=$sGatewayDev\n";
-            }
-        } else {
-            $contenidoNuevo[] = $sLinea;
-        }
-
-    }
-    if (!$bGatewayPresente) $contenidoNuevo[] = "GATEWAY=$sGateway\n";
-    if (!$bGatewayDevPresente) $contenidoNuevo[] = "GATEWAYDEV=$sGatewayDev\n";
-    file_put_contents('/etc/sysconfig/network', $contenidoNuevo);
-
-    // Set default gateway with route commands
-    $output = NULL; $sOldGateway = NULL;
-    exec('/sbin/route -n', $output);
-    if (is_array($output)) {
-        foreach ($output as $sLinea) {
-            $regs = NULL;
-            if (preg_match('/^0.0.0.0\s+(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})/', $sLinea, $regs)) {
-                $sOldGateway = $regs[1];
-            }
-        }
-    }
-    if (!is_null($sOldGateway))
-        exec("/sbin/route del -net default gw $sOldGateway");
-    exec("/sbin/route add -net default gw $sGateway");
-}
-
-// List all ethernet interfaces from the output of /proc/net/dev
-function listEthernetInterfaces()
-{
-    $interfaces = array();
-    foreach (file('/proc/net/dev') as $s) {
-        $regs = NULL;
-        if (preg_match('/^\s*([[:alnum:]_-]+):/', $s, $regs)) $interfaces[] = $regs[1];
-    }
-    return $interfaces;
-}
-
-// Set the hostname for the machine to the specified string
-function setHostname($sHostname)
-{
-    // In /etc/sysconfig/network, replace HOSTNAME or add it if absent
-    $bClavePresente = FALSE;
-    $contenidoNuevo = array();
-    foreach (file('/etc/sysconfig/network') as $sLinea) {
-        if (preg_match('/^HOSTNAME\s*=/', $sLinea)) {
-            $bClavePresente = TRUE;
-            $contenidoNuevo[] = "HOSTNAME=$sHostname\n";
-        } else {
-            $contenidoNuevo[] = $sLinea;
-        }
-    }
-    if (!$bClavePresente) $contenidoNuevo[] = "HOSTNAME=$sHostname\n";
-    file_put_contents('/etc/sysconfig/network', $contenidoNuevo);
-
-    // Create or overwrite /etc/hostname with the new hostname as content.
-    // This is a noop in CentOS 5 but required in Fedora for hostname to persist
-    file_put_contents('/etc/hostname', "$sHostname\n");
-    chmod('/etc/hostname', 0644);
-
-    // In /etc/hosts, replace hostname for 127.0.0.1
-    $bClavePresente = FALSE;
-    $contenidoNuevo = array();
-    foreach (file('/etc/hosts') as $sLinea) {
-        if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
-            $bClavePresente = TRUE;
-            $contenidoNuevo[] = "127.0.0.1\tlocalhost $sHostname localhost.localdomain\n";
-        } else {
-            $contenidoNuevo[] = $sLinea;
-        }
-    }
-    if ($bClavePresente) file_put_contents('/etc/hosts', $contenidoNuevo);
-
-    // Figure out a domain for the hostname
-    $partes = explode('.', $sHostname, 2);
-    $sDomain = array_pop($partes);
-
-    // Set the hostname for the current session
-    exec("/bin/hostname $sHostname");
-
-    if (file_exists('/etc/postfix/main.cf')) {
-        // In /etc/postfix/main.cf, replace myhostname and mydomain or add if absent
-        $bClavePresente = array();
-        $bClavePresente['myhostname'] = $bClavePresente['mydomain'] = FALSE;
-        $contenidoNuevo = array();
-        foreach (file('/etc/postfix/main.cf') as $sLinea) {
-            if (preg_match('/^myhostname\s*=/', $sLinea)) {
-                $bClavePresente['myhostname'] = TRUE;
-                $contenidoNuevo[] = "myhostname = $sHostname\n";
-            } elseif (preg_match('/^mydomain\s*=/', $sLinea)) {
-                $bClavePresente['mydomain'] = TRUE;
-                $contenidoNuevo[] = "mydomain = $sDomain\n";
-            } else {
-                $contenidoNuevo[] = $sLinea;
-            }
-        }
-        if (!$bClavePresente['myhostname']) $contenidoNuevo[] = "myhostname = $sHostname\n";
-        if (!$bClavePresente['mydomain']) $contenidoNuevo[] = "mydomain = $sDomain\n";
-        file_put_contents('/etc/postfix/main.cf', $contenidoNuevo);
-    }
-}
-
-// Set DNS servers in /etc/resolv.conf. DNS 1 is mandatory. DNS 2 is optional
-function setDNS($sDNS1, $sDNS2 = NULL)
-{
-    $content = array(
-        "; generated by /usr/share/issabel/privileged/netconfig\n",
-        "nameserver $sDNS1\n"
+    static $defaults = array(
+        'nmcli'         => '/usr/bin/nmcli',
+        'ip'            => '/usr/sbin/ip',
+        'hostnamectl'   => '/usr/bin/hostnamectl',
+        'systemctl'     => '/usr/bin/systemctl',
+        'restorecon'    => '/usr/sbin/restorecon',
+        'hosts'         => '/etc/hosts',
+        'postfix_main'  => '/etc/postfix/main.cf',
     );
-    if (!is_null($sDNS2)) $content[] = "nameserver $sDNS2\n";
-    file_put_contents('/etc/resolv.conf', $content);
+    if (isset($GLOBALS['ISSABEL_PRIV_PATHS'][$key])) return $GLOBALS['ISSABEL_PRIV_PATHS'][$key];
+    return $defaults[$key];
+}
+
+/**
+ * Run a program with an argv array (no shell). The first element is a key
+ * of nc_path(). Returns array(exit code, stdout, stderr).
+ */
+function nc_run(array $argv)
+{
+    $argv[0] = nc_path($argv[0]);
+    $pipes = NULL;
+    $proc = proc_open($argv, array(
+        0 => array('file', '/dev/null', 'r'),
+        1 => array('pipe', 'w'),
+        2 => array('pipe', 'w'),
+    ), $pipes);
+    if (!is_resource($proc)) return array(127, '', "failed to run {$argv[0]}\n");
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $ret = proc_close($proc);
+    return array($ret, (string)$out, (string)$err);
+}
+
+function nc_is_ipv4($s)
+{
+    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $s)
+        && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
+}
+
+// Prefix length of a contiguous dotted-quad netmask, or NULL if invalid.
+function nc_mask_to_prefix($mask)
+{
+    if (!nc_is_ipv4($mask)) return NULL;
+    $m = ip2long($mask);
+    $inv = (~$m) & 0xFFFFFFFF;
+    if ((($inv + 1) & $inv) != 0) return NULL;  // host bits must be 0..01..1
+    $prefix = 0;
+    while ($prefix < 32 && ($m & (0x80000000 >> $prefix))) $prefix++;
+    return $prefix;
+}
+
+// RFC 1123 hostname with at least one dot (domain-only is rejected)
+function nc_is_fqdn($s)
+{
+    if (!is_string($s) || strlen($s) > 253) return FALSE;
+    $labels = explode('.', $s);
+    if (count($labels) < 2) return FALSE;
+    foreach ($labels as $l) {
+        if (!preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $l)) return FALSE;
+    }
+    return TRUE;
+}
+
+function nc_is_ifname($s)
+{
+    return is_string($s) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/', $s);
+}
+
+// Validate known command-line options. Returns a list of error messages.
+function nc_validate_options(array $options)
+{
+    $errors = array();
+    foreach ($options as $option) {
+        $name = $option[0];
+        $value = isset($option[1]) ? $option[1] : NULL;
+        switch ($name) {
+        case '--host':
+            if (!nc_is_fqdn($value))
+                $errors[] = "Option $name: Invalid hostname (a FQDN such as pbx.example.com is required)";
+            break;
+        case '--device':
+        case '--gateway-dev':
+            if (!nc_is_ifname($value))
+                $errors[] = "Option $name: Invalid network device";
+            break;
+        case '--bootproto':
+            if (!in_array($value, array('dhcp', 'static'), TRUE))
+                $errors[] = "Option $name: Invalid bootproto";
+            break;
+        case '--dns1':
+        case '--dns2':
+        case '--gateway':
+        case '--ipaddr':
+            if (!nc_is_ipv4($value))
+                $errors[] = "Option $name: Invalid IP address";
+            break;
+        case '--netmask':
+            $prefix = nc_mask_to_prefix($value);
+            if (is_null($prefix) || $prefix < 1)
+                $errors[] = "Option $name: Invalid network mask";
+            break;
+        }
+    }
+    return $errors;
+}
+
+// Interface names known to the kernel (`ip -j link show`)
+function nc_list_devices()
+{
+    list($ret, $out) = nc_run(array('ip', '-j', 'link', 'show'));
+    $devs = array();
+    if ($ret != 0) return $devs;
+    $links = json_decode($out, TRUE);
+    if (!is_array($links)) return $devs;
+    foreach ($links as $l) {
+        if (isset($l['ifname']) && nc_is_ifname($l['ifname'])) $devs[] = $l['ifname'];
+    }
+    return $devs;
+}
+
+// Split one nmcli terse line (`-t -e yes`) into fields: ':' separates,
+// '\' escapes ':' and '\'.
+function nc_split_terse($line)
+{
+    $fields = array();
+    $cur = '';
+    $len = strlen($line);
+    for ($i = 0; $i < $len; $i++) {
+        $c = $line[$i];
+        if ($c == '\\' && $i + 1 < $len) {
+            $cur .= $line[++$i];
+        } elseif ($c == ':') {
+            $fields[] = $cur;
+            $cur = '';
+        } else {
+            $cur .= $c;
+        }
+    }
+    $fields[] = $cur;
+    return $fields;
+}
+
+// NetworkManager connection profiles: list of array(name, uuid, type, device)
+function nc_list_connections()
+{
+    list($ret, $out) = nc_run(array('nmcli', '-t', '-e', 'yes', '-f', 'NAME,UUID,TYPE,DEVICE', 'connection', 'show'));
+    $list = array();
+    if ($ret != 0) return $list;
+    foreach (explode("\n", $out) as $line) {
+        if (trim($line) == '') continue;
+        $f = nc_split_terse($line);
+        if (count($f) < 4) continue;
+        if (!preg_match('/^[0-9a-fA-F-]{36}$/', $f[1])) continue;
+        $list[] = array('name' => $f[0], 'uuid' => $f[1], 'type' => $f[2], 'device' => $f[3]);
+    }
+    return $list;
+}
+
+function nc_get_property($uuid, $property)
+{
+    list($ret, $out) = nc_run(array('nmcli', '-g', $property, 'connection', 'show', 'uuid', $uuid));
+    return ($ret == 0) ? trim($out) : NULL;
+}
+
+/**
+ * Find the profile for a device: the active profile on the device first,
+ * then a profile bound to it by connection.interface-name. Returns the
+ * connection array (with 'active' flag) or NULL.
+ */
+function nc_find_connection($device)
+{
+    $cons = nc_list_connections();
+    foreach ($cons as $c) {
+        if ($c['device'] === $device) { $c['active'] = TRUE; return $c; }
+    }
+    foreach ($cons as $c) {
+        if ($c['device'] !== '' || $c['type'] == 'loopback') continue;
+        if (nc_get_property($c['uuid'], 'connection.interface-name') === $device) {
+            $c['active'] = FALSE;
+            return $c;
+        }
+    }
+    return NULL;
+}
+
+// Create a profile for a device that has none (ethernet or VLAN dev.id)
+function nc_create_connection($device)
+{
+    $regs = NULL;
+    if (preg_match('/^([A-Za-z0-9_-]+)\.(\d{1,4})$/', $device, $regs) && (int)$regs[2] >= 1 && (int)$regs[2] <= 4094) {
+        $argv = array('nmcli', 'connection', 'add', 'type', 'vlan', 'ifname', $device,
+            'con-name', $device, 'dev', $regs[1], 'id', $regs[2]);
+    } else {
+        $argv = array('nmcli', 'connection', 'add', 'type', 'ethernet', 'ifname', $device, 'con-name', $device);
+    }
+    list($ret, $out, $err) = nc_run($argv);
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to create a connection profile for $device: $err");
+        return NULL;
+    }
+    if (preg_match('/\(([0-9a-fA-F-]{36})\)/', $out, $regs))
+        return array('name' => $device, 'uuid' => $regs[1], 'type' => '', 'device' => '', 'active' => FALSE);
+    return nc_find_connection($device);
+}
+
+function nc_modify(array $con, array $settings)
+{
+    $argv = array('nmcli', 'connection', 'modify', 'uuid', $con['uuid']);
+    foreach ($settings as $k => $v) { $argv[] = $k; $argv[] = $v; }
+    list($ret, , $err) = nc_run($argv);
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to modify connection {$con['name']}: $err");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+function nc_up(array $con)
+{
+    list($ret, , $err) = nc_run(array('nmcli', 'connection', 'up', 'uuid', $con['uuid']));
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to activate connection {$con['name']}: $err");
+        return FALSE;
+    }
+    return TRUE;
 }
 
 // Execute interface configuration. Returns TRUE on success.
-function action_interfaceConfiguration($opt)
+function nc_action_ifconf(array $v)
 {
-    $bExito = TRUE;
+    $sDevice = isset($v['device']) ? $v['device'] : NULL;
+    $sBootproto = isset($v['bootproto']) ? $v['bootproto'] : NULL;
+    $sIpAddr = isset($v['ipaddr']) ? $v['ipaddr'] : NULL;
+    $sNetMask = isset($v['netmask']) ? $v['netmask'] : NULL;
 
-    $sDevice = $sBootproto = $sIpAddr = $sNetMask = NULL;
-    foreach ($opt[0] as $option) switch ($option[0]) {
-    case '--device':
-        $sDevice = $option[1];
-        break;
-    case '--bootproto':
-        $sBootproto = $option[1];
-        break;
-    case '--ipaddr':
-        $sIpAddr = $option[1];
-        break;
-    case '--netmask':
-        $sNetMask = $option[1];
-        break;
+    $errors = nc_validate_options(array_map(function ($k) use ($v) { return array("--$k", $v[$k]); }, array_keys($v)));
+    if (count($errors) > 0) { fwrite(STDERR, implode("\n", $errors)."\n"); return FALSE; }
+    if (is_null($sDevice)) { fwrite(STDERR, "ERR: network device must be specified\n"); return FALSE; }
+    if (is_null($sBootproto)) { fwrite(STDERR, "ERR: bootproto must be either dhcp or static\n"); return FALSE; }
+    if ($sBootproto == 'static' && (is_null($sIpAddr) || is_null($sNetMask))) {
+        fwrite(STDERR, "ERR: --bootproto static requires --ipaddr and --netmask\n");
+        return FALSE;
     }
-
-    // Check required parameters
-    if ($bExito && is_null($sDevice)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: network device must be specified\n");
-    }
-    if ($bExito && is_null($sBootproto)) {
-        $bExito = FALSE;
-        fprintf(STDERR, "ERR: bootproto must be either dhcp or static\n");
-    }
-    if ($bExito && $sBootproto == 'static') {
-        if ($bExito && is_null($sIpAddr)) {
-            $bExito = FALSE;
-            fprintf(STDERR, "ERR: --bootproto static requires --ipaddr\n");
-        }
-        if ($bExito && is_null($sNetMask)) {
-            $bExito = FALSE;
-            fprintf(STDERR, "ERR: --bootproto static requires --netmask\n");
-        }
+    if (!in_array($sDevice, nc_list_devices(), TRUE)) {
+        fwrite(STDERR, "ERR: unknown network device $sDevice\n");
+        return FALSE;
     }
 
-    if ($bExito) {
-        $sPath = '/etc/sysconfig/network-scripts/ifcfg-'.$sDevice;
-        $contenido = array();
-        if (file_exists($sPath)) $contenido = file($sPath);
+    $con = nc_find_connection($sDevice);
+    if (is_null($con)) $con = nc_create_connection($sDevice);
+    if (is_null($con)) return FALSE;
+
+    if ($sBootproto == 'static') {
         $settings = array(
-            'DEVICE'    =>  $sDevice,
-            'BOOTPROTO' =>  $sBootproto,
-            'ONBOOT'    =>  'yes',
-            'TYPE'      =>  'Ethernet',
-            'IPADDR'    =>  '',
-            'NETMASK'   =>  '',
-            'NOZEROCONF'=>  'yes',
+            'ipv4.method'       => 'manual',
+            'ipv4.addresses'    => $sIpAddr.'/'.nc_mask_to_prefix($sNetMask),
         );
-        if(preg_match("/\./",$sDevice)) {
-            $settings = array(
-                'DEVICE'    =>  $sDevice,
-                'BOOTPROTO' =>  $sBootproto,
-                'ONBOOT'    =>  'yes',
-                'VLAN'      =>  'yes',
-                'IPADDR'    =>  '',
-                'NETMASK'   =>  '',
-                'NOZEROCONF'=>  'yes',
-            );
-        }
+    } else {
+        $settings = array(
+            'ipv4.method'       => 'auto',
+            'ipv4.addresses'    => '',
+            'ipv4.gateway'      => '',
+        );
+    }
+    if (!nc_modify($con, $settings)) return FALSE;
+    return nc_up($con);
+}
 
-        if ($sBootproto == 'static') {
-            $settings['IPADDR']     = $sIpAddr;
-            $settings['NETMASK']    = $sNetMask;
-            $settings['BROADCAST']  = construir_ip_broadcast($sIpAddr, $sNetMask);
-            $settings['NETWORK']    = construir_ip_red($sIpAddr, $sNetMask);;
-        }
-        
-        if (strpos($sDevice, 'mv-') === 0 && count($contenido) <= 0) {
-            /* Looks like an attempt to initialize a macvlan interface from 
-             * scratch under systemd-nspawn. Special settings are needed. */
-            $settings['TYPE'] = 'macvlan';
-            $settings['REALDEVICE'] = $sDevice;
-        }
+// Execute hostname/DNS/gateway configuration. Returns TRUE on success.
+function nc_action_genconf(array $v)
+{
+    $errors = nc_validate_options(array_map(function ($k) use ($v) { return array("--$k", $v[$k]); }, array_keys($v)));
+    if (count($errors) > 0) { fwrite(STDERR, implode("\n", $errors)."\n"); return FALSE; }
 
-        $contenidoNuevo = array();
-        foreach ($contenido as $sLinea) {
-            $regs = NULL;
-            if (preg_match('/^(\w+)\s*=\s*"?(.+?)"?$/', trim($sLinea), $regs)) {
-                if (isset($settings[$regs[1]])) {
-                    /* Special case: if the configuration contained TYPE=macvlan
-                     * then it must NOT be overwritten with TYPE=Ethernet in 
-                     * order to avoid breaking the container configuration. */
-                    if ($regs[1] == 'TYPE' && in_array($regs[2], array('macvlan'))) {
-                        $contenidoNuevo[] = $sLinea;
-                    } else {
-                        $contenidoNuevo[] = $regs[1]."=".$settings[$regs[1]]."\n";
-                    }
-                    unset($settings[$regs[1]]);
-                } else {
-                    // Unknown setting - pass thru
-                    $contenidoNuevo[] = $sLinea;
-                }
-            } else {
-                // Comment or whitespace - pass thru
-                $contenidoNuevo[] = $sLinea;
-            }
-        }
-        foreach ($settings as $key => $value) {
-            if($value<>'') {
-                $contenidoNuevo[] = "$key=$value\n";
-            }
-        }
-        file_put_contents($sPath, $contenidoNuevo);
+    $sHostname = isset($v['host']) ? $v['host'] : NULL;
+    $sGateway = isset($v['gateway']) ? $v['gateway'] : NULL;
+    $sGatewayDev = isset($v['gateway-dev']) ? $v['gateway-dev'] : NULL;
+    $sDNS1 = isset($v['dns1']) ? $v['dns1'] : NULL;
+    $sDNS2 = isset($v['dns2']) ? $v['dns2'] : NULL;
 
-        $srv='network.service';
-        if(is_readable('/etc/redhat-release')) {
-            $ver = explode(" ",trim(file_get_contents('/etc/redhat-release')));
-            $partes = preg_split("/\./",$ver[3]);
-            if(intval($partes[0]>=8)) {
-                $srv="NetworkManager.service";
-            }
+    if (is_null($sDNS1) && !is_null($sDNS2)) {
+        fwrite(STDERR, "ERR: DNS 2 requires DNS 1 to be set\n");
+        return FALSE;
+    }
+
+    $bExito = TRUE;
+    if (!is_null($sGateway) || !is_null($sDNS1)) {
+        $bExito = nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2);
+    }
+    if ($bExito && !is_null($sHostname)) {
+        $bExito = nc_set_hostname($sHostname);
+    }
+    return $bExito;
+}
+
+// Device holding the current default route (`ip -j route show default`)
+function nc_default_route_device()
+{
+    list($ret, $out) = nc_run(array('ip', '-j', 'route', 'show', 'default'));
+    if ($ret != 0) return NULL;
+    $routes = json_decode($out, TRUE);
+    if (!is_array($routes)) return NULL;
+    foreach ($routes as $r) {
+        if (isset($r['dev']) && nc_is_ifname($r['dev'])) return $r['dev'];
+    }
+    return NULL;
+}
+
+/* The default gateway and DNS servers are properties of the profile of the
+ * gateway device. Other manual profiles that carry a gateway lose it, so
+ * there is a single default route (the old GATEWAY/GATEWAYDEV semantics). */
+function nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2)
+{
+    if (is_null($sGatewayDev)) $sGatewayDev = nc_default_route_device();
+    if (is_null($sGatewayDev)) {
+        fwrite(STDERR, "ERR: cannot determine the gateway device\n");
+        return FALSE;
+    }
+    if (!in_array($sGatewayDev, nc_list_devices(), TRUE)) {
+        fwrite(STDERR, "ERR: unknown network device $sGatewayDev\n");
+        return FALSE;
+    }
+    $con = nc_find_connection($sGatewayDev);
+    if (is_null($con)) {
+        fwrite(STDERR, "ERR: no NetworkManager connection profile for $sGatewayDev\n");
+        return FALSE;
+    }
+    $bManual = (nc_get_property($con['uuid'], 'ipv4.method') == 'manual');
+
+    $settings = array();
+    if (!is_null($sGateway)) {
+        if ($bManual) {
+            $settings['ipv4.gateway'] = $sGateway;
+        } else {
+            // NM only honours ipv4.gateway with static addresses; DHCP provides it
+            fwrite(STDERR, "NOTICE: $sGatewayDev uses DHCP, the gateway is provided by the DHCP server\n");
         }
-        $output = $ret = NULL;
-        exec("/usr/bin/systemctl restart $srv 2>&1", $output, $ret);
-        if ($ret != 0) {
-            fputs(STDERR, "ERR: failed to restart network service. Output follows:\n");
-            fputs(STDERR, implode('', $output));
-            $bExito = FALSE;
+    }
+    if (!is_null($sDNS1)) {
+        $settings['ipv4.dns'] = implode(',', array_filter(array($sDNS1, $sDNS2), function ($x) { return !is_null($x); }));
+        if (!$bManual) $settings['ipv4.ignore-auto-dns'] = 'yes';
+    }
+
+    $bExito = TRUE;
+    if (count($settings) > 0) {
+        $bExito = nc_modify($con, $settings);
+        if ($bExito && $con['active']) $bExito = nc_up($con);
+    }
+
+    // Remove the gateway from the other manual profiles
+    if ($bExito && !is_null($sGateway) && $bManual) {
+        foreach (nc_list_connections() as $other) {
+            if ($other['uuid'] == $con['uuid'] || $other['type'] == 'loopback') continue;
+            $gw = nc_get_property($other['uuid'], 'ipv4.gateway');
+            if (is_null($gw) || $gw === '') continue;
+            $other['active'] = ($other['device'] !== '');
+            if (nc_modify($other, array('ipv4.gateway' => '')) && $other['active']) nc_up($other);
         }
     }
     return $bExito;
 }
 
-function construir_ip_broadcast($ip, $mascara)
+/**
+ * Replace a root-owned file atomically: write a temporary file in the same
+ * directory (created exclusively), copy mode and owner, rename over the
+ * target and restore its SELinux context.
+ */
+function nc_replace_file($sPath, $sContent)
 {
-    $ip = explode(".", $ip);
-    $mascara = explode(".", $mascara);
-    for ($i = 0; $i < 4; $i++) $ip[$i] = ((int)$ip[$i]) | (~((int)$mascara[$i])& 0xFF);
-    return implode(".", $ip);
+    $dir = dirname($sPath);
+    $st = @stat($sPath);
+    $tmp = NULL;
+    for ($i = 0; $i < 10 && is_null($tmp); $i++) {
+        $cand = $dir.'/.'.basename($sPath).'.tmp'.bin2hex(random_bytes(6));
+        $fh = @fopen($cand, 'x');
+        if ($fh !== FALSE) $tmp = $cand;
+    }
+    if (is_null($tmp)) {
+        fwrite(STDERR, "ERR: cannot create temporary file for $sPath\n");
+        return FALSE;
+    }
+    $ok = (fwrite($fh, $sContent) === strlen($sContent)) && fflush($fh);
+    fclose($fh);
+    if ($ok) {
+        chmod($tmp, is_array($st) ? ($st['mode'] & 07777) : 0644);
+        if (is_array($st) && posix_geteuid() == 0) {
+            @chown($tmp, $st['uid']);
+            @chgrp($tmp, $st['gid']);
+        }
+        $ok = rename($tmp, $sPath);
+    }
+    if (!$ok) {
+        @unlink($tmp);
+        fwrite(STDERR, "ERR: failed to write $sPath\n");
+        return FALSE;
+    }
+    if (is_executable(nc_path('restorecon'))) nc_run(array('restorecon', $sPath));
+    return TRUE;
 }
 
-function construir_ip_red($ip, $mascara)
+// Set the hostname for the machine (hostnamectl), /etc/hosts and postfix
+function nc_set_hostname($sHostname)
 {
-    $ip = explode(".", $ip);
-    $mascara = explode(".", $mascara);
-    for ($i = 0; $i < 4; $i++) $ip[$i] = (int)$ip[$i] & (int)$mascara[$i];
-    return implode(".", $ip);
-}
+    list($ret, , $err) = nc_run(array('hostnamectl', 'set-hostname', $sHostname));
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to set hostname: $err");
+        return FALSE;
+    }
 
-?>
+    // In /etc/hosts, replace hostname for 127.0.0.1
+    $sHosts = nc_path('hosts');
+    if (is_readable($sHosts)) {
+        $bPresente = FALSE;
+        $contenido = '';
+        foreach (file($sHosts) as $sLinea) {
+            if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
+                $bPresente = TRUE;
+                $contenido .= "127.0.0.1\tlocalhost $sHostname localhost.localdomain\n";
+            } else {
+                $contenido .= $sLinea;
+            }
+        }
+        if ($bPresente && !nc_replace_file($sHosts, $contenido)) return FALSE;
+    }
+
+    $sMainCf = nc_path('postfix_main');
+    if (file_exists($sMainCf)) {
+        $partes = explode('.', $sHostname, 2);
+        $sDomain = array_pop($partes);
+
+        // In /etc/postfix/main.cf, replace myhostname and mydomain or add if absent
+        $bPresente = array('myhostname' => FALSE, 'mydomain' => FALSE);
+        $contenido = '';
+        foreach (file($sMainCf) as $sLinea) {
+            if (preg_match('/^myhostname\s*=/', $sLinea)) {
+                $bPresente['myhostname'] = TRUE;
+                $contenido .= "myhostname = $sHostname\n";
+            } elseif (preg_match('/^mydomain\s*=/', $sLinea)) {
+                $bPresente['mydomain'] = TRUE;
+                $contenido .= "mydomain = $sDomain\n";
+            } else {
+                $contenido .= $sLinea;
+            }
+        }
+        if ($contenido !== '' && substr($contenido, -1) != "\n") $contenido .= "\n";
+        if (!$bPresente['myhostname']) $contenido .= "myhostname = $sHostname\n";
+        if (!$bPresente['mydomain']) $contenido .= "mydomain = $sDomain\n";
+        if (!nc_replace_file($sMainCf, $contenido)) return FALSE;
+
+        list($ret, , $err) = nc_run(array('systemctl', 'try-restart', 'postfix.service'));
+        if ($ret != 0) {
+            fwrite(STDERR, "ERR: failed to restart postfix: $err");
+            return FALSE;
+        }
+    }
+    return TRUE;
+}

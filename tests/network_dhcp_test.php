@@ -1,0 +1,459 @@
+<?php
+/*
+ * Tests for the EL10 network/DHCP port of the system module:
+ *  - setup/usr/share/issabel/privileged/netconfig   (nmcli/hostnamectl)
+ *  - setup/usr/share/issabel/privileged/dhcpconfig  (Kea DHCPv4)
+ *  - setup/paloSantoNetwork.class.php                (ip -j / nmcli readers)
+ *  - modules/dhcp_clientlist lease CSV parser
+ *  - modules/ping command builder
+ *
+ * External commands are replaced by a stub that logs its argv (JSON, one
+ * call per line) and answers from a fixture map keyed by the joined argv.
+ * Run: php tests/network_dhcp_test.php   (exit 1 on any failure)
+ */
+error_reporting(E_ALL);
+ini_set('display_errors', '1');
+set_error_handler(function ($no, $str, $file, $line) {
+    if (!(error_reporting() & $no)) return FALSE;   // @-suppressed
+    throw new ErrorException($str, 0, $no, $file, $line);
+});
+
+$ROOT = dirname(__DIR__);
+$failures = 0;
+$passes = 0;
+
+function check($cond, $name)
+{
+    global $failures, $passes;
+    if ($cond) { $passes++; echo "PASS: $name\n"; }
+    else { $failures++; echo "FAIL: $name\n"; }
+}
+
+function rrmdir($d)
+{
+    if (!is_dir($d)) return;
+    foreach (scandir($d) as $f) {
+        if ($f == '.' || $f == '..') continue;
+        $p = "$d/$f";
+        (is_dir($p) && !is_link($p)) ? rrmdir($p) : unlink($p);
+    }
+    rmdir($d);
+}
+
+// ---------------------------------------------------------------- stub setup
+$tmp = rtrim(sys_get_temp_dir(), '/').'/issabel-netdhcp-test-'.getmypid();
+@mkdir($tmp, 0700, TRUE);
+$bin = "$tmp/bin";
+@mkdir($bin, 0700);
+$stub = <<<'STUB'
+<?php
+$args = array_slice($argv, 1);   // drop stub.php; $args[0] is the stubbed program
+$args[0] = basename($args[0]);
+file_put_contents(getenv('STUB_LOG'), json_encode($args)."\n", FILE_APPEND);
+$fx = json_decode((string)@file_get_contents(getenv('STUB_FIXTURES')), TRUE);
+$key = implode(' ', $args);
+if (is_array($fx) && isset($fx[$key])) {
+    $r = $fx[$key];
+    if (is_string($r)) $r = array('out' => $r);
+    if (isset($r['out'])) echo $r['out'];
+    if (isset($r['err'])) fwrite(STDERR, $r['err']);
+    exit(isset($r['rc']) ? (int)$r['rc'] : 0);
+}
+exit(0);
+STUB;
+file_put_contents("$tmp/stub.php", $stub);
+foreach (array('nmcli', 'ip', 'hostnamectl', 'systemctl', 'kea-dhcp4', 'issabel-helper', 'restorecon') as $c) {
+    file_put_contents("$bin/$c", "#!/bin/sh\nexec ".escapeshellarg(PHP_BINARY).' '.escapeshellarg("$tmp/stub.php")." \"\$0\" \"\$@\"\n");
+    chmod("$bin/$c", 0755);
+}
+putenv("STUB_LOG=$tmp/calls.log");
+putenv("STUB_FIXTURES=$tmp/fixtures.json");
+
+function fixtures(array $fx)
+{
+    global $tmp;
+    file_put_contents("$tmp/fixtures.json", json_encode($fx));
+    @unlink("$tmp/calls.log");
+}
+function calls()
+{
+    global $tmp;
+    $r = array();
+    if (!file_exists("$tmp/calls.log")) return $r;
+    foreach (file("$tmp/calls.log") as $l) $r[] = json_decode($l, TRUE);
+    return $r;
+}
+function called(array $argv)
+{
+    return in_array($argv, calls(), TRUE);
+}
+function load_helper($path)
+{
+    // Helpers start with a #! line; swallow it when included.
+    ob_start();
+    require_once $path;
+    ob_end_clean();
+}
+
+$IP_LINK = json_encode(array(
+    array('ifindex' => 1, 'ifname' => 'lo', 'flags' => array('LOOPBACK', 'UP', 'LOWER_UP'), 'operstate' => 'UNKNOWN', 'link_type' => 'loopback', 'address' => '00:00:00:00:00:00'),
+    array('ifindex' => 2, 'ifname' => 'eth0', 'flags' => array('BROADCAST', 'MULTICAST', 'UP', 'LOWER_UP'), 'operstate' => 'UP', 'link_type' => 'ether', 'address' => '52:54:00:12:34:56'),
+    array('ifindex' => 3, 'ifname' => 'eth1', 'flags' => array('BROADCAST', 'MULTICAST'), 'operstate' => 'DOWN', 'link_type' => 'ether', 'address' => '52:54:00:ab:cd:ef'),
+));
+$IP_ADDR = json_encode(array(
+    array('ifindex' => 1, 'ifname' => 'lo', 'flags' => array('LOOPBACK', 'UP', 'LOWER_UP'), 'operstate' => 'UNKNOWN', 'link_type' => 'loopback', 'address' => '00:00:00:00:00:00',
+        'addr_info' => array(array('family' => 'inet', 'local' => '127.0.0.1', 'prefixlen' => 8, 'label' => 'lo'))),
+    array('ifindex' => 2, 'ifname' => 'eth0', 'flags' => array('BROADCAST', 'MULTICAST', 'UP', 'LOWER_UP'), 'operstate' => 'UP', 'link_type' => 'ether', 'address' => '52:54:00:12:34:56',
+        'addr_info' => array(
+            array('family' => 'inet', 'local' => '192.168.1.10', 'prefixlen' => 24, 'broadcast' => '192.168.1.255', 'label' => 'eth0'),
+            array('family' => 'inet', 'local' => '10.0.0.5', 'prefixlen' => 16, 'label' => 'eth0:1'),
+            array('family' => 'inet6', 'local' => 'fe80::1', 'prefixlen' => 64))),
+    array('ifindex' => 3, 'ifname' => 'eth1', 'flags' => array('BROADCAST', 'MULTICAST'), 'operstate' => 'DOWN', 'link_type' => 'ether', 'address' => '52:54:00:ab:cd:ef',
+        'addr_info' => array()),
+));
+$NM_CONS = "Wired connection 1:11111111-1111-1111-1111-111111111111:802-3-ethernet:eth0\n".
+    "eth1:22222222-2222-2222-2222-222222222222:802-3-ethernet:\n".
+    "lo:33333333-3333-3333-3333-333333333333:loopback:lo\n";
+$U0 = '11111111-1111-1111-1111-111111111111';
+$U1 = '22222222-2222-2222-2222-222222222222';
+$baseFx = array(
+    'ip -j link show' => $IP_LINK,
+    'ip -j addr show' => $IP_ADDR,
+    'nmcli -t -e yes -f NAME,UUID,TYPE,DEVICE connection show' => $NM_CONS,
+    "nmcli -g connection.interface-name connection show uuid $U1" => "eth1\n",
+    "nmcli -g connection.interface-name connection show uuid $U0" => "\n",
+    "nmcli -g ipv4.method connection show uuid $U0" => "manual\n",
+    "nmcli -g ipv4.method connection show uuid $U1" => "auto\n",
+    'ip -j route show default' => json_encode(array(array('dst' => 'default', 'gateway' => '192.168.1.1', 'dev' => 'eth0'))),
+    'nmcli -t -f IP4.DNS device show eth0' => "IP4.DNS[1]:8.8.8.8\nIP4.DNS[2]:1.1.1.1\n",
+);
+
+// ==================================================================== netconfig
+echo "--- netconfig\n";
+$etc = "$tmp/etc";
+@mkdir($etc, 0700);
+file_put_contents("$etc/hosts", "127.0.0.1   localhost localhost.localdomain\n::1 localhost6\n");
+file_put_contents("$etc/main.cf", "myhostname = old.example.org\n#mydomain = x\ninet_interfaces = all\n");
+$GLOBALS['ISSABEL_PRIV_PATHS'] = array(
+    'nmcli' => "$bin/nmcli", 'ip' => "$bin/ip", 'hostnamectl' => "$bin/hostnamectl",
+    'systemctl' => "$bin/systemctl", 'restorecon' => "$bin/restorecon",
+    'hosts' => "$etc/hosts", 'postfix_main' => "$etc/main.cf",
+    'kea-dhcp4' => "$bin/kea-dhcp4", 'kea_conf' => "$etc/kea-dhcp4.conf",
+    'kea_lease_dir' => "$tmp/kea", 'network_db' => "$tmp/network.db",
+    'legacy_dhcpd' => array("$etc/dhcpd.conf"), 'issabel_conf' => "$etc/issabel.conf",
+    'hostname' => "$etc/hostname-proc",
+);
+$NETCONFIG = "$ROOT/setup/usr/share/issabel/privileged/netconfig";
+$DHCPCONFIG = "$ROOT/setup/usr/share/issabel/privileged/dhcpconfig";
+
+try {
+    load_helper($NETCONFIG);
+    check(function_exists('nc_action_ifconf'), 'netconfig exposes nc_action_ifconf when included (no main run)');
+} catch (Throwable $e) {
+    check(FALSE, 'netconfig loads: '.$e->getMessage());
+}
+
+if (function_exists('nc_action_ifconf')) {
+    // Validation of hostile input
+    $bad = array(
+        array(array('--device', 'eth0;reboot')),
+        array(array('--device', '-eth0')),
+        array(array('--ipaddr', '192.168.1.256')),
+        array(array('--ipaddr', '192.168.1.1 ; id')),
+        array(array('--netmask', '255.0.255.0')),
+        array(array('--host', 'pbx;id.example.com')),
+        array(array('--host', 'localhost')),
+        array(array('--host', '-x.example.com')),
+        array(array('--dns1', '8.8.8.8,9.9.9.9')),
+        array(array('--bootproto', 'manual')),
+        array(array('--gateway-dev', 'eth0 eth1')),
+    );
+    foreach ($bad as $b) {
+        $errs = nc_validate_options($b);
+        check(count($errs) > 0, 'netconfig rejects '.$b[0][0].'='.json_encode($b[0][1]));
+    }
+    check(count(nc_validate_options(array(array('--host', 'pbx.example.com'), array('--ipaddr', '10.1.2.3'), array('--netmask', '255.255.252.0'), array('--device', 'eth0.100')))) == 0,
+        'netconfig accepts valid host/ip/mask/vlan device');
+
+    // Static interface
+    fixtures($baseFx);
+    $ok = nc_action_ifconf(array('device' => 'eth0', 'bootproto' => 'static', 'ipaddr' => '192.168.1.20', 'netmask' => '255.255.255.0'));
+    check($ok === TRUE, 'ifconf static returns TRUE');
+    check(called(array('nmcli', 'connection', 'modify', 'uuid', $U0, 'ipv4.method', 'manual', 'ipv4.addresses', '192.168.1.20/24')),
+        'ifconf static: nmcli connection modify uuid ipv4.method manual ipv4.addresses ip/prefix');
+    check(called(array('nmcli', 'connection', 'up', 'uuid', $U0)), 'ifconf static: nmcli connection up uuid');
+
+    // DHCP interface (profile bound by interface-name, not active)
+    fixtures($baseFx);
+    $ok = nc_action_ifconf(array('device' => 'eth1', 'bootproto' => 'dhcp'));
+    check($ok === TRUE, 'ifconf dhcp returns TRUE');
+    check(called(array('nmcli', 'connection', 'modify', 'uuid', $U1, 'ipv4.method', 'auto', 'ipv4.addresses', '', 'ipv4.gateway', '')),
+        'ifconf dhcp: nmcli connection modify ipv4.method auto, clears addresses/gateway');
+    check(called(array('nmcli', 'connection', 'up', 'uuid', $U1)), 'ifconf dhcp: connection up');
+
+    // Device not present in `ip -j link show` is refused, nmcli never modifies
+    fixtures($baseFx);
+    $ok = nc_action_ifconf(array('device' => 'eth9', 'bootproto' => 'dhcp'));
+    $mod = FALSE;
+    foreach (calls() as $c) if ($c[0] == 'nmcli' && isset($c[2]) && $c[2] == 'modify') $mod = TRUE;
+    check($ok === FALSE && !$mod, 'ifconf refuses unknown device eth9');
+
+    // Device without profile: a profile is created
+    $fx = $baseFx;
+    $fx['nmcli -t -e yes -f NAME,UUID,TYPE,DEVICE connection show'] = "lo:33333333-3333-3333-3333-333333333333:loopback:lo\n";
+    $fx['nmcli -t -e yes -f NAME,UUID,TYPE,DEVICE connection show '] = '';
+    fixtures($fx);
+    nc_action_ifconf(array('device' => 'eth1', 'bootproto' => 'dhcp'));
+    check(called(array('nmcli', 'connection', 'add', 'type', 'ethernet', 'ifname', 'eth1', 'con-name', 'eth1')),
+        'ifconf creates an ethernet profile when none exists');
+
+    // General configuration
+    fixtures($baseFx);
+    $ok = nc_action_genconf(array('host' => 'pbx.example.com', 'gateway' => '192.168.1.1',
+        'gateway-dev' => 'eth0', 'dns1' => '8.8.8.8', 'dns2' => '1.1.1.1'));
+    check($ok === TRUE, 'genconf returns TRUE');
+    check(called(array('nmcli', 'connection', 'modify', 'uuid', $U0, 'ipv4.gateway', '192.168.1.1', 'ipv4.dns', '8.8.8.8,1.1.1.1')),
+        'genconf: gateway and DNS set on the gateway device profile');
+    check(called(array('nmcli', 'connection', 'up', 'uuid', $U0)), 'genconf: profile re-activated');
+    check(called(array('hostnamectl', 'set-hostname', 'pbx.example.com')), 'genconf: hostnamectl set-hostname');
+    check(called(array('systemctl', 'try-restart', 'postfix.service')), 'genconf: postfix try-restart');
+    $h = file_get_contents("$etc/hosts");
+    check(strpos($h, "127.0.0.1\tlocalhost pbx.example.com localhost.localdomain\n") !== FALSE && strpos($h, '::1 localhost6') !== FALSE,
+        'genconf: /etc/hosts 127.0.0.1 line rewritten, others kept');
+    $m = file_get_contents("$etc/main.cf");
+    check(strpos($m, "myhostname = pbx.example.com\n") !== FALSE && strpos($m, "mydomain = example.com\n") !== FALSE
+        && strpos($m, 'inet_interfaces = all') !== FALSE, 'genconf: postfix myhostname/mydomain updated');
+    $noResolv = TRUE;
+    foreach (calls() as $c) if (in_array('restart', $c) && in_array('NetworkManager.service', $c)) $noResolv = FALSE;
+    check($noResolv, 'genconf: no NetworkManager/network.service restart');
+    check(count(glob("$etc/.*.tmp*")) == 0, 'genconf: no temp files left in /etc');
+
+    // genconf on a DHCP profile: DNS overrides auto DNS, gateway is left to DHCP
+    fixtures($baseFx);
+    $ok = nc_action_genconf(array('gateway' => '192.168.1.1', 'gateway-dev' => 'eth1', 'dns1' => '9.9.9.9'));
+    check($ok === TRUE && called(array('nmcli', 'connection', 'modify', 'uuid', $U1, 'ipv4.dns', '9.9.9.9', 'ipv4.ignore-auto-dns', 'yes')),
+        'genconf on DHCP profile: ipv4.dns + ignore-auto-dns, no static gateway');
+
+    check(nc_action_genconf(array('dns2' => '1.1.1.1')) === FALSE, 'genconf: DNS 2 without DNS 1 rejected');
+}
+
+// ============================================================ paloSantoNetwork
+echo "--- paloSantoNetwork\n";
+try {
+    require_once "$ROOT/setup/paloSantoNetwork.class.php";
+    paloNetwork::$paths = array('ip' => "$bin/ip", 'nmcli' => "$bin/nmcli", 'helper' => "$bin/issabel-helper",
+        'sysfs' => "$tmp/sys", 'resolv' => "$tmp/resolv.conf", 'hostname' => "$etc/hostname-proc");
+    file_put_contents("$etc/hostname-proc", "pbx.example.com\n");
+    @mkdir("$tmp/sys/eth0/statistics", 0700, TRUE);
+    file_put_contents("$tmp/sys/eth0/statistics/rx_bytes", "1234\n");
+    fixtures($baseFx);
+    $ifs = paloNetwork::obtener_interfases_red();
+    check(isset($ifs['eth0']) && $ifs['eth0']['Inet Addr'] == '192.168.1.10' && $ifs['eth0']['Mask'] == '255.255.255.0'
+        && $ifs['eth0']['HWaddr'] == '52:54:00:12:34:56' && $ifs['eth0']['Running'] == 'Yes' && $ifs['eth0']['RX bytes'] == '1234',
+        'obtener_interfases_red: eth0 from ip -j addr');
+    check(isset($ifs['eth0']) && $ifs['eth0']['Type'] == 'static' && isset($ifs['eth1']) && $ifs['eth1']['Type'] == 'dhcp'
+        && $ifs['eth1']['Running'] === NULL, 'obtener_interfases_red: Type from nmcli ipv4.method, eth1 down');
+    check(isset($ifs['eth0:1']) && $ifs['eth0:1']['Inet Addr'] == '10.0.0.5' && $ifs['eth0:1']['Mask'] == '255.255.0.0',
+        'obtener_interfases_red: alias label eth0:1');
+    check(isset($ifs['lo']) && $ifs['lo']['Name'] == 'Loopback', 'obtener_interfases_red: loopback');
+    $fis = paloNetwork::obtener_interfases_red_fisicas();
+    check(isset($fis['eth0']) && isset($fis['eth1']) && !isset($fis['lo']), 'obtener_interfases_red_fisicas: ether only');
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['gateway'] == '192.168.1.1' && $cfg['gateway_dev'] == 'eth0' && $cfg['dns'] == array('8.8.8.8', '1.1.1.1')
+        && $cfg['host'] == 'pbx.example.com', 'obtener_configuracion_red: ip -j route + nmcli IP4.DNS');
+
+    fixtures($baseFx);
+    $pn = new paloNetwork();
+    $pn->escribirConfiguracionInterfaseRed('eth0', 'static', '192.168.1.20', '255.255.255.0');
+    check(called(array('issabel-helper', 'netconfig', '--ifconf', '--device', 'eth0', '--bootproto', 'static',
+        '--ipaddr', '192.168.1.20', '--netmask', '255.255.255.0')), 'escribirConfiguracionInterfaseRed: helper argv');
+    fixtures($baseFx);
+    $pn->escribir_configuracion_red_sistema(array('host' => 'pbx.example.com', 'gateway_ip' => '192.168.1.1',
+        'gateway_dev' => 'eth0', 'dns_ip_1' => '8.8.8.8', 'dns_ip_2' => ''));
+    check(called(array('issabel-helper', 'netconfig', '--genconf', '--gateway-dev', 'eth0', '--host', 'pbx.example.com',
+        '--gateway', '192.168.1.1', '--dns1', '8.8.8.8')), 'escribir_configuracion_red_sistema: helper argv');
+} catch (Throwable $e) {
+    check(FALSE, 'paloSantoNetwork: '.$e->getMessage().' @'.$e->getLine());
+}
+
+// ================================================================== dhcpconfig
+echo "--- dhcpconfig\n";
+try {
+    load_helper($DHCPCONFIG);
+    check(function_exists('dc_build_kea_config'), 'dhcpconfig exposes dc_build_kea_config when included');
+} catch (Throwable $e) {
+    check(FALSE, 'dhcpconfig loads: '.$e->getMessage());
+}
+
+if (function_exists('dc_build_kea_config')) {
+    $settings = array('ip_start' => '192.168.1.100', 'ip_end' => '192.168.1.200', 'lease_time' => 7200,
+        'gateway' => '192.168.1.1', 'dns1' => '8.8.8.8', 'dns2' => '1.1.1.1', 'wins' => '192.168.1.5',
+        'next_server' => '192.168.1.10', 'filename' => 'syslinux/pxelinux.0', 'phonesonly' => FALSE);
+    $iface = array('ifname' => 'eth0', 'ipaddr' => '192.168.1.10', 'prefixlen' => 24, 'network' => '192.168.1.0', 'netmask' => '255.255.255.0');
+    $res = array(
+        array('hostname' => 'phone-101', 'ipaddress' => '192.168.1.50', 'macaddress' => '00:04:F2:AA:BB:CC'),
+        array('hostname' => 'evil; } host x {', 'ipaddress' => '192.168.1.51', 'macaddress' => '00:04:f2:aa:bb:cd'),
+        array('hostname' => 'badmac', 'ipaddress' => '192.168.1.52', 'macaddress' => '00:04:f2:aa:bb'),
+        array('hostname' => 'outside', 'ipaddress' => '10.9.9.9', 'macaddress' => '00:04:f2:aa:bb:ce'),
+        array('hostname' => 'badip', 'ipaddress' => '192.168.1.300', 'macaddress' => '00:04:f2:aa:bb:cf'),
+    );
+    $warn = array();
+    $cfg = dc_build_kea_config($settings, $iface, $res, array(), 'example.com', -18000, $warn);
+    $d = $cfg['Dhcp4'];
+    $s = $d['subnet4'][0];
+    check($d['interfaces-config']['interfaces'] == array('eth0'), 'kea: interfaces-config uses the matching interface');
+    check($d['lease-database'] == array('type' => 'memfile', 'persist' => TRUE, 'name' => '/var/lib/kea/kea-leases4.csv', 'lfc-interval' => 3600),
+        'kea: memfile lease database');
+    check($d['valid-lifetime'] == 7200 && $d['max-valid-lifetime'] == 50000, 'kea: valid/max lifetime');
+    check($s['id'] == 1 && $s['subnet'] == '192.168.1.0/24', 'kea: subnet id and CIDR');
+    check($s['pools'] == array(array('pool' => '192.168.1.100 - 192.168.1.200')), 'kea: pool range');
+    $opts = array();
+    foreach ($s['option-data'] as $o) $opts[$o['name']] = $o['data'];
+    check(($opts['routers'] ?? '') == '192.168.1.1' && ($opts['domain-name-servers'] ?? '') == '8.8.8.8, 1.1.1.1'
+        && ($opts['netbios-name-servers'] ?? '') == '192.168.1.5' && ($opts['domain-name'] ?? '') == 'example.com'
+        && ($opts['time-offset'] ?? '') == '-18000' && ($opts['ntp-servers'] ?? '') == '192.168.1.10'
+        && ($opts['tftp-server-name'] ?? '') == '192.168.1.10' && ($opts['cisco-tftp-server'] ?? '') == '192.168.1.10',
+        'kea: option-data routers/dns/wins/domain/time-offset/ntp/tftp/cisco-150');
+    check($d['option-def'][0] == array('name' => 'cisco-tftp-server', 'code' => 150, 'type' => 'ipv4-address', 'array' => TRUE, 'space' => 'dhcp4'),
+        'kea: option-def for Cisco code 150');
+    check($s['next-server'] == '192.168.1.10' && $s['boot-file-name'] == 'syslinux/pxelinux.0', 'kea: next-server and boot-file-name');
+    check($s['reservations'] == array(array('hw-address' => '00:04:f2:aa:bb:cc', 'ip-address' => '192.168.1.50', 'hostname' => 'phone-101')),
+        'kea: only the valid reservation is emitted (hostile hostname, bad MAC/IP, outside subnet skipped)');
+    check(count($warn) == 4, 'kea: four rejected reservations reported');
+    check($s['user-context']['issabel']['ip_start'] == '192.168.1.100' && $s['user-context']['issabel']['lease_time'] == 7200,
+        'kea: GUI settings stored in subnet user-context');
+    check(!isset($d['client-classes']) && !isset($s['pools'][0]['client-classes']), 'kea: no client classes without phonesonly');
+    $json = json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    check(is_string($json) && strpos($json, 'evil') === FALSE, 'kea: JSON output contains no hostile hostname');
+
+    $settings['phonesonly'] = TRUE;
+    $cfg = dc_build_kea_config($settings, $iface, array(), array('00:04:F2', '00:15:65', 'zz:zz:zz', "00:0b:82' or 1"), 'example.com', 0, $warn);
+    $d = $cfg['Dhcp4'];
+    check(isset($d['client-classes'][0]) && $d['client-classes'][0]['name'] == 'issabel-known-phones'
+        && $d['client-classes'][0]['test'] == 'substring(pkt4.mac,0,3) == 0x0004f2 or substring(pkt4.mac,0,3) == 0x001565'
+        && $d['subnet4'][0]['pools'][0]['client-classes'] == array('issabel-known-phones'),
+        'kea: phonesonly builds a validated MAC-prefix client class');
+
+    // option validation
+    $bad = array(
+        array(array('--ip-start', '192.168.1.999')),
+        array(array('--lease-time', '10;id')),
+        array(array('--lease-time', '0')),
+        array(array('--filename', 'a"; evil')),
+        array(array('--filename', '../../etc/shadow')),
+        array(array('--gateway', '1.2.3')),
+    );
+    foreach ($bad as $b) {
+        check(count(dc_validate_options($b)) > 0, 'dhcpconfig rejects '.$b[0][0].'='.json_encode($b[0][1]));
+    }
+
+    // Legacy dhcpd.conf migration parser
+    $legacy = "subnet 192.168.1.0 netmask 255.255.255.0 {\n\toption routers\t\t\t192.168.1.1;\n".
+        "\toption domain-name-servers\t8.8.8.8, 1.1.1.1;\n\toption netbios-name-servers\t192.168.1.5;\n".
+        "\tnext-server\t192.168.1.10;\n\tfilename\t\"syslinux/pxelinux.0\";\n".
+        "\tpool {\n\t\trange dynamic-bootp 192.168.1.100 192.168.1.200;\n\t\tallow members of \"issabel-known-phones\";\n\t}\n".
+        "\tdefault-lease-time 3600;\n}\n";
+    $ls = dc_parse_legacy_dhcpd($legacy);
+    check($ls == array('ip_start' => '192.168.1.100', 'ip_end' => '192.168.1.200', 'lease_time' => 3600,
+        'gateway' => '192.168.1.1', 'dns1' => '8.8.8.8', 'dns2' => '1.1.1.1', 'wins' => '192.168.1.5',
+        'next_server' => '192.168.1.10', 'filename' => 'syslinux/pxelinux.0', 'phonesonly' => TRUE),
+        'legacy dhcpd.conf parsed into settings (incl. both DNS and quoted filename)');
+
+    // End-to-end configure: validation passes -> file replaced, inactive service not restarted
+    $db = new PDO('sqlite:'.$GLOBALS['ISSABEL_PRIV_PATHS']['network_db']);
+    $db->exec('CREATE TABLE dhcp_conf (id INTEGER PRIMARY KEY, hostname TEXT, ipaddress TEXT, macaddress TEXT)');
+    $db->exec("INSERT INTO dhcp_conf (hostname, ipaddress, macaddress) VALUES ('phone-101', '192.168.1.50', '00:04:f2:aa:bb:cc')");
+    $db = NULL;
+    $kc = $GLOBALS['ISSABEL_PRIV_PATHS']['kea_conf'];
+    file_put_contents($kc, "{\"Dhcp4\": {}}\n");
+    chmod($kc, 0640);
+    $fx = $baseFx;
+    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 3);
+    fixtures($fx);
+    $s2 = $settings; $s2['phonesonly'] = FALSE;
+    $ok = dc_configure($s2);
+    $written = json_decode(file_get_contents($kc), TRUE);
+    $tested = FALSE;
+    foreach (calls() as $c) if ($c[0] == 'kea-dhcp4' && $c[1] == '-t' && $c[2] != $kc) $tested = TRUE;
+    check($ok === TRUE && isset($written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'])
+        && $written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'] == 'phone-101', 'configure: kea-dhcp4.conf written with DB reservations');
+    check($tested, 'configure: kea-dhcp4 -t run on the temporary file before replacing');
+    check((fileperms($kc) & 0777) == 0640, 'configure: file mode preserved');
+    check(!called(array('systemctl', 'restart', 'kea-dhcp4.service')), 'configure: inactive service not restarted');
+    check(count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0, 'configure: no temp file left');
+
+    // Settings round-trip through dumpconfig
+    $dump = dc_read_settings();
+    check(is_array($dump) && $dump['ip_start'] == '192.168.1.100' && $dump['wins'] == '192.168.1.5', 'dumpconfig: settings read back from kea user-context');
+
+    // Kea rejects the config -> previous file kept, error reported
+    $before = file_get_contents($kc);
+    fixtures($fx);
+    $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4-fail";
+    file_put_contents("$bin/kea-dhcp4-fail", "#!/bin/sh\necho 'syntax error' >&2\nexit 1\n");
+    chmod("$bin/kea-dhcp4-fail", 0755);
+    $ok = dc_configure($s2);
+    check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0,
+        'configure: invalid config (kea-dhcp4 -t rc 1) leaves the old file untouched');
+    $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
+
+    // Active service is restarted
+    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
+    fixtures($fx);
+    dc_configure($s2);
+    check(called(array('systemctl', 'restart', 'kea-dhcp4.service')), 'configure: active service restarted');
+
+    // start/stop
+    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 3);
+    fixtures($fx);
+    check(dc_action_start() && called(array('systemctl', 'start', 'kea-dhcp4.service')) && called(array('systemctl', 'enable', 'kea-dhcp4.service')),
+        'start: systemctl start + enable');
+    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
+    fixtures($fx);
+    check(dc_action_stop() && called(array('systemctl', 'stop', 'kea-dhcp4.service')) && called(array('systemctl', 'disable', 'kea-dhcp4.service')),
+        'stop: systemctl stop + disable');
+}
+
+// ============================================================ lease CSV parser
+echo "--- dhcp_clientlist\n";
+try {
+    require_once "$ROOT/modules/dhcp_clientlist/libs/paloSantoDhcpClient.class.php";
+    $now = 1800000000;
+    $csv = "address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id\n".
+        "192.168.1.100,00:04:f2:aa:bb:cc,01:00:04:f2:aa:bb:cc,7200,".($now + 3600).",1,0,0,phone-a,0,,0\n".
+        "192.168.1.101,00:04:f2:aa:bb:dd,,7200,".($now - 10).",1,0,0,,0,,0\n".
+        "192.168.1.102,00:04:f2:aa:bb:ee,,7200,".($now + 100).",1,0,0,,0,,0\n".
+        "192.168.1.102,00:04:f2:aa:bb:ee,,0,".($now + 100).",1,0,0,,0,,0\n".
+        "address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id\n".
+        "192.168.1.100,00:04:f2:aa:bb:cc,01:00:04:f2:aa:bb:cc,7200,".($now + 7000).",1,0,0,phone-a,0,,0\n".
+        "192.168.1.103,<script>,,7200,".($now + 100).",1,0,0,,1,,0\n";
+    $l = paloSantoDhcpClienList::parseKeaLeases($csv, $now);
+    check(count($l) == 3 && isset($l[1]) && $l[1]['iphost'] == '192.168.1.100', 'leases: latest entry per address, deleted (valid_lifetime 0) dropped, keys start at 1');
+    check($l[1]['macaddress'] == '00:04:f2:aa:bb:cc' && $l[1]['binding state'] == 'active'
+        && $l[1]['date_ends'] == date('Y/m/d H:i:s', $now + 7000) && $l[1]['date_starts'] == date('Y/m/d H:i:s', $now + 7000 - 7200),
+        'leases: mac, active, start/end dates from expire - valid_lifetime');
+    check($l[2]['iphost'] == '192.168.1.101' && $l[2]['binding state'] == 'free', 'leases: expired lease is not active');
+    check($l[3]['iphost'] == '192.168.1.103' && $l[3]['binding state'] == 'declined' && $l[3]['macaddress'] == '',
+        'leases: declined state, invalid hwaddr blanked');
+} catch (Throwable $e) {
+    check(FALSE, 'dhcp_clientlist: '.$e->getMessage());
+}
+
+// ======================================================================= ping
+echo "--- ping\n";
+try {
+    require_once "$ROOT/modules/ping/libs/pingCommand.php";
+    check(ping_build_command('ping', 'www.issabel.org') === array('/usr/bin/ping', '-c', '4', '--', 'www.issabel.org'), 'ping argv for hostname');
+    check(ping_build_command('tracepath', '8.8.8.8') === array('/usr/bin/tracepath', '--', '8.8.8.8'), 'tracepath argv for IPv4');
+    check(ping_build_command('ping', "'www.issabel.org'") === array('/usr/bin/ping', '-c', '4', '--', 'www.issabel.org'), 'legacy quoted hostname accepted');
+    foreach (array('-f 8.8.8.8', '-c999999', 'a;id', '$(id)', 'x y', '', str_repeat('a', 64).'.com', 'host..com') as $h) {
+        check(ping_build_command('ping', $h) === NULL, 'ping rejects '.json_encode($h));
+    }
+    check(ping_build_command('rm', 'www.issabel.org') === NULL, 'ping rejects unknown command');
+} catch (Throwable $e) {
+    check(FALSE, 'ping: '.$e->getMessage());
+}
+
+if (!getenv("KEEP_TMP")) rrmdir($tmp);
+echo "\n$passes passed, $failures failed\n";
+exit($failures > 0 ? 1 : 0);

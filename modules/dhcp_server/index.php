@@ -293,7 +293,7 @@ function serviceStartDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     $paloDHCP = new PaloSantoDHCP();
     if(!$paloDHCP->startServiceDHCP()){
         $smarty->assign("mb_title",_tr('Information'));
-        $smarty->assign("mb_message",_tr("The Service dhcpd can't start"));
+        $smarty->assign("mb_message",_tr("The Service dhcpd can't start")."<br>".nl2br(htmlspecialchars($paloDHCP->errMsg)));
         return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
     }
 
@@ -307,6 +307,7 @@ function serviceStartDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
         $smarty->assign("SERVICE_STARING",false);
     }
     header("Location: ?menu=$module_name");
+    return '';
 }
 
 function serviceStopDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
@@ -315,7 +316,7 @@ function serviceStopDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     $paloDHCP = new PaloSantoDHCP();
     if(!$paloDHCP->stopServiceDHCP()){
         $smarty->assign("mb_title",_tr('Information'));
-        $smarty->assign("mb_message",_tr("The Service dhcpd can't stop"));
+        $smarty->assign("mb_message",_tr("The Service dhcpd can't stop")."<br>".nl2br(htmlspecialchars($paloDHCP->errMsg)));
         return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
     }
 
@@ -329,6 +330,7 @@ function serviceStopDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
         $smarty->assign("SERVICE_STARING",false);
     }
     header("Location: ?menu=$module_name");
+    return '';
 }
 
 function serviceShowDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
@@ -357,40 +359,40 @@ function serviceShowDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
 
 function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
 {
-    $in_ip_ini_1 = trim($_POST['in_ip_ini_1']); $in_ip_ini_2 = trim($_POST['in_ip_ini_2']);
-    $in_ip_ini_3 = trim($_POST['in_ip_ini_3']); $in_ip_ini_4 = trim($_POST['in_ip_ini_4']);
+    $in_ip_ini_1 = trim((string)($_POST['in_ip_ini_1'] ?? '')); $in_ip_ini_2 = trim((string)($_POST['in_ip_ini_2'] ?? ''));
+    $in_ip_ini_3 = trim((string)($_POST['in_ip_ini_3'] ?? '')); $in_ip_ini_4 = trim((string)($_POST['in_ip_ini_4'] ?? ''));
     $ip_ini      = "$in_ip_ini_1.$in_ip_ini_2.$in_ip_ini_3.$in_ip_ini_4";
 
-    $in_ip_fin_1 = trim($_POST['in_ip_fin_1']); $in_ip_fin_2 = trim($_POST['in_ip_fin_2']);
-    $in_ip_fin_3 = trim($_POST['in_ip_fin_3']); $in_ip_fin_4 = trim($_POST['in_ip_fin_4']);
+    $in_ip_fin_1 = trim((string)($_POST['in_ip_fin_1'] ?? '')); $in_ip_fin_2 = trim((string)($_POST['in_ip_fin_2'] ?? ''));
+    $in_ip_fin_3 = trim((string)($_POST['in_ip_fin_3'] ?? '')); $in_ip_fin_4 = trim((string)($_POST['in_ip_fin_4'] ?? ''));
     $ip_fin   = "$in_ip_fin_1.$in_ip_fin_2.$in_ip_fin_3.$in_ip_fin_4";
 
-    $in_dns1_1 = trim($_POST['in_dns1_1']); $in_dns1_2 = trim($_POST['in_dns1_2']);
-    $in_dns1_3 = trim($_POST['in_dns1_3']); $in_dns1_4 = trim($_POST['in_dns1_4']);
+    $in_dns1_1 = trim((string)($_POST['in_dns1_1'] ?? '')); $in_dns1_2 = trim((string)($_POST['in_dns1_2'] ?? ''));
+    $in_dns1_3 = trim((string)($_POST['in_dns1_3'] ?? '')); $in_dns1_4 = trim((string)($_POST['in_dns1_4'] ?? ''));
     $ip_dns1   = "$in_dns1_1.$in_dns1_2.$in_dns1_3.$in_dns1_4";
 
-    $in_dns2_1 = trim($_POST['in_dns2_1']); $in_dns2_2 = trim($_POST['in_dns2_2']);
-    $in_dns2_3 = trim($_POST['in_dns2_3']); $in_dns2_4 = trim($_POST['in_dns2_4']);
+    $in_dns2_1 = trim((string)($_POST['in_dns2_1'] ?? '')); $in_dns2_2 = trim((string)($_POST['in_dns2_2'] ?? ''));
+    $in_dns2_3 = trim((string)($_POST['in_dns2_3'] ?? '')); $in_dns2_4 = trim((string)($_POST['in_dns2_4'] ?? ''));
     $ip_dns2   = "$in_dns2_1.$in_dns2_2.$in_dns2_3.$in_dns2_4";
 
-    $in_wins_1 = trim($_POST['in_wins_1']); $in_wins_2 = trim($_POST['in_wins_2']);
-    $in_wins_3 = trim($_POST['in_wins_3']); $in_wins_4 = trim($_POST['in_wins_4']);
+    $in_wins_1 = trim((string)($_POST['in_wins_1'] ?? '')); $in_wins_2 = trim((string)($_POST['in_wins_2'] ?? ''));
+    $in_wins_3 = trim((string)($_POST['in_wins_3'] ?? '')); $in_wins_4 = trim((string)($_POST['in_wins_4'] ?? ''));
     $ip_wins   = "$in_wins_1.$in_wins_2.$in_wins_3.$in_wins_4";
 
-    $in_gw_1 = trim($_POST['in_gw_1']); $in_gw_2 = trim($_POST['in_gw_2']);
-    $in_gw_3 = trim($_POST['in_gw_3']); $in_gw_4 = trim($_POST['in_gw_4']);
+    $in_gw_1 = trim((string)($_POST['in_gw_1'] ?? '')); $in_gw_2 = trim((string)($_POST['in_gw_2'] ?? ''));
+    $in_gw_3 = trim((string)($_POST['in_gw_3'] ?? '')); $in_gw_4 = trim((string)($_POST['in_gw_4'] ?? ''));
     $ip_gw   = "$in_gw_1.$in_gw_2.$in_gw_3.$in_gw_4";
 
-    $in_next_1 = trim($_POST['in_next_1']); $in_next_2 = trim($_POST['in_next_2']);
-    $in_next_3 = trim($_POST['in_next_3']); $in_next_4 = trim($_POST['in_next_4']);
+    $in_next_1 = trim((string)($_POST['in_next_1'] ?? '')); $in_next_2 = trim((string)($_POST['in_next_2'] ?? ''));
+    $in_next_3 = trim((string)($_POST['in_next_3'] ?? '')); $in_next_4 = trim((string)($_POST['in_next_4'] ?? ''));
     $ip_next   = "$in_next_1.$in_next_2.$in_next_3.$in_next_4";
 
-    /*$in_gw_nm_1 = trim($_POST['in_gwm_1']); $in_gw_nm_2 = trim($_POST['in_gwm_2']);
-    $in_gw_nm_3 = trim($_POST['in_gwm_3']); $in_gw_nm_4 = trim($_POST['in_gwm_4']);
+    /*$in_gw_nm_1 = trim((string)($_POST['in_gwm_1'] ?? '')); $in_gw_nm_2 = trim((string)($_POST['in_gwm_2'] ?? ''));
+    $in_gw_nm_3 = trim((string)($_POST['in_gwm_3'] ?? '')); $in_gw_nm_4 = trim((string)($_POST['in_gwm_4'] ?? ''));
     $ip_gw_nm   = "$in_gw_nm_1.$in_gw_nm_2.$in_gw_nm_3.$in_gw_nm_4";*/
     $ip_gw_nm = "";
 
-    $in_lease_time = trim($_POST['in_lease_time']);
+    $in_lease_time = trim((string)($_POST['in_lease_time'] ?? ''));
 
     // Rango de IPs
     $val = new PaloValidar();
@@ -404,6 +406,7 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     $paloDHCP = new PaloSantoDHCP();
     $interfazEncontrada=FALSE;
     $configuracion_de_red_actual = array();
+    $IPSubnet = '';
 
     if($continuar){
         $interfases=$paloNet->obtener_interfases_red();
@@ -454,7 +457,8 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     if($ip_wins!="...") $val->validar("WINS",  $ip_wins,"ip");
     if($ip_next!="...") $val->validar("NEXT",  $ip_next,"ip"); 
     //filename paramenter is not in the form
-    if(empty($in_filename) and $ip_next!="..."){
+    $in_filename = '';
+    if($ip_next!="..."){
         $in_filename = "syslinux/pxelinux.0";
     }
     if($ip_gw !="..."){
@@ -468,7 +472,7 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
         }
     }
     $val->validar(_tr('Time of client refreshment'), $in_lease_time, "numeric");
-    if($in_lease_time>50000 or $in_lease_time<1)
+    if(!ctype_digit($in_lease_time) || (int)$in_lease_time>50000 || (int)$in_lease_time<1)
         $val->arrErrores[_tr('Time of client refreshment')]['mensaje'] = _tr("Value outside the range (1-50000)");
 
     //Veo si hubieron errores
@@ -488,7 +492,7 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
                                           $IPSubnet,$configuracion_de_red_actual,
                                           $ip_ini,$ip_fin,$in_lease_time,$ip_next,$in_filename)){
             $smarty->assign("mb_title",_tr("Update Error").":");
-            $smarty->assign("mb_message",$paloDHCP->errMsg);
+            $smarty->assign("mb_message",nl2br(htmlspecialchars($paloDHCP->errMsg)));
             $huboError=true;
         }
     }
@@ -506,5 +510,6 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
         return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
     }
     header("Location: ?menu=$module_name");
+    return '';
 }
 ?>
