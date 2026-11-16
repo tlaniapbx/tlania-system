@@ -1249,7 +1249,7 @@ function be_install_drain($in, $iSize)
  */
 function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow = NULL)
 {
-    $sQ = json_encode($sRel);
+    $sQ = json_encode($sRel, JSON_INVALID_UTF8_SUBSTITUTE);
     $iDrain = ($sType == 'f') ? $iSize : 0;
     if (!be_restore_relpath_ok($sRel) || ($sType != 'f' && $sType != 'd')) {
         return array("ERR $sQ invalid item", be_install_drain($in, $iDrain));
@@ -1323,6 +1323,9 @@ function be_install_worker_main($sBase, $sMode)
     }
     while (($sHeader = fgets(STDIN, 65536)) !== FALSE) {
         $r = json_decode(rtrim($sHeader, "\n"), TRUE);
+        if (is_array($r) && isset($r['p']) && is_string($r['p'])) {
+            $r['p'] = base64_decode($r['p'], TRUE);
+        }
         if (!is_array($r) || !isset($r['p'], $r['t'], $r['m'], $r['s'])
             || !is_string($r['p']) || !is_int($r['m']) || !is_int($r['s']) || $r['s'] < 0) {
             $lines[] = 'ERR . malformed install record';
@@ -1379,7 +1382,9 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
         }
         foreach ($items as $item) {
             $iSize = ($item['type'] == 'f') ? filesize($item['src']) : 0;
-            $sHeader = json_encode(array('p' => $item['rel'], 't' => $item['type'],
+            // the path travels base64-encoded: file names from legacy
+            // (Latin-1) systems are not valid UTF-8 and json_encode fails
+            $sHeader = json_encode(array('p' => base64_encode($item['rel']), 't' => $item['type'],
                 'm' => $item['mode'], 's' => $iSize))."\n";
             if (@fwrite($pipes[0], $sHeader) === FALSE) break;
             if ($item['type'] == 'f') {
