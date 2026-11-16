@@ -239,8 +239,8 @@ chmod("$stubDir/runuser", 0755); chmod("$stubDir/setsid", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 $r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010103-ab.tar'),
     array('--tmpdir', $outDir), array('--components', 'mail_comp,fop_config')));
-check($r === FALSE && @file_get_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg") === "cfg\n",
-    'refused email component: the restore still restores the other components and reports the failure');
+check($r === TRUE && @file_get_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg") === "cfg\n",
+    'refused email component is skipped with a warning: the other components restore and the restore succeeds');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree removed after a partly refused restore');
 
 /* Aborted restore (invalid manifest): working tree removed */

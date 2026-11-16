@@ -179,10 +179,11 @@ foreach (array('yes' => TRUE, 'no' => FALSE, '' => TRUE) as $state => $restore) 
     putenv("NTP_STATE=$state");
     list($rc, $out, $err) = runPhp($dc, array('--datetime', '2026-03-04 05:06:07'));
     $calls = $sb->calls();
-    $expected = array(
-        array('timedatectl', 'show', '-p', 'NTP', '--value'),
-        array('timedatectl', 'set-ntp', 'false'),
-        array('timedatectl', 'set-time', '2026-03-04 05:06:07'));
+    // NTP already "no": set-ntp false is not called (it would disable an
+    // enabled but not running chronyd), so nothing needs restoring
+    $expected = array(array('timedatectl', 'show', '-p', 'NTP', '--value'));
+    if ($restore) $expected[] = array('timedatectl', 'set-ntp', 'false');
+    $expected[] = array('timedatectl', 'set-time', '2026-03-04 05:06:07');
     if ($restore) $expected[] = array('timedatectl', 'set-ntp', 'true');
     ok($rc !== 0 && $calls === $expected && noPhpMessages($err),
         'dateconfig --datetime: set-time failure with NTP '.json_encode($state)

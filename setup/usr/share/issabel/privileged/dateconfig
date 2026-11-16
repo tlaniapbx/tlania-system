@@ -155,7 +155,11 @@ function action_dateConfiguration($opts)
         // change never leaves the system without time synchronization.
         $sNtpBefore = '';
         captureCommand(array(TIMEDATECTL, 'show', '-p', 'NTP', '--value'), $sNtpBefore);
-        runCommand(array(TIMEDATECTL, 'set-ntp', 'false'));
+        // NTP already off: leave chronyd's unit state alone (set-ntp false
+        // would disable an enabled but not running chronyd)
+        if (trim($sNtpBefore) !== 'no') {
+            runCommand(array(TIMEDATECTL, 'set-ntp', 'false'));
+        }
         if (runCommand(array(TIMEDATECTL, 'set-time', $opts['datetime'])) != 0) {
             fwrite(STDERR, "ERR: failed to set the date and time\n");
             // 'no' means NTP was already off; anything else (yes, unknown)

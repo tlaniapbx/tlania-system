@@ -2211,8 +2211,10 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
     print "INFO: restoring component $sLevelTag...\n";
 
     if (isset($backupComponent['restorerefused'])) {
-        fwrite(STDERR, "ERR: $sLevelTag: ".$backupComponent['restorerefused']."\n");
-        return FALSE;
+        // skipped, not failed: the rest of the backup still restores and the
+        // restore reports success (decision in system-el10 L8)
+        fwrite(STDERR, "WARN: $sLevelTag: skipped, ".$backupComponent['restorerefused']."\n");
+        return TRUE;
     }
 
     // Run any custom pre-restore operation
@@ -2792,6 +2794,11 @@ function change_ami_password(&$content, $sNewPassword)
 function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $output = NULL;
+    if (!is_executable('/usr/share/issabel/privileged/faxconfig')) {
+        // the fax module is not installed (not ported yet): nothing to refresh
+        fwrite(STDERR, "WARN: $sLevelTag: fax module not installed, fax configuration not refreshed\n");
+        return TRUE;
+    }
     $retval = be_run(array('/usr/share/issabel/privileged/faxconfig', '--refresh'), $output);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to refresh fax configuration after restore\n");

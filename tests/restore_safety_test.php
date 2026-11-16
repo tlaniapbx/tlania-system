@@ -371,7 +371,7 @@ $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 $r = run_restore('good2.tar', 'root_comp');
 check($r === FALSE, 'root-owned target without a file allowlist is refused');
 $r = run_restore('good2.tar', 'mail_comp');
-check($r === FALSE && @file_get_contents("$live/etc/conf/old.conf") === "old\n", 'refused component restores nothing');
+check($r === TRUE && @file_get_contents("$live/etc/conf/old.conf") === "old\n", 'refused component is skipped (warning) and restores nothing');
 if (function_exists('be_restore_writer')) {
     ob_start();
     $w = be_restore_writer('t', array('rootfiles' => array('x')), '/usr/share');
