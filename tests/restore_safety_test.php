@@ -393,8 +393,9 @@ if (function_exists('be_restore_writer')) {
     check(FALSE, 'backupengine exposes be_restore_writer()');
 }
 $beSrc = file_get_contents($ENGINE);
-check(preg_match("/'em_db'.*?'restorerefused'/s", $beSrc) && preg_match("/'em_mailbox'.*?'restorerefused'/s", $beSrc),
-    'email restore components are refused in the plan');
+check(preg_match("/'em_db'.*?'restorecheck'\s*=>\s*'be_email_restore_unavailable'/s", $beSrc)
+    && preg_match("/'em_mailbox'.*?'restorecheck'\s*=>\s*'be_email_restore_unavailable'/s", $beSrc),
+    'email restore components are skipped unless the email_admin libraries are installed');
 check(preg_match("/'as_dahdi'.*?'rootfiles'/s", $beSrc) === 1, '/etc/dahdi restore uses a root file allowlist');
 
 if ($failures == 0) {

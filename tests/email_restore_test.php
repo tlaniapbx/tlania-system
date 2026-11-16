@@ -1,0 +1,391 @@
+<?php
+/*
+ * Email backup/restore tests for the backupengine privileged helper
+ * (email_admin port, odd/tasks/email_admin-el10.md task Es).
+ *
+ * The restore uses the root-owned email_admin libraries
+ * (/usr/share/issabel/libs/email: cyradm.php, emailValidate.php,
+ * emailHelper.php), never the asterisk-writable web tree. Every domain,
+ * account, alias, quota and password read from email.db (current or
+ * restored) is validated before it reaches IMAP (cyradm), saslpasswd2 or
+ * postconf; the Cyrus tools run as cyrus with argv; without email_admin
+ * the email components are skipped with a warning.
+ *
+ * The email_admin libraries are copied from EMAIL_LIB_DIR (default: the
+ * sibling checkout ../email_admin/setup/usr/share/issabel/libs/email); the
+ * checks that need them are reported as FAIL when they are missing.
+ * IMAP goes through a fake transport that answers OK and logs commands;
+ * runuser/setsid/postconf/saslpasswd2/reconstruct/cyr_quota/systemctl are
+ * stubs that log their argv (and stdin).
+ *
+ * Run: php tests/email_restore_test.php
+ * Optional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
+ * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
+ * lives in a private directory under the system temporary directory; it is
+ * removed on success and kept (path printed) on failure.
+ */
+
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+
+define('ISSABEL_HELPER_NO_MAIN', TRUE);
+
+$REPO = dirname(__DIR__);
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
+$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/email_admin/setup/usr/share/issabel/libs/email';
+$failures = 0;
+
+function check($bCondition, $sLabel)
+{
+    global $failures;
+    if ($bCondition) {
+        print "PASS: $sLabel\n";
+    } else {
+        print "FAIL: $sLabel\n";
+        $failures++;
+    }
+}
+
+function rm_tree($d)
+{
+    if (is_link($d) || is_file($d)) { unlink($d); return; }
+    if (!is_dir($d)) return;
+    @chmod($d, 0700);
+    foreach (scandir($d) as $e) {
+        if ($e == '.' || $e == '..') continue;
+        rm_tree("$d/$e");
+    }
+    rmdir($d);
+}
+
+class ExitException extends Exception {}
+function error_exit($sMsg, $errorcode = 1)
+{
+    throw new ExitException($sMsg);
+}
+
+/* Fake IMAP transport: greets, answers "<tag> OK" to every command and logs
+ * the command lines (without the tag). */
+$IMAP_LOG = array();
+class test_imap_transport
+{
+    private $queue = array();
+    public function open($host, $port, $timeout) { $this->queue[] = "* OK fake ready\r\n"; return TRUE; }
+    public function write($data)
+    {
+        foreach (explode("\r\n", rtrim($data, "\r\n")) as $sLine) {
+            if (preg_match('/^(\S+) (.*)$/s', $sLine, $m)) {
+                $GLOBALS['IMAP_LOG'][] = $m[2];
+                $this->queue[] = $m[1].' OK done'."\r\n";
+            }
+        }
+        return TRUE;
+    }
+    public function readLine() { return count($this->queue) ? array_shift($this->queue) : FALSE; }
+    public function read($n) { return FALSE; }
+    public function close() { }
+    public function lastError() { return ''; }
+}
+function test_imap_factory() { return new test_imap_transport(); }
+
+function read_log($f)
+{
+    return is_file($f) ? file_get_contents($f) : '';
+}
+
+function reset_logs()
+{
+    global $LOGS, $IMAP_LOG;
+    foreach ($LOGS as $f) @unlink($f);
+    $IMAP_LOG = array();
+}
+
+function make_email_db($sPath, array $domains, array $accounts, array $aliases)
+{
+    @unlink($sPath);
+    $db = new PDO('sqlite:'.$sPath);
+    $db->exec('CREATE TABLE domain (id INTEGER PRIMARY KEY, domain_name VARCHAR(150))');
+    $db->exec('CREATE TABLE accountuser (id INTEGER PRIMARY KEY, id_domain INTEGER, username VARCHAR(150), '
+        .'password VARCHAR(150), quota INTEGER)');
+    $db->exec('CREATE TABLE virtual (id INTEGER PRIMARY KEY, username VARCHAR(150), alias VARCHAR(150))');
+    foreach ($domains as $id => $d)
+        $db->prepare('INSERT INTO domain (id, domain_name) VALUES (?, ?)')->execute(array($id, $d));
+    foreach ($accounts as $a)
+        $db->prepare('INSERT INTO accountuser (id_domain, username, password, quota) VALUES (?, ?, ?, ?)')
+            ->execute($a);
+    foreach ($aliases as $a)
+        $db->prepare('INSERT INTO virtual (username, alias) VALUES (?, ?)')->execute($a);
+    $db = NULL;
+}
+
+$SCRATCH = NULL;
+for ($i = 0; $i < 10 && is_null($SCRATCH); $i++) {
+    $d = sys_get_temp_dir().'/issabel-email-restore-test.'.bin2hex(random_bytes(6));
+    if (@mkdir($d, 0700)) $SCRATCH = $d;
+}
+if (is_null($SCRATCH)) { fwrite(STDERR, "cannot create scratch directory\n"); exit(1); }
+print "scratch: $SCRATCH\n";
+
+// ---- stubs ----------------------------------------------------------------
+$stubDir = "$SCRATCH/stubs";
+mkdir($stubDir);
+$LOGS = array(
+    'runuser'     => "$SCRATCH/runuser.log",
+    'postconf'    => "$SCRATCH/postconf.log",
+    'saslpasswd2' => "$SCRATCH/saslpasswd2.log",
+    'reconstruct' => "$SCRATCH/reconstruct.log",
+    'cyr_quota'   => "$SCRATCH/cyr_quota.log",
+    'systemctl'   => "$SCRATCH/systemctl.log",
+);
+file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf '%s\\n' \"RUNUSER \$*\" >> \"$SCRATCH/runuser.log\"\n"
+    ."while [ \$# -gt 0 ] && [ \"\$1\" != \"--\" ]; do shift; done\nshift\nexec \"\$@\"\n");
+file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
+// postconf: -n -h KEY prints the current value from a state file
+file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
+file_put_contents("$stubDir/postconf", "#!/bin/bash\n"
+    ."{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; } >> \"$SCRATCH/postconf.log\"\n"
+    ."[ \"\$1\" = -n ] && cat \"$SCRATCH/postconf.state\"\nexit 0\n");
+file_put_contents("$stubDir/saslpasswd2", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n';"
+    ." printf 'STDIN [%s]\\n' \"\$(cat; printf x)\"; } >> \"$SCRATCH/saslpasswd2.log\"\nexit 0\n");
+foreach (array('reconstruct', 'cyr_quota', 'systemctl') as $c) {
+    file_put_contents("$stubDir/$c", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
+        ." >> \"$SCRATCH/$c.log\"\nexit 0\n");
+}
+foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'reconstruct', 'cyr_quota', 'systemctl') as $c)
+    chmod("$stubDir/$c", 0755);
+putenv('PATH='.$stubDir.':'.getenv('PATH'));
+
+// ---- email_admin libraries (copied: the permission checks chmod the copy) --
+$LIBDIR = "$SCRATCH/libs/email";
+mkdir($LIBDIR, 0755, TRUE);
+$bLibs = is_file("$LIBSRC/cyradm.php") && is_file("$LIBSRC/emailHelper.php");
+if ($bLibs) {
+    foreach (glob("$LIBSRC/*.php") as $f) copy($f, "$LIBDIR/".basename($f));
+    foreach (glob("$LIBDIR/*.php") as $f) chmod($f, 0644);
+}
+check($bLibs, "email_admin libraries found in $LIBSRC");
+
+ob_start();
+require_once $ENGINE;
+ob_end_clean();
+
+$beSrc = file_get_contents($ENGINE);
+
+/* ------------------------------------------------------------------------ */
+/* 1. No web-tree code, root-owned library path, plan entries               */
+/* ------------------------------------------------------------------------ */
+check(strpos($beSrc, 'include_path') === FALSE
+    && !preg_match('#\b(?:require|include)(?:_once)?\s*\(?\s*[\'"](?:/var/www/html|libs/)#', $beSrc),
+    'backupengine sets no include path and loads no code from /var/www/html');
+check(strpos($beSrc, "libs/cyradm.php") === FALSE, 'backupengine does not require libs/cyradm.php from the include path');
+check(strpos($beSrc, '/usr/share/issabel/libs/email') !== FALSE, 'backupengine loads the email libraries from /usr/share/issabel/libs/email');
+check(strpos($beSrc, '/usr/lib/cyrus-imapd/') === FALSE, 'no el8 /usr/lib/cyrus-imapd tool paths');
+check(stripos($beSrc, "'PASS'  =>  'palosanto'") === FALSE && stripos($beSrc, 'palosanto\'') === FALSE,
+    'no built-in Cyrus admin password');
+$plan = $GLOBALS['BACKUP_PLAN']['email'];
+check(!isset($plan['em_db']['restorerefused']) && !isset($plan['em_mailbox']['restorerefused']),
+    'email components are no longer refused unconditionally');
+check(isset($plan['em_db']['restorecheck']) && isset($plan['em_mailbox']['restorecheck']),
+    'email components check for email_admin before restoring');
+$bCyrusWriter = TRUE;
+foreach ($plan['em_mailbox']['components'] as $c)
+    $bCyrusWriter = $bCyrusWriter && isset($c['restoreusers']) && $c['restoreusers'] === array('cyrus');
+check($bCyrusWriter, 'IMAP spool and /var/lib/imap are restored as cyrus');
+
+$GLOBALS['BE_EMAIL_TOOLS'] = array(
+    'postconf' => "$stubDir/postconf", 'saslpasswd2' => "$stubDir/saslpasswd2",
+    'reconstruct' => "$stubDir/reconstruct", 'cyr_quota' => "$stubDir/cyr_quota",
+    'systemctl' => "$stubDir/systemctl",
+);
+$GLOBALS['BE_EMAIL_DB'] = "$SCRATCH/email.db";
+$GLOBALS['BE_EMAIL_SPOOL'] = "$SCRATCH/spool";
+$GLOBALS['BE_EMAIL_SASLDB'] = "$SCRATCH/sasldb2";
+file_put_contents("$SCRATCH/issabel.conf", "mysqlrootpwd=x\ncyrususerpwd=secret\n");
+file_put_contents("$SCRATCH/imapd.conf", "configdirectory: /var/lib/imap\nvirtdomains: yes\n");
+$GLOBALS['ISSABEL_PRIV_PATHS'] = array(
+    'imap_transport_factory' => 'test_imap_factory',
+    'issabel_conf' => "$SCRATCH/issabel.conf",
+    'imapd_conf' => "$SCRATCH/imapd.conf",
+);
+make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(array(1, 'alice@example.com', 'pw', 100)), array());
+
+/* ------------------------------------------------------------------------ */
+/* 2. Without email_admin (or with unsafe libraries) restore is skipped     */
+/* ------------------------------------------------------------------------ */
+if (function_exists('be_email_restore_unavailable')) {
+    $GLOBALS['BE_EMAIL_LIB_DIR'] = "$SCRATCH/not-installed";
+    $why = be_email_restore_unavailable();
+    check(is_string($why) && stripos($why, 'email_admin') !== FALSE, 'missing email_admin is reported');
+    reset_logs();
+    $comp = $plan['em_db'];
+    $r = restoreComponent('email/em_db', $comp, "$SCRATCH/unpacked");
+    $comp = $plan['em_mailbox'];
+    $r2 = restoreComponent('email/em_mailbox', $comp, "$SCRATCH/unpacked");
+    $bQuiet = TRUE;
+    foreach ($LOGS as $f) $bQuiet = $bQuiet && !file_exists($f);
+    check($r === TRUE && $r2 === TRUE && $bQuiet && count($IMAP_LOG) == 0,
+        'without email_admin the email components are skipped (success, nothing run)');
+
+    // world-writable library directory, or a library owned by someone else
+    $GLOBALS['BE_EMAIL_LIB_DIR'] = $LIBDIR;
+    chmod($LIBDIR, 0777);
+    check(is_string(be_email_restore_unavailable()), 'a world-writable library directory is refused');
+    chmod($LIBDIR, 0755);
+    if ($bLibs) {
+        chmod("$LIBDIR/cyradm.php", 0666);
+        check(is_string(be_email_restore_unavailable()), 'a group/world-writable cyradm.php is refused');
+        chmod("$LIBDIR/cyradm.php", 0644);
+        rename("$LIBDIR/cyradm.php", "$LIBDIR/cyradm.real");
+        symlink("$LIBDIR/cyradm.real", "$LIBDIR/cyradm.php");
+        check(is_string(be_email_restore_unavailable()), 'a symlinked cyradm.php is refused');
+        unlink("$LIBDIR/cyradm.php");
+        rename("$LIBDIR/cyradm.real", "$LIBDIR/cyradm.php");
+        check(be_email_restore_unavailable() === NULL, 'installed root-owned libraries are accepted');
+    }
+} else {
+    check(FALSE, 'backupengine exposes be_email_restore_unavailable()');
+}
+
+if (!$bLibs || !function_exists('be_email_restore_unavailable')) {
+    print "$failures FAILED (scratch kept: $SCRATCH)\n";
+    exit(1);
+}
+
+/* ------------------------------------------------------------------------ */
+/* 3. postrestore_em_db: restored email.db with hostile names               */
+/* ------------------------------------------------------------------------ */
+make_email_db("$SCRATCH/email.db", array(
+        1 => 'example.com',
+        2 => "evil.com\nmydestination = attacker.org",
+        3 => '-x.com',
+        4 => 'EXAMPLE.ORG',
+        5 => 'other.net',
+    ), array(
+        array(1, 'alice@example.com', 'pa ss"w0rd', 5000),
+        array(1, "bob@example.com\r\nA1 DELETE user/victim", 'pw', 100),
+        array(1, '-d@example.com', 'pw', 100),
+        array(1, 'carol@other.net', 'pw', 100),          // domain mismatch
+        array(1, 'dave@example.com', "pw\nsecond", 100), // password with newline
+        array(1, 'erin@example.com', 'pw', -1),          // invalid quota
+        array(2, "mal@evil.com\nmydestination = attacker.org", 'pw', 100),
+        array(5, 'frank@other.net', 'fr4nk', 0),
+    ), array());
+reset_logs();
+file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
+$dummy = array();
+$r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+$pc = read_log($LOGS['postconf']);
+$sasl = read_log($LOGS['saslpasswd2']);
+$imap = implode("\n", $IMAP_LOG);
+check($r === FALSE, 'postrestore_em_db reports the refused entries as a failure');
+check(strpos($pc, '[-e] [virtual_mailbox_domains=mail.example.net,example.com,other.net]') !== FALSE,
+    'postconf -e adds only the valid domains (argv)');
+check(strpos($pc, 'evil') === FALSE && strpos($pc, 'attacker') === FALSE && strpos($pc, '-x.com') === FALSE
+    && strpos($pc, 'EXAMPLE.ORG') === FALSE, 'hostile domain names never reach postconf');
+check(strpos(read_log($LOGS['systemctl']), '[try-reload-or-restart] [postfix.service]') !== FALSE,
+    'postfix reloaded with systemctl');
+check(strpos($sasl, "ARGV [-p] [-c] [--] [alice@example.com]\nSTDIN [pa ss\"w0rdx]") !== FALSE,
+    'saslpasswd2 -p -c gets the password on stdin, never in argv');
+check(strpos($sasl, "ARGV [-p] [-c] [--] [frank@other.net]\nSTDIN [fr4nkx]") !== FALSE, 'second domain account created');
+check(strpos($sasl, 'bob') === FALSE && strpos($sasl, '[-d@') === FALSE && strpos($sasl, 'carol') === FALSE
+    && strpos($sasl, 'dave') === FALSE && strpos($sasl, 'erin') === FALSE && strpos($sasl, 'mal@') === FALSE,
+    'hostile or inconsistent accounts never reach saslpasswd2');
+check(!preg_match('/^ARGV.*(?:pa ss|fr4nk)/m', $sasl), 'passwords never appear in the saslpasswd2 argv');
+check(strpos($imap, 'CREATE "user/alice@example.com"') !== FALSE
+    && strpos($imap, 'SETACL "user/alice@example.com" "cyrus" "lrswipcda"') !== FALSE
+    && strpos($imap, 'SETQUOTA "user/alice@example.com" (STORAGE 5000)') !== FALSE,
+    'mailbox, ACL and quota created through cyradm');
+check(strpos($imap, 'victim') === FALSE && strpos($imap, 'bob') === FALSE && strpos($imap, '-d@') === FALSE
+    && strpos($imap, 'carol') === FALSE && strpos($imap, 'erin') === FALSE,
+    'hostile names never reach the IMAP command stream');
+check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE, 'IMAP admin password read from issabel.conf');
+
+/* ------------------------------------------------------------------------ */
+/* 4. prerestore_em_db: current email.db, read-only, validated              */
+/* ------------------------------------------------------------------------ */
+make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y", 3 => 'other.net'), array(
+        array(1, 'alice@example.com', 'pw', 100),
+        array(3, '-rf@other.net', 'pw', 100),
+        array(2, "z@bad.com\nx=y", 'pw', 100),
+    ), array(
+        array('alice@example.com', 'alice@example.com'),
+        array('alice@example.com', '-x'),
+        array('alice@example.com', "al\nice@example.com"),
+    ));
+$before = hash_file('sha256', "$SCRATCH/email.db");
+reset_logs();
+file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
+$r = prerestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+$pc = read_log($LOGS['postconf']);
+$sasl = read_log($LOGS['saslpasswd2']);
+$imap = implode("\n", $IMAP_LOG);
+check(strpos($imap, 'DELETE "user/alice@example.com"') !== FALSE, 'current account mailbox deleted through cyradm');
+check(strpos($sasl, 'ARGV [-d] [--] [alice@example.com]') !== FALSE, 'current SASL user deleted (argv)');
+check(strpos($sasl, '[-x]') === FALSE && strpos($sasl, "al\nice") === FALSE && strpos($sasl, '-rf') === FALSE,
+    'hostile aliases/usernames never reach saslpasswd2 -d');
+check(strpos($imap, '-rf') === FALSE && strpos($imap, 'bad.com') === FALSE, 'hostile names never reach IMAP DELETE');
+check(strpos($pc, '[-e] [virtual_mailbox_domains=mail.example.net,other.net]') !== FALSE,
+    'postconf -e removes the current domains (a domain with a refused account is kept)');
+check(strpos($pc, 'bad.com') === FALSE, 'hostile current domain never reaches postconf');
+clearstatcache();
+check(hash_file('sha256', "$SCRATCH/email.db") === $before && !file_exists("$SCRATCH/email.db-journal"),
+    'the asterisk-owned email.db is only read by root (no writes, no journal)');
+
+/* ------------------------------------------------------------------------ */
+/* 5. em_mailbox: Cyrus stopped, headers registered, reconstruct as cyrus   */
+/* ------------------------------------------------------------------------ */
+make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "evil.org"), array(
+        array(1, 'alice@example.com', 'pw', 2048),
+        array(1, "x@example.com\n-V", 'pw', 100),
+    ), array());
+rm_tree("$SCRATCH/spool");
+$headers = array(
+    'uuid/4/7/470c2f16-edb1-441c-bef6-40f56a803a31/cyrus.header' => TRUE,
+    'domain/e/example.com/a/user/alice/cyrus.header' => TRUE,
+    'domain/e/example.com/a/user/alice/Sent/cyrus.header' => TRUE,
+    'domain/n/notindb.org/x/user/x/cyrus.header' => FALSE,
+    'shared/cyrus.header' => FALSE,
+    "domain/e/example.com/a/user/we\nird/cyrus.header" => FALSE,
+);
+foreach ($headers as $h => $bWanted) {
+    mkdir(dirname("$SCRATCH/spool/$h"), 0700, TRUE);
+    file_put_contents("$SCRATCH/spool/$h", "header\n");
+}
+mkdir("$SCRATCH/outside/user/z", 0700, TRUE);
+file_put_contents("$SCRATCH/outside/user/z/cyrus.header", "x\n");
+symlink("$SCRATCH/outside", "$SCRATCH/spool/domain/e/example.com/link");
+reset_logs();
+$r1 = prerestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+$r2 = postrestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+$ru = read_log($LOGS['runuser']);
+$rc = read_log($LOGS['reconstruct']);
+$sc = read_log($LOGS['systemctl']);
+$imap = implode("\n", $IMAP_LOG);
+check(strpos($sc, '[stop] [cyrus-imapd.service]') !== FALSE && strpos($sc, '[start] [cyrus-imapd.service]') !== FALSE
+    && strpos($sc, '[stop]') < strpos($sc, '[start]'), 'Cyrus stopped before the spool restore and started after');
+check(preg_match('/RUNUSER -u cyrus -- \S*reconstruct -P /', $ru) === 1, 'reconstruct -P runs as cyrus (runuser argv)');
+$bAll = TRUE;
+foreach ($headers as $h => $bWanted) {
+    $bIn = strpos($rc, '['.$GLOBALS['BE_EMAIL_SPOOL'].'/'.$h.']') !== FALSE;
+    $bAll = $bAll && ($bIn === $bWanted);
+}
+check($bAll, 'only cyrus.header files of uuid/ and validated domain trees are registered');
+check(strpos($rc, 'outside') === FALSE, 'symlinked directories in the spool are not followed');
+check(strpos($rc, 'ARGV [-r] [-f] [-V] [max] [user/alice@example.com]') !== FALSE,
+    'reconstruct -r -f -V max per validated account');
+check(strpos($rc, 'x@example.com') === FALSE, 'hostile account never reaches reconstruct');
+check(strpos(read_log($LOGS['cyr_quota']), 'ARGV [-f]') !== FALSE && preg_match('/RUNUSER -u cyrus -- \S*cyr_quota -f/', $ru) === 1,
+    'cyr_quota -f runs as cyrus');
+check(strpos($imap, 'SETQUOTA "user/alice@example.com" (STORAGE 2048)') !== FALSE
+    && strpos($imap, 'SETACL "user/alice@example.com" "cyrus" "lrswipcda"') !== FALSE,
+    'quota and admin ACL re-applied from email.db after the spool restore');
+check(strpos($imap, 'SETQUOTA') < strpos($imap, 'LOGOUT') && $r1 === TRUE && $r2 === TRUE,
+    'em_mailbox pre/post restore succeed');
+
+if ($failures == 0) {
+    rm_tree($SCRATCH);
+    print "ALL PASS\n";
+    exit(0);
+}
+print "$failures FAILED (scratch kept: $SCRATCH)\n";
+exit(1);

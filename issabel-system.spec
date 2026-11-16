@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 7
+Release: 8
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -77,9 +77,11 @@ Requires: mariadb-any
 Requires: cyrus-sasl
 
 # Mail: netconfig and backups use postfix and cyrus-imapd when present; the
-# e-mail modules (issabel-email_admin) are not ported to EL10 yet.
+# email backup/restore needs the root-owned libraries of issabel-email_admin
+# (skipped with a warning when it is not installed).
 Recommends: postfix
 Recommends: cyrus-imapd
+Recommends: issabel-email_admin
 
 # DAHDI, wanpipe, mISDN, openfire and hylafax have no EL10 packages: the
 # hardware detector and the lists of services degrade without them, so they are
@@ -183,6 +185,14 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-8
+- backupengine: email backup/restore enabled again through the root-owned
+  issabel-email_admin libraries (/usr/share/issabel/libs/email), never the
+  web tree; names from email.db are validated before IMAP, saslpasswd2 and
+  postconf; EL10 cyrus-imapd 3.8 tools run as cyrus; el7/el8 spools are
+  registered with reconstruct -P and upgraded with reconstruct -V max.
+- Recommends issabel-email_admin.
+
 * Sun Nov 15 2026 Issabel modernization <noreply@localhost> - 5.0.0-7
 - Requires mariadb-any (EL10 mariadb 10.11 or mariadb11.8); own
   /var/lib/issabel.

@@ -34,7 +34,7 @@ for pkg in yum dhcp dhcp-server chkconfig net-tools dahdi wanpipe openfire hylaf
 done
 # no weak deps either on el8-only packages: dnf pulls their el8 builds,
 # whose SHA1 key EL10 rejects
-for pkg in dahdi dahdi-tools wanpipe openfire hylafax issabel-email_admin issabel-fax issabel-agenda php-simplepie; do
+for pkg in dahdi dahdi-tools wanpipe openfire hylafax issabel-fax issabel-agenda php-simplepie; do
     refute "spec: no Requires/Recommends on el8-only $pkg" \
         grep -Eq "^(Requires|Recommends)(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
@@ -42,7 +42,7 @@ for pkg in kea NetworkManager iproute chrony at hdparm lshw util-linux procps-ng
            cyrus-sasl dnf dnf-plugins-core coreutils tar rpm php-cli php-soap; do
     check "spec: requires $pkg" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
-for pkg in postfix php-pecl-imap cyrus-imapd; do
+for pkg in postfix php-pecl-imap cyrus-imapd issabel-email_admin; do
     check "spec: $pkg is a Recommends" grep -Eq "^Recommends:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
     refute "spec: $pkg is not a hard Requires" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done

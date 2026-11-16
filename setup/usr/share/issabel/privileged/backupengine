@@ -70,11 +70,11 @@ require_once 'Console/Getopt.php';
  */
 define('DEFAULT_BACKUP_DIR', '/var/www/backup');
 define('PASSWD_PATH', '/etc/issabel.conf');
-/* The email restore runs libs/cyradm.php from the asterisk-writable web tree
- * as root and writes domain names from the restored email.db into
- * /etc/postfix/main.cf; it stays disabled until the email_admin port. */
-define('EMAIL_RESTORE_REFUSED', 'email restore is disabled for safety until the email_admin port '
-    .'(it would load web-tree code and write postfix configuration as root)');
+/* The email restore (em_db, em_mailbox) needs issabel-email_admin: its
+ * root-owned libraries in /usr/share/issabel/libs/email (cyradm.php,
+ * emailValidate.php, emailHelper.php) are loaded by absolute path, never from
+ * the asterisk-writable web tree. Without them the email components are
+ * skipped with a warning (restorecheck => be_email_restore_unavailable). */
 
 $adminpwd='issabel456';
 
@@ -265,7 +265,7 @@ $BACKUP_PLAN = array(
             ),
             'prerestore'    =>  'prerestore_em_db',
             'postrestore'   =>  'postrestore_em_db',
-            'restorerefused'=>  EMAIL_RESTORE_REFUSED,
+            'restorecheck'  =>  'be_email_restore_unavailable',
         ),
         'em_mailbox'        =>  array(
             'desc'          =>  'Mailbox',
@@ -283,6 +283,8 @@ $BACKUP_PLAN = array(
                      * asterisk:asterisk before backup and this change got
                      * embedded into the tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
+                    // /var/spool/imap is cyrus:mail 0700: written as cyrus
+                    'restoreusers'  =>  array('cyrus'),
                 ),
                 array(
                     'type'          =>  'dir',
@@ -297,10 +299,12 @@ $BACKUP_PLAN = array(
                      * asterisk:asterisk before backup and this change got
                      * embedded into the tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
+                    'restoreusers'  =>  array('cyrus'),
                 ),
             ),
+            'prerestore'    =>  'prerestore_em_mailbox',
             'postrestore'   =>  'postrestore_em_mailbox',
-            'restorerefused'=>  EMAIL_RESTORE_REFUSED,
+            'restorecheck'  =>  'be_email_restore_unavailable',
         ),
     ),
     'endpoint'  =>  array(
@@ -513,7 +517,7 @@ $BACKUP_PLAN = array(
         ),
     ),
 );
-$CYRUS = NULL;
+// Realm of the legacy (no virtdomains) SASL accounts, as in email_account
 define('SASL_DOMAIN', 'example.com');
 
 /* Root-only locations. Working trees, safety copies and MariaDB credential
@@ -537,9 +541,6 @@ if (!function_exists('error_exit')) {
 
 function be_main($argv)
 {
-    // Ugly - should not depend on anything under /var/www/html
-    ini_set('include_path', '/var/www/html:'.ini_get('include_path'));
-
     load_default_timezone();
 
     // Some scripts require programs in /sbin but sudo resets env
@@ -1142,6 +1143,10 @@ function be_restore_dir_mode($iArchiveMode)
 function be_restore_writer($sLevelTag, array $component, $sTarget)
 {
     $BE_RESTORE_USERS = be_restore_users();
+    // A component may name further owners of its own tree (cyrus for the
+    // IMAP spool); they never become the writer of shared root directories
+    if (isset($component['restoreusers']))
+        $BE_RESTORE_USERS = array_merge($BE_RESTORE_USERS, $component['restoreusers']);
 
     $sProbe = (file_exists($sTarget) || is_link($sTarget)) ? $sTarget : dirname($sTarget);
     $lst = @lstat($sProbe);
@@ -1530,37 +1535,6 @@ function load_default_timezone()
         }
     }
     date_default_timezone_set($sDefaultTimezone);
-}
-
-function isPostfixToIssabel2()
-{
-    foreach (file('/etc/imapd.conf') as $s) {
-        if (strpos(trim($s), 'virtdomains: yes') === 0) return TRUE;
-    }
-    return FALSE;
-}
-
-function loadCyrusPassword()
-{
-    global $CYRUS;
-
-    if (is_null($CYRUS)) {
-        $CYRUS = array(
-            'HOST'  =>  'localhost',
-            'PORT'  =>  143,
-            'ADMIN' =>  'cyrus',
-            'PASS'  =>  'palosanto',
-        );
-        /*
-        foreach (file(PASSWD_PATH) as $s) {
-            $regs = NULL;
-            if (preg_match('/^cyrususerpwd\s*=\s*(.+)/', trim($s), $regs)) {
-                $CYRUS['PASS'] = $regs[1];
-            }
-        }*/
-        $passwords = load_keys();
-        if (isset($passwords['cyrususerpwd'])) $CYRUS['PASS'] = $passwords['cyrususerpwd'];
-    }
 }
 
 // Need custom function to load conf file, odd characters choke parse_ini_file()
@@ -2221,6 +2195,15 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
         fwrite(STDERR, "WARN: $sLevelTag: skipped, ".$backupComponent['restorerefused']."\n");
         return TRUE;
     }
+    // Components that need an optional package (email_admin): skipped the same way
+    if (isset($backupComponent['restorecheck'])) {
+        $sWhy = function_exists($backupComponent['restorecheck'])
+            ? $backupComponent['restorecheck']() : 'unimplemented restore check';
+        if (is_string($sWhy)) {
+            fwrite(STDERR, "WARN: $sLevelTag: skipped, $sWhy\n");
+            return TRUE;
+        }
+    }
 
     // Run any custom pre-restore operation
     if (isset($backupComponent['prerestore'])) {
@@ -2812,292 +2795,487 @@ function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
     return TRUE;
 }
 
-// Custom processing before restoring email database. Strictly speaking, all of
-// the database updates are unnecessary, since the sqlite file will be replaced
-// anyway, but all of the old accounts and domains should be deleted in cyrus
-// and postfix configurations.
+/* ---- email (issabel-email_admin) ----------------------------------------
+ *
+ * The email components use the root-owned email_admin libraries, loaded by
+ * absolute path: cyradm.php (IMAP admin client), emailValidate.php (the /D
+ * validators shared with the email helpers) and emailHelper.php (Cyrus admin
+ * password from /etc/issabel.conf, virtdomains). email.db is asterisk-owned:
+ * root only reads it (read-only connection, no journal) and every domain,
+ * account, alias, quota and password from it is validated before it reaches
+ * IMAP, saslpasswd2, postconf or the Cyrus tools. Postfix domains change
+ * through postconf -e like email_account does (the helper verbs insert
+ * email.db rows, which the restored database already holds). Cyrus tools
+ * (EL10 cyrus-imapd 3.8: /usr/sbin/reconstruct, /usr/sbin/cyr_quota) run as
+ * cyrus with argv.
+ */
+
+// Settings of the email restore (overridden by the test suite)
+function be_email_cfg($sKey)
+{
+    static $defaults = array(
+        'lib_dir'   =>  '/usr/share/issabel/libs/email',
+        'db'        =>  '/var/www/db/email.db',
+        'spool'     =>  '/var/spool/imap',
+        'sasldb'    =>  '/etc/sasl2/sasldb2',
+    );
+    $globals = array('lib_dir' => 'BE_EMAIL_LIB_DIR', 'db' => 'BE_EMAIL_DB',
+        'spool' => 'BE_EMAIL_SPOOL', 'sasldb' => 'BE_EMAIL_SASLDB');
+    return isset($GLOBALS[$globals[$sKey]]) ? $GLOBALS[$globals[$sKey]] : $defaults[$sKey];
+}
+
+function be_email_tool($sTool)
+{
+    static $defaults = array(
+        'postconf'      =>  '/usr/sbin/postconf',
+        'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
+        'reconstruct'   =>  '/usr/sbin/reconstruct',
+        'cyr_quota'     =>  '/usr/sbin/cyr_quota',
+        'systemctl'     =>  '/usr/bin/systemctl',
+    );
+    return isset($GLOBALS['BE_EMAIL_TOOLS'][$sTool]) ? $GLOBALS['BE_EMAIL_TOOLS'][$sTool] : $defaults[$sTool];
+}
+
+/**
+ * Reason why the email restore cannot run, or NULL when the email_admin
+ * libraries are installed: regular files (no symlinks) in a directory, all
+ * owned by root (the running user in the test suite) and not writable by
+ * group or others.
+ */
+function be_email_restore_unavailable()
+{
+    $sDir = be_email_cfg('lib_dir');
+    if (!file_exists($sDir.'/cyradm.php') && !is_link($sDir.'/cyradm.php'))
+        return "issabel-email_admin is not installed ($sDir/cyradm.php not found)";
+    $iUid = function_exists('posix_geteuid') ? posix_geteuid() : 0;
+    clearstatcache();
+    foreach (array('', '/cyradm.php', '/emailHelper.php', '/emailValidate.php',
+        '/emailTransport.php', '/sieve-php.lib.php') as $sFile) {
+        $sPath = $sDir.$sFile;
+        $st = @lstat($sPath);
+        if ($st === FALSE || is_link($sPath) || (($sFile === '') ? !is_dir($sPath) : !is_file($sPath))
+            || ($st['uid'] != 0 && $st['uid'] != $iUid) || ($st['mode'] & 0022)) {
+            return "email_admin library $sPath is missing or not a root-owned path writable only by root";
+        }
+    }
+    return NULL;
+}
+
+// Load the email_admin libraries; FALSE (with the reason) when unavailable
+function be_email_lib($sLevelTag)
+{
+    $sWhy = be_email_restore_unavailable();
+    if (is_string($sWhy)) {
+        fwrite(STDERR, "ERR: $sLevelTag: $sWhy\n");
+        return FALSE;
+    }
+    require_once be_email_cfg('lib_dir').'/emailHelper.php';
+    return TRUE;
+}
+
+// email.db opened read-only (root never writes the asterisk-owned file)
+function be_email_db()
+{
+    $iFlags = defined('Pdo\Sqlite::ATTR_OPEN_FLAGS')
+        ? constant('Pdo\Sqlite::ATTR_OPEN_FLAGS') : constant('PDO::SQLITE_ATTR_OPEN_FLAGS');
+    $iReadOnly = defined('Pdo\Sqlite::OPEN_READONLY')
+        ? constant('Pdo\Sqlite::OPEN_READONLY') : constant('PDO::SQLITE_OPEN_READONLY');
+    $conn = new PDO('sqlite:'.be_email_cfg('db'), NULL, NULL, array($iFlags => $iReadOnly));
+    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    return $conn;
+}
+
+// A value from email.db made safe for the log (control characters escaped)
+function be_email_show($s)
+{
+    return json_encode(is_scalar($s) ? (string)$s : gettype($s),
+        JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
+// SASL password rules of email_account (email_read_stdin_secret)
+function be_email_valid_password($s)
+{
+    return is_string($s) && $s !== '' && strlen($s) <= 1024 && !preg_match('/[\x00\r\n]/', $s);
+}
+
+/**
+ * Validated account row: the mailbox name as stored in accountuser.username
+ * (user@domain with virtual domains) and its domain. FALSE when anything is
+ * invalid or the account does not belong to $sDomain.
+ */
+function be_email_valid_account_row($sUser, $sDomain, $bVirt)
+{
+    if (!is_string($sUser) || !email_valid_domain($sDomain) || !email_valid_account($sUser, $bVirt))
+        return FALSE;
+    if ($bVirt && substr($sUser, strrpos($sUser, '@') + 1) !== $sDomain) return FALSE;
+    return TRUE;
+}
+
+// SASL user name of an alias (rule of email_account ea_sasl_delete)
+function be_email_valid_alias($s)
+{
+    return is_string($s) && (email_valid_account($s, TRUE) || email_valid_user($s));
+}
+
+/**
+ * Add and remove domains in virtual_mailbox_domains (virtdomains) or
+ * mydomain2 (legacy) with postconf -e, then reload Postfix (same as
+ * email_account). The domains were validated by the caller.
+ */
+function be_email_postfix_domains($sLevelTag, array $add, array $remove, $bVirt)
+{
+    $sKey = $bVirt ? 'virtual_mailbox_domains' : 'mydomain2';
+    $output = NULL;
+    if (be_run(array(be_email_tool('postconf'), '-n', '-h', $sKey), $output) != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to read $sKey from main.cf\n");
+        return FALSE;
+    }
+    $old = array_values(array_unique(preg_split('/[\s,]+/', trim(implode("\n", $output)), -1, PREG_SPLIT_NO_EMPTY)));
+    $new = array_values(array_diff(array_unique(array_merge($old, $add)), $remove));
+    if ($new === $old) return TRUE;
+    if (be_run(array(be_email_tool('postconf'), '-e', $sKey.'='.implode(',', $new)), $output) != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to update $sKey in main.cf\n");
+        return FALSE;
+    }
+    if (be_run(array(be_email_tool('systemctl'), 'try-reload-or-restart', 'postfix.service'), $output) != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// sasldb2 holds the account passwords: root:mail 0640 (as email_account)
+function be_email_fix_sasldb()
+{
+    $sDb = be_email_cfg('sasldb');
+    clearstatcache();
+    if (!is_file($sDb) || is_link($sDb)) return;
+    $gr = function_exists('posix_getgrnam') ? posix_getgrnam('mail') : FALSE;
+    if (is_array($gr) && filegroup($sDb) !== $gr['gid']) @lchgrp($sDb, $gr['gid']);
+    if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
+}
+
+// saslpasswd2 -p -c [-u realm] -- NAME, password on stdin
+function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
+{
+    $output = NULL;
+    $retval = be_run(array_merge(array(be_email_tool('saslpasswd2'), '-p', '-c'),
+        $bVirt ? array() : array('-u', SASL_DOMAIN), array('--', $sName)),
+        $output, array('input' => $sPassword));
+    be_email_fix_sasldb();
+    if ($retval != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to create SASL user $sName ($retval)\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Logged-in cyradm (retried while Cyrus starts), or FALSE
+function be_email_imap_login($sLevelTag, $iAttempts = 1)
+{
+    $cfg = email_cyrus_config();
+    if (is_null($cfg)) {
+        fwrite(STDERR, "ERR: $sLevelTag: Cyrus admin password (cyrususerpwd) is not configured in /etc/issabel.conf\n");
+        return FALSE;
+    }
+    for ($i = 0; $i < $iAttempts; $i++) {
+        if ($i > 0) sleep(1);
+        $cyr = new cyradm($cfg, email_transport_for('imap_transport_factory'));
+        if ($cyr->imap_login()) return $cyr;
+    }
+    fwrite(STDERR, "ERR: $sLevelTag: failed to login to IMAP: ".$cyr->getMessage()."\n");
+    return FALSE;
+}
+
+/**
+ * Custom processing before restoring the email database: delete the accounts
+ * (mailboxes, SASL users) and Postfix domains of the current email.db. The
+ * database file itself is replaced by the restore, so it is not modified.
+ */
 function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
+    if (!be_email_lib($sLevelTag)) return FALSE;
     $bSuccess = TRUE;
+    $bVirt = email_virtdomains();
 
-    loadCyrusPassword();
-
-    require_once('libs/cyradm.php');
-
-    // Connect to IMAP before doing anything else
-    $cyr_conn = new cyradm;
-    if (!$cyr_conn->imap_login()) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to login to IMAP\n");
-        return FALSE;
-    }
-
-    $bPostfixIssabel2 = isPostfixToIssabel2();
-
-    // Remove all current accounts of all known domains
-    $removedDomains = array();
-    $conn = NULL;
+    $domains = array();
     try {
-        $conn = new PDO('sqlite:/var/www/db/email.db');
-        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-        $sthListAccounts = $conn->prepare(
-            'SELECT username, password, id_domain, quota FROM accountuser '.
-            'WHERE id_domain = ? ORDER BY username');
-        $sthListAliases = $conn->prepare(
-            'SELECT alias FROM virtual WHERE username = ? ORDER BY alias');
-        $sthDeleteAccount = $conn->prepare('DELETE FROM accountuser WHERE username = ?');
-        $sthDeleteAccountDomain = $conn->prepare('DELETE FROM accountuser WHERE id_domain = ?');
-        $sthDeleteAliases = $conn->prepare('DELETE FROM virtual WHERE username = ?');
-        $sthDeleteDomain = $conn->prepare('DELETE FROM domain WHERE id = ?');
-
-        // Query and list all domains
-        $sth = $conn->query('SELECT id, domain_name FROM domain ORDER BY domain_name');
-        $domainList = $sth->fetchAll(PDO::FETCH_ASSOC);
-        foreach ($domainList as $domain) {
-            $sthListAccounts->execute(array($domain['id']));
-            $accountList = $sthListAccounts->fetchAll(PDO::FETCH_ASSOC);
-            $bAccountsRemoved = TRUE;
-            foreach ($accountList as $account) {
-                // Query any aliases for the account, and delete them
-                $sthListAliases->execute(array($account['username']));
-                $aliasList = $sthListAliases->fetchAll(PDO::FETCH_COLUMN);
-                $sthDeleteAliases->execute(array($account['username']));
-
-                // Delete account and associated mailbox
-                $sthDeleteAccount->execute(array($account['username']));
-                if (!$cyr_conn->deletemb('user/'.$account['username'])) {
-                    fwrite(STDERR, "ERR: $sLevelTag: failed to delete mailbox for username ".
-                        $account['username'].' - '.$cyr_conn->getMessage()."\n");
-                    $bSuccess = FALSE;
-                    $bAccountsRemoved = FALSE;
-                    break;
-                }
-
-                // Remove sasl passwords linked to aliases
-                if (!$bPostfixIssabel2 && count($aliasList) <= 0)
-                    $aliasList[] = $account['username'].'@'.SASL_DOMAIN;
-                foreach ($aliasList as $sAlias) {
-                    $output = NULL;
-                    $retval = be_run(array('/usr/sbin/saslpasswd2', '-d', '--', $sAlias), $output);
-                    if ($retval != 0) {
-                        fwrite(STDERR, "ERR: $sLevelTag: failed to delete alias ".
-                            $sAlias.' for username '.$account['username']."\n");
-                        $bSuccess = FALSE;
-                        $bAccountsRemoved = FALSE;
-                    }
-                }
+        $conn = be_email_db();
+        $sthAccounts = $conn->prepare('SELECT username FROM accountuser WHERE id_domain = ? ORDER BY username');
+        $sthAliases = $conn->prepare('SELECT alias FROM virtual WHERE username = ? ORDER BY alias');
+        foreach ($conn->query('SELECT id, domain_name FROM domain ORDER BY domain_name')->fetchAll(PDO::FETCH_ASSOC) as $d) {
+            $sthAccounts->execute(array($d['id']));
+            $accounts = array();
+            foreach ($sthAccounts->fetchAll(PDO::FETCH_COLUMN) as $sUser) {
+                $sthAliases->execute(array($sUser));
+                $accounts[] = array($sUser, $sthAliases->fetchAll(PDO::FETCH_COLUMN));
             }
-
-            if (!$bAccountsRemoved) {
-                fwrite(STDERR, "ERR: $sLevelTag: could not remove all accounts from domain ".
-                    $domain['domain_name'].", skipping remove...\n");
-                break;
-            }
-            $sthDeleteAccountDomain->execute(array($domain['id']));
-            $sthDeleteDomain->execute(array($domain['id']));
-            $removedDomains[] = $domain['domain_name'];
+            $domains[] = array($d['domain_name'], $accounts);
         }
+        $sthAccounts = $sthAliases = $conn = NULL;
     } catch (PDOException $e) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to remove old domains - ".$e->getMessage()."\n");
+        fwrite(STDERR, "ERR: $sLevelTag: failed to read the current domains - ".$e->getMessage()."\n");
         return FALSE;
     }
+    if (count($domains) <= 0) return TRUE;
 
-    // Remove domains from /etc/postfix/main.cf and reload postfix.
-    if (count($removedDomains) > 0) {
-        $sDomainKey = $bPostfixIssabel2 ? 'virtual_mailbox_domains' : 'mydomain2';
-        $postfixConf = file('/etc/postfix/main.cf');
-        if ($postfixConf === FALSE) {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to load /etc/postfix/main.cf for domain update\n");
+    $cyr = be_email_imap_login($sLevelTag);
+    if ($cyr === FALSE) return FALSE;
+
+    $removedDomains = array();
+    foreach ($domains as $d) {
+        list($sDomain, $accounts) = $d;
+        if (!email_valid_domain($sDomain)) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid domain ".be_email_show($sDomain)." in email.db, not removed\n");
             $bSuccess = FALSE;
-        } else {
-            $bUpdated = FALSE;
-            foreach (array_keys($postfixConf) as $i) {
-                $regs = NULL;
-                if (preg_match('/^(\w+)\s*=\s*(.*)/', rtrim($postfixConf[$i]), $regs)) {
-                    if ($regs[1] == $sDomainKey) {
-                        $oldDomainList = preg_split('/,\s*/', $regs[2]);
-                        $newDomainList = array_diff($oldDomainList, $removedDomains);
-                        $postfixConf[$i] = $sDomainKey.' = '.implode(',', $newDomainList)."\n";
-                        $bUpdated = (count($oldDomainList) != count($newDomainList));
-                    }
-                }
+            continue;
+        }
+        $bAccountsRemoved = TRUE;
+        foreach ($accounts as $a) {
+            list($sUser, $aliasList) = $a;
+            if (!be_email_valid_account_row($sUser, $sDomain, $bVirt)) {
+                fwrite(STDERR, "ERR: $sLevelTag: invalid account ".be_email_show($sUser)." in email.db, not removed\n");
+                $bSuccess = $bAccountsRemoved = FALSE;
+                continue;
             }
-            if ($bUpdated) {
-                if (FALSE === file_put_contents('/etc/postfix/main.cf', $postfixConf)) {
-                    fwrite(STDERR, "ERR: $sLevelTag: failed to write /etc/postfix/main.cf for domain update\n");
+            if (!$cyr->deletemb('user/'.$sUser)) {
+                fwrite(STDERR, "ERR: $sLevelTag: failed to delete mailbox for username $sUser - ".$cyr->getMessage()."\n");
+                $bSuccess = $bAccountsRemoved = FALSE;
+                continue;
+            }
+            if (!$bVirt && count($aliasList) <= 0) $aliasList[] = $sUser.'@'.SASL_DOMAIN;
+            foreach ($aliasList as $sAlias) {
+                if (!be_email_valid_alias($sAlias)) {
+                    fwrite(STDERR, "ERR: $sLevelTag: invalid alias ".be_email_show($sAlias)." of $sUser in email.db, not removed\n");
                     $bSuccess = FALSE;
-                } else {
-                    $output = NULL;
-                    $retval = be_run(array('/usr/sbin/postfix', 'reload'), $output);
-                    if ($retval != 0) {
-                        fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update ($retval)\n");
-                        $bSuccess = FALSE;
-                    }
+                    continue;
+                }
+                $output = NULL;
+                if (be_run(array(be_email_tool('saslpasswd2'), '-d', '--', $sAlias), $output) != 0) {
+                    fwrite(STDERR, "ERR: $sLevelTag: failed to delete SASL user $sAlias for username $sUser\n");
+                    $bSuccess = $bAccountsRemoved = FALSE;
                 }
             }
         }
+        if ($bAccountsRemoved) {
+            $removedDomains[] = $sDomain;
+        } else {
+            fwrite(STDERR, "ERR: $sLevelTag: could not remove all accounts from domain $sDomain, domain kept\n");
+        }
     }
+    $cyr->imap_logout();
 
-    $cyr_conn->imap_logout();
+    if (count($removedDomains) > 0 && !be_email_postfix_domains($sLevelTag, array(), $removedDomains, $bVirt))
+        $bSuccess = FALSE;
     return $bSuccess;
 }
 
+/**
+ * Validated domains and accounts of the (restored) email.db:
+ * array(domains, accounts) where accounts are array(username, password,
+ * quota, domain); FALSE when the database cannot be read. Refused entries
+ * are reported and counted in $iRefused.
+ */
+function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
+{
+    $iRefused = 0;
+    try {
+        $conn = be_email_db();
+        $domainRows = $conn->query('SELECT domain_name FROM domain ORDER BY domain_name')->fetchAll(PDO::FETCH_COLUMN);
+        $accountRows = $conn->query(
+            'SELECT a.username, a.password, a.quota, d.domain_name '.
+            'FROM accountuser AS a, domain AS d WHERE d.id = a.id_domain ORDER BY a.username')->fetchAll(PDO::FETCH_ASSOC);
+        $conn = NULL;
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to query the restored domains or accounts - ".$e->getMessage()."\n");
+        return FALSE;
+    }
+    $domains = array();
+    foreach ($domainRows as $sDomain) {
+        if (email_valid_domain($sDomain)) {
+            $domains[] = $sDomain;
+        } else {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid domain ".be_email_show($sDomain)." in the restored email.db, skipped\n");
+            $iRefused++;
+        }
+    }
+    $accounts = array();
+    foreach ($accountRows as $a) {
+        $sQuota = is_null($a['quota']) ? '' : (string)$a['quota'];
+        if (!in_array($a['domain_name'], $domains, TRUE)
+            || !be_email_valid_account_row($a['username'], $a['domain_name'], $bVirt)) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid account ".be_email_show($a['username'])." in the restored email.db, skipped\n");
+            $iRefused++;
+        } elseif (!email_valid_quota($sQuota)) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid quota ".be_email_show($sQuota)." of {$a['username']}, skipped\n");
+            $iRefused++;
+        } else {
+            $accounts[] = array($a['username'], $a['password'], $sQuota, $a['domain_name']);
+        }
+    }
+    return array($domains, $accounts);
+}
 
-
-// Custom processing after restoring email database.
+// Custom processing after restoring email database: domains, SASL users and mailboxes
 function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    global $CYRUS;
-    $bSuccess = TRUE;
-
-    loadCyrusPassword();
-
-    require_once('libs/cyradm.php');
-
-    // Connect to IMAP before doing anything else
-    $cyr_conn = new cyradm;
-    if (!$cyr_conn->imap_login()) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to login to IMAP\n");
-        return FALSE;
-    }
-
-    $bPostfixIssabel2 = isPostfixToIssabel2();
-
-    // Load all of the required domains and accounts
-    $domainList = array(); $accountList = array();
-    try {
-        $conn = new PDO('sqlite:/var/www/db/email.db');
-        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-
-        $sth = $conn->query('SELECT domain_name FROM domain ORDER BY domain_name');
-        $domainList = $sth->fetchAll(PDO::FETCH_COLUMN);
-
-        $sth = $conn->query(
-            'SELECT a.username, a.password, a.quota, d.domain_name '.
-            'FROM accountuser AS a, domain AS d WHERE d.id = a.id_domain');
-        $accountList = $sth->fetchAll(PDO::FETCH_ASSOC);
-
-        $sth = NULL; $conn = NULL;
-    } catch (PDOException $e) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to query new domains or accounts - ".$e->getMessage()."\n");
-        return FALSE;
-    }
+    if (!be_email_lib($sLevelTag)) return FALSE;
+    $bVirt = email_virtdomains();
+    $iRefused = 0;
+    $r = be_email_load_restored($sLevelTag, $bVirt, $iRefused);
+    if ($r === FALSE) return FALSE;
+    list($domainList, $accountList) = $r;
+    $bSuccess = ($iRefused == 0);
 
     // Create all of the new domains and reload postfix
-    if (count($domainList) > 0) {
-        $sDomainKey = $bPostfixIssabel2 ? 'virtual_mailbox_domains' : 'mydomain2';
-        $postfixConf = file('/etc/postfix/main.cf');
-        if ($postfixConf === FALSE) {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to load /etc/postfix/main.cf for domain update\n");
-            $bSuccess = FALSE;
-        } else {
-            $bUpdated = FALSE;
-            $bKeyExists = FALSE;
-            foreach (array_keys($postfixConf) as $i) {
-                $regs = NULL;
-                if (preg_match('/^(\w+)\s*=\s*(.*)/', rtrim($postfixConf[$i]), $regs)) {
-                    if ($regs[1] == $sDomainKey) {
-                        $bKeyExists = TRUE;
-                        $oldDomainList = preg_split('/,\s*/', $regs[2]);
-                        $newDomainList = array_unique(array_merge($oldDomainList, $domainList));
-                        $postfixConf[$i] = $sDomainKey.' = '.implode(',', $newDomainList)."\n";
-                        $bUpdated = (count($oldDomainList) != count($newDomainList));
-                    }
-                }
-            }
-            if (!$bKeyExists) {
-                $postfixConf[] = $sDomainKey.' = '.implode(',', $domainList)."\n";
-                $bUpdated = TRUE;
-            }
-            if ($bUpdated) {
-                if (FALSE === file_put_contents('/etc/postfix/main.cf', $postfixConf)) {
-                    fwrite(STDERR, "ERR: $sLevelTag: failed to write /etc/postfix/main.cf for domain update\n");
-                    $bSuccess = FALSE;
-                } else {
-                    $output = NULL;
-                    $retval = be_run(array('/usr/sbin/postfix', 'reload'), $output);
-                    if ($retval != 0) {
-                        fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update ($retval)\n");
-                        $bSuccess = FALSE;
-                    }
-                }
-            }
-        }
-    }
+    if (count($domainList) > 0 && !be_email_postfix_domains($sLevelTag, $domainList, array(), $bVirt))
+        $bSuccess = FALSE;
+    if (count($accountList) <= 0) return $bSuccess;
+
+    $cyr = be_email_imap_login($sLevelTag);
+    if ($cyr === FALSE) return FALSE;
 
     // Create all the new accounts inside the domains
-    foreach ($accountList as $account) {
-        $emailFields = explode('@', $account['username']);
-        $sEmail = $emailFields[0].'@'.$account['domain_name'];
-
-        // Assign password for new user (through stdin, never argv)
-        $output = NULL;
-        $retval = be_run(array_merge(array('/usr/sbin/saslpasswd2', '-c'),
-            $bPostfixIssabel2
-                ? array('--', $sEmail)
-                : array('-u', SASL_DOMAIN, '--', $account['username'])),
-            $output, array('input' => $account['password']."\n"));
-        if ($retval != 0) {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to create account $sEmail ($retval)\n");
+    foreach ($accountList as $a) {
+        list($sUser, $sPassword, $sQuota) = $a;
+        if (!be_email_valid_password($sPassword)) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid password of $sUser in the restored email.db, account skipped\n");
             $bSuccess = FALSE;
-        } else {
-            // Create mailbox for user
-            $userpath = 'user/'.$account['username'];
-            if (!$cyr_conn->createmb($userpath)) {
-                fwrite(STDERR, "ERR: $sLevelTag: failed to create user {$account['username']}: ".$cyr_conn->getMessage()."\n");
-                $bSuccess = FALSE;
-            } elseif (!$cyr_conn->setacl($userpath, $CYRUS['ADMIN'], 'lrswipcda')) {
-                fwrite(STDERR, "ERR: $sLevelTag: failed to set ACL on user {$account['username']}: ".$cyr_conn->getMessage()."\n");
-                $bSuccess = FALSE;
-            } elseif (!$cyr_conn->setmbquota($userpath, $account['quota'])) {
-                fwrite(STDERR, "ERR: $sLevelTag: failed to set quota on user {$account['username']}: ".$cyr_conn->getMessage()."\n");
-                $bSuccess = FALSE;
-            }
+            continue;
+        }
+        if (!be_email_sasl_set($sLevelTag, $sUser, $sPassword, $bVirt)) {
+            $bSuccess = FALSE;
+            continue;
+        }
+        $sMailbox = 'user/'.$sUser;
+        if (!$cyr->createmb($sMailbox)) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to create user $sUser: ".$cyr->getMessage()."\n");
+            $bSuccess = FALSE;
+        } elseif (!$cyr->setacl($sMailbox, $cyr->admin, 'lrswipcda')) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to set ACL on user $sUser: ".$cyr->getMessage()."\n");
+            $bSuccess = FALSE;
+        } elseif (!$cyr->setmbquota($sMailbox, $sQuota)) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to set quota on user $sUser: ".$cyr->getMessage()."\n");
+            $bSuccess = FALSE;
         }
     }
-
-    $cyr_conn->imap_logout();
+    $cyr->imap_logout();
     return $bSuccess;
 }
 
-// Custom processing after restoring email mailboxes
+/**
+ * cyrus.header files of the restored spool that may be registered in
+ * mailboxes.db: mailboxes stored by id (uuid/H/H/UUID, Cyrus >= 3.6) and
+ * legacy hashed directories (el7/el8 Cyrus 2.4/3.0) of the default domain or
+ * of a validated domain. Symlinks are not followed; paths with control
+ * characters are skipped.
+ */
+function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
+{
+    $headers = array();
+    if (!is_dir($sSpool) || is_link($sSpool)) return $headers;
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($sSpool, FilesystemIterator::SKIP_DOTS | FilesystemIterator::CURRENT_AS_FILEINFO));
+    foreach ($it as $f) {
+        if ($f->getFilename() !== 'cyrus.header' || $f->isLink() || !$f->isFile()) continue;
+        $sRel = substr($f->getPathname(), strlen($sSpool) + 1);
+        $regs = NULL;
+        $bOk = !preg_match('/[\x00-\x1f\x7f]/', $sRel) && (
+            preg_match('#^uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
+            || preg_match('#^(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
+            || (preg_match('#^domain/[^/]/([^/]+)/.+/cyrus\.header$#D', $sRel, $regs)
+                && in_array($regs[1], $domains, TRUE)));
+        if ($bOk) {
+            $headers[] = $f->getPathname();
+        } else {
+            fwrite(STDERR, "WARN: $sLevelTag: mailbox ".be_email_show(dirname($sRel))." not registered (not an account of email.db)\n");
+        }
+    }
+    sort($headers, SORT_STRING);
+    return $headers;
+}
+
+// Cyrus is stopped while its spool and /var/lib/imap/domain are replaced
+function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
+{
+    $output = NULL;
+    if (be_run(array(be_email_tool('systemctl'), 'stop', 'cyrus-imapd.service'), $output) != 0)
+        fwrite(STDERR, "WARN: $sLevelTag: failed to stop cyrus-imapd before the mailbox restore\n");
+    return TRUE;
+}
+
+/**
+ * Custom processing after restoring email mailboxes. The restored spool may
+ * come from an el7/el8 system (Cyrus 2.4/3.0, legacy hashed directories,
+ * older cyrus.index versions) while EL10 cyrus-imapd 3.8 stores new mailboxes
+ * by id (mailbox_legacy_dirs: no) and keeps mailboxes.db in /var/lib/imap,
+ * which is not in the backup. So, with Cyrus stopped and as cyrus:
+ *  1. reconstruct -P on every restored cyrus.header (re)creates the
+ *     mailboxes.db records with the path where the mailbox really is (it
+ *     replaces the empty mailboxes postrestore_em_db created by id);
+ *  2. reconstruct -r -f -V max per account rebuilds the indexes from the
+ *     message files and upgrades them to the current index version;
+ * then Cyrus is started, quota and admin ACL are set again from email.db
+ * (the quota database is not in the backup) and cyr_quota -f recounts usage.
+ */
 function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $bSuccess = TRUE;
+    $output = NULL;
+    $sStart = array(be_email_tool('systemctl'), 'start', 'cyrus-imapd.service');
+    if (!be_email_lib($sLevelTag)) {
+        be_run($sStart, $output);
+        return FALSE;
+    }
+    $bVirt = email_virtdomains();
+    $iRefused = 0;
+    $r = be_email_load_restored($sLevelTag, $bVirt, $iRefused);
+    if ($r === FALSE) {
+        be_run($sStart, $output);
+        return FALSE;
+    }
+    list($domainList, $accountList) = $r;
 
-    // Query all users of all domains and reconstruct mailboxes
-    try {
-        $conn = new PDO('sqlite:/var/www/db/email.db');
-        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        foreach ($conn->query('SELECT a.username, d.domain_name FROM accountuser AS a, domain AS d WHERE d.id = a.id_domain') as $row) {
-            $fields = explode('@', $row['username']);
-            if (count($fields) > 1) {
-                $username = $fields[0].'@'.$row['domain_name'];
-                $output = NULL;
-                $retval = be_run(be_user_argv('cyrus', array('/usr/lib/cyrus-imapd/reconstruct',
-                    '-r', '-f', "user/$username")), $output);
-                if ($retval != 0) {
-                    fwrite(STDERR, "ERR: $sLevelTag: failed to reconstruct mailbox for user $username\n");
-                    $bSuccess = FALSE;
-                }
-            }
+    // 1. register the restored mailboxes
+    $headers = be_email_spool_headers($sLevelTag, rtrim(be_email_cfg('spool'), '/'), $domainList);
+    foreach (array_chunk($headers, 100) as $chunk) {
+        if (be_run(be_user_argv('cyrus', array_merge(array(be_email_tool('reconstruct'), '-P'), $chunk)), $output) != 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to register restored mailboxes in mailboxes.db\n");
+            $bSuccess = FALSE;
         }
-        $conn = NULL;
-    } catch (PDOException $e) {
-        fwrite(STDERR, "WARN: $sLevelTag: failed to query list of usernames and domains\n");
+    }
+
+    // 2. rebuild and upgrade the indexes of every account
+    foreach ($accountList as $a) {
+        if (be_run(be_user_argv('cyrus', array(be_email_tool('reconstruct'), '-r', '-f', '-V', 'max',
+            'user/'.$a[0])), $output) != 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to reconstruct mailbox for user {$a[0]}\n");
+            $bSuccess = FALSE;
+        }
+    }
+
+    if (be_run($sStart, $output) != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to start cyrus-imapd after the mailbox restore\n");
         return FALSE;
     }
 
-    // Fix quota usage for all the mailboxes
-    $output = NULL;
-    $retval = be_run(be_user_argv('cyrus', array('/usr/lib/cyrus-imapd/quota', '-f')), $output);
-    if ($retval != 0) {
+    // 3. quota roots and admin ACL from email.db, then recount usage
+    if (count($accountList) > 0) {
+        $cyr = be_email_imap_login($sLevelTag, 10);
+        if ($cyr === FALSE) return FALSE;
+        foreach ($accountList as $a) {
+            $sMailbox = 'user/'.$a[0];
+            if (!$cyr->setacl($sMailbox, $cyr->admin, 'lrswipcda') || !$cyr->setmbquota($sMailbox, $a[2])) {
+                fwrite(STDERR, "ERR: $sLevelTag: failed to set ACL/quota on user {$a[0]}: ".$cyr->getMessage()."\n");
+                $bSuccess = FALSE;
+            }
+        }
+        $cyr->imap_logout();
+    }
+    if (be_run(be_user_argv('cyrus', array(be_email_tool('cyr_quota'), '-f')), $output) != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to repair quotas for mailboxes\n");
         $bSuccess = FALSE;
     }
-
-    be_run(array('systemctl', 'restart', 'cyrus-imapd'), $output);
-
     return $bSuccess;
 }
 
