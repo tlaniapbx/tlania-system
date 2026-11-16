@@ -11,10 +11,10 @@ BuildArch: noarch
 # %%pre: rpm -q; %%post: issabel-menumerge, issabel-dbprocess
 Requires(pre): coreutils
 Requires(pre): rpm
-Requires(post): issabel-framework >= 5.0.0-1
+Requires(post): issabel-framework >= 5.0.0-7
 Requires(post): coreutils
-Requires(preun): issabel-framework >= 5.0.0-1
-Requires: issabel-framework >= 5.0.0-1
+Requires(preun): issabel-framework >= 5.0.0-7
+Requires: issabel-framework >= 5.0.0-7
 Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
 Obsoletes: elastix-system
