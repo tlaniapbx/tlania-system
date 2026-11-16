@@ -135,6 +135,7 @@ $LOGS = array(
     'saslpasswd2' => "$SCRATCH/saslpasswd2.log",
     'reconstruct' => "$SCRATCH/reconstruct.log",
     'cyr_quota'   => "$SCRATCH/cyr_quota.log",
+    'cyr_expire'  => "$SCRATCH/cyr_expire.log",
     'systemctl'   => "$SCRATCH/systemctl.log",
 );
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf '%s\\n' \"RUNUSER \$*\" >> \"$SCRATCH/runuser.log\"\n"
@@ -147,11 +148,21 @@ file_put_contents("$stubDir/postconf", "#!/bin/bash\n"
     ."[ \"\$1\" = -n ] && cat \"$SCRATCH/postconf.state\"\nexit 0\n");
 file_put_contents("$stubDir/saslpasswd2", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n';"
     ." printf 'STDIN [%s]\\n' \"\$(cat; printf x)\"; } >> \"$SCRATCH/saslpasswd2.log\"\nexit 0\n");
-foreach (array('reconstruct', 'cyr_quota', 'systemctl') as $c) {
+// cyr_expire: notes whether Cyrus was already stopped when it ran
+file_put_contents("$stubDir/cyr_expire", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\";"
+    ." grep -q '\\[stop\\]' \"$SCRATCH/systemctl.log\" 2>/dev/null && printf ' AFTER_STOP'; printf '\\n'; }"
+    ." >> \"$SCRATCH/cyr_expire.log\"\nexit 0\n");
+foreach (array('reconstruct', 'systemctl') as $c) {
     file_put_contents("$stubDir/$c", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
         ." >> \"$SCRATCH/$c.log\"\nexit 0\n");
 }
-foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'reconstruct', 'cyr_quota', 'systemctl') as $c)
+/* cyr_quota: fails per the mode in cyr_quota.fail: "global" (only the run
+ * without mailbox arguments fails, as with a dangling DELETED.* mailbox) or
+ * "all" */
+file_put_contents("$stubDir/cyr_quota", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
+    ." >> \"$SCRATCH/cyr_quota.log\"\nm=\$(cat \"$SCRATCH/cyr_quota.fail\" 2>/dev/null)\n"
+    ."[ \"\$m\" = all ] && exit 1\n[ \"\$m\" = global ] && [ \$# -le 1 ] && exit 1\nexit 0\n");
+foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'reconstruct', 'cyr_quota', 'cyr_expire', 'systemctl') as $c)
     chmod("$stubDir/$c", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 
@@ -191,10 +202,18 @@ $bCyrusWriter = TRUE;
 foreach ($plan['em_mailbox']['components'] as $c)
     $bCyrusWriter = $bCyrusWriter && isset($c['restoreusers']) && $c['restoreusers'] === array('cyrus');
 check($bCyrusWriter, 'IMAP spool and /var/lib/imap are restored as cyrus');
+$bPrivate = TRUE;
+foreach ($plan['em_mailbox']['components'] as $c) $bPrivate = $bPrivate && !empty($c['private']);
+check($bPrivate, 'IMAP spool and /var/lib/imap are private trees (0600 files / 0700 dirs)');
+$bShared = TRUE;
+foreach ($GLOBALS['BACKUP_PLAN'] as $sGroup => $group) foreach ($group as $sComp => $comp)
+    if ($sComp != 'em_mailbox') foreach ($comp['components'] as $c) $bShared = $bShared && empty($c['private']);
+check($bShared, 'no other component is restored as a private tree');
 
 $GLOBALS['BE_EMAIL_TOOLS'] = array(
     'postconf' => "$stubDir/postconf", 'saslpasswd2' => "$stubDir/saslpasswd2",
     'reconstruct' => "$stubDir/reconstruct", 'cyr_quota' => "$stubDir/cyr_quota",
+    'cyr_expire' => "$stubDir/cyr_expire",
     'systemctl' => "$stubDir/systemctl",
 );
 $GLOBALS['BE_EMAIL_DB'] = "$SCRATCH/email.db";
@@ -269,7 +288,16 @@ make_email_db("$SCRATCH/email.db", array(
         array(1, 'erin@example.com', 'pw', -1),          // invalid quota
         array(2, "mal@evil.com\nmydestination = attacker.org", 'pw', 100),
         array(5, 'frank@other.net', 'fr4nk', 0),
-    ), array());
+        array(1, "z\xff@example.com", 'pw', 100),     // not UTF-8
+        array(1, '../../etc@example.com', 'pw', 100), // traversal
+    ), array(
+        array('alice@example.com', 'alice@example.com'),
+        array('alice@example.com', '-x'),
+        array('alice@example.com', "al\nias@example.com"),
+        array('frank@other.net', 'frank@other.net'),
+        array("bob@example.com\r\nA1 DELETE user/victim", 'bob@example.com'),
+    ));
+chmod("$SCRATCH/email.db", 0640);
 reset_logs();
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
 $dummy = array();
@@ -299,6 +327,24 @@ check(strpos($imap, 'victim') === FALSE && strpos($imap, 'bob') === FALSE && str
     && strpos($imap, 'carol') === FALSE && strpos($imap, 'erin') === FALSE,
     'hostile names never reach the IMAP command stream');
 check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE, 'IMAP admin password read from issabel.conf');
+// refused rows are removed from the restored email.db (as its owner, asterisk)
+$db = new PDO('sqlite:'.$SCRATCH.'/email.db');
+$left = array(
+    'domain' => $db->query('SELECT domain_name FROM domain ORDER BY domain_name')->fetchAll(PDO::FETCH_COLUMN),
+    'accountuser' => $db->query('SELECT username FROM accountuser ORDER BY username')->fetchAll(PDO::FETCH_COLUMN),
+    'virtual' => $db->query("SELECT username || ' ' || alias FROM virtual ORDER BY id")->fetchAll(PDO::FETCH_COLUMN),
+);
+$db = NULL;
+check($left['domain'] === array('example.com', 'other.net'), 'refused domains are deleted from the restored email.db');
+check($left['accountuser'] === array('alice@example.com', 'frank@other.net'),
+    'refused accounts (hostile names, traversal, non-UTF-8, bad quota/password, refused domain) are deleted');
+check($left['virtual'] === array('alice@example.com alice@example.com', 'frank@other.net frank@other.net'),
+    'aliases that are invalid or belong to refused accounts are deleted');
+check(preg_match('/RUNUSER -u asterisk -- \S*php\S* /', read_log($LOGS['runuser'])) === 1,
+    'the restored email.db is rewritten by a worker running as asterisk');
+clearstatcache();
+check((fileperms("$SCRATCH/email.db") & 0777) === 0640 && !file_exists("$SCRATCH/email.db-journal"),
+    'the restored email.db keeps its mode and no journal is left');
 
 /* ------------------------------------------------------------------------ */
 /* 4. prerestore_em_db: current email.db, read-only, validated              */
@@ -363,6 +409,9 @@ $sc = read_log($LOGS['systemctl']);
 $imap = implode("\n", $IMAP_LOG);
 check(strpos($sc, '[stop] [cyrus-imapd.service]') !== FALSE && strpos($sc, '[start] [cyrus-imapd.service]') !== FALSE
     && strpos($sc, '[stop]') < strpos($sc, '[start]'), 'Cyrus stopped before the spool restore and started after');
+check(preg_match('/RUNUSER -u cyrus -- \S*cyr_expire -D 0$/m', $ru) === 1
+    && read_log($LOGS['cyr_expire']) === "ARGV [-D] [0]\n",
+    'deleted mailboxes (DELETED.*) are purged with cyr_expire -D 0 as cyrus while Cyrus still runs');
 check(preg_match('/RUNUSER -u cyrus -- \S*reconstruct -P /', $ru) === 1, 'reconstruct -P runs as cyrus (runuser argv)');
 $bAll = TRUE;
 foreach ($headers as $h => $bWanted) {
@@ -381,6 +430,22 @@ check(strpos($imap, 'SETQUOTA "user/alice@example.com" (STORAGE 2048)') !== FALS
     'quota and admin ACL re-applied from email.db after the spool restore');
 check(strpos($imap, 'SETQUOTA') < strpos($imap, 'LOGOUT') && $r1 === TRUE && $r2 === TRUE,
     'em_mailbox pre/post restore succeed');
+
+/* ------------------------------------------------------------------------ */
+/* 6. cyr_quota -f failing outside the email.db accounts is a warning       */
+/* ------------------------------------------------------------------------ */
+file_put_contents("$SCRATCH/cyr_quota.fail", "global\n");
+reset_logs();
+$r = postrestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+$cq = read_log($LOGS['cyr_quota']);
+check(strpos($cq, "ARGV [-f]\n") !== FALSE && strpos($cq, 'ARGV [-f] [user/alice@example.com]') !== FALSE,
+    'a failed cyr_quota -f is retried per email.db account');
+check($r === TRUE, 'a quota failure outside the accounts (dangling DELETED.*) is only a warning');
+file_put_contents("$SCRATCH/cyr_quota.fail", "all\n");
+reset_logs();
+$r = postrestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+check($r === FALSE, 'a quota failure on an email.db account still fails the restore');
+@unlink("$SCRATCH/cyr_quota.fail");
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

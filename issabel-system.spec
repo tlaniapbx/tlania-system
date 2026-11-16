@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 8
+Release: 9
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-9
+- Email restore: Cyrus spool restored 0600/0700, delayed-delete mailboxes
+  expunged before the restore (cyr_expire -D 0), per-account quota repair
+  fallback, refused email.db rows removed from the restored database.
+
 * Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-8
 - backupengine: email backup/restore enabled again through the root-owned
   issabel-email_admin libraries (/usr/share/issabel/libs/email), never the

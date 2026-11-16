@@ -200,6 +200,9 @@ $GLOBALS['BACKUP_PLAN'] = array('grp' => array(
         'database' => 'asterisk', 'backupfile' => 'asterisk_mysql.tgz'))),
     'root_comp' => array('desc' => 'root-only', 'components' => array(array('type' => 'dir',
         'parentdir' => '/usr', 'dirname' => 'issabel-restore-test-missing', 'backupfile' => 'root.tgz'))),
+    // private tree (the Cyrus spool): 0600 files / 0700 directories
+    'priv_comp' => array('desc' => 'private', 'components' => array(array('type' => 'dir',
+        'parentdir' => "$live/spool", 'dirname' => 'imap', 'backupfile' => 'imap.tgz', 'private' => TRUE))),
     'mail_comp' => array('desc' => 'email', 'restorerefused' => 'email restore is disabled for safety',
         'components' => array(array('type' => 'dir', 'parentdir' => "$live/etc", 'dirname' => 'conf',
         'backupfile' => 'conf.tgz'))),
@@ -392,6 +395,36 @@ if (function_exists('be_restore_writer')) {
 } else {
     check(FALSE, 'backupengine exposes be_restore_writer()');
 }
+/* ------------------------------------------------------------------------ */
+/* Private trees (Es1): the Cyrus spool keeps 0600 files / 0700 dirs        */
+/* ------------------------------------------------------------------------ */
+reset_live();
+rm_tree("$live/spool");
+mkdir("$live/spool", 0755);
+make_backup("$outDir/priv.tar", array('priv_comp', 'dir_comp'), array(
+    'imap.tgz' => tgz(array(array('imap/', 'd', '', 0755),
+        array('imap/uuid/', 'd', '', 0775),
+        array('imap/uuid/4/7/abc/cyrus.header', 'f', "hdr\n", 0644),   // parents not in the archive
+        array('imap/uuid/4/7/abc/1.', 'f', "msg\n", 0664),
+        array('imap/stage./', 'd', '', 0755),
+        array('imap/tool', 'f', "x\n", 0755))),
+    'conf.tgz' => tgz(array(array('conf/', 'd'), array('conf/a.conf', 'f', "restored\n", 0644))),
+));
+$r = run_restore('priv.tar', 'priv_comp,dir_comp');
+check($r === TRUE, 'private component restores successfully');
+check(@file_get_contents("$live/spool/imap/uuid/4/7/abc/1.") === "msg\n", 'private component content restored');
+check(mode_of("$live/spool/imap") == 0700, 'private component base directory gets 0700');
+$bPriv = TRUE;
+foreach (array('uuid', 'uuid/4', 'uuid/4/7', 'uuid/4/7/abc', 'stage.') as $d)
+    $bPriv = $bPriv && is_dir("$live/spool/imap/$d") && mode_of("$live/spool/imap/$d") == 0700;
+check($bPriv, 'private component directories (listed and implicit parents) get 0700');
+$bPriv = TRUE;
+foreach (array('uuid/4/7/abc/cyrus.header', 'uuid/4/7/abc/1.', 'tool') as $f)
+    $bPriv = $bPriv && is_file("$live/spool/imap/$f") && mode_of("$live/spool/imap/$f") == 0600;
+check($bPriv, 'private component files get 0600 (no group/other or exec bits)');
+check(mode_of("$live/etc/conf/a.conf") == 0644 && mode_of("$live/etc/conf") == 0755,
+    'other components keep the 0644/0755 policy');
+
 $beSrc = file_get_contents($ENGINE);
 check(preg_match("/'em_db'.*?'restorecheck'\s*=>\s*'be_email_restore_unavailable'/s", $beSrc)
     && preg_match("/'em_mailbox'.*?'restorecheck'\s*=>\s*'be_email_restore_unavailable'/s", $beSrc),

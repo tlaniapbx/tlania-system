@@ -285,6 +285,8 @@ $BACKUP_PLAN = array(
                     'restoreown'    =>  array('cyrus', 'mail'),
                     // /var/spool/imap is cyrus:mail 0700: written as cyrus
                     'restoreusers'  =>  array('cyrus'),
+                    // Cyrus creates 0700 directories and 0600 files
+                    'private'       =>  TRUE,
                 ),
                 array(
                     'type'          =>  'dir',
@@ -300,6 +302,7 @@ $BACKUP_PLAN = array(
                      * embedded into the tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
                     'restoreusers'  =>  array('cyrus'),
+                    'private'       =>  TRUE,
                 ),
             ),
             'prerestore'    =>  'prerestore_em_mailbox',
@@ -1121,14 +1124,18 @@ function be_restore_stage()
     return be_private_dir($BE_RESTORE_ROOT, 'stage');
 }
 
-// Mode policy: never setuid/setgid/sticky; group write and exec bits only
-function be_restore_file_mode($iArchiveMode)
+/* Mode policy: never setuid/setgid/sticky; group write and exec bits only.
+ * A private component (the Cyrus spool, 'private' => TRUE) keeps the modes
+ * its owner creates: 0600 files and 0700 directories. */
+function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
+    if ($bPrivate) return 0600;
     return 0644 | ($iArchiveMode & 020) | (($iArchiveMode & 0111) ? 0111 : 0);
 }
 
-function be_restore_dir_mode($iArchiveMode)
+function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
 {
+    if ($bPrivate) return 0700;
     return 0755 | ($iArchiveMode & 020);
 }
 
@@ -1194,15 +1201,16 @@ function be_restore_writer($sLevelTag, array $component, $sTarget)
 /* ---- install core: shared by the unprivileged worker and root installs ---- */
 
 // Open the live base directory (created if missing); FALSE when unusable
-function be_install_open($sBase, $sMode, $bFallback, array &$lines)
+function be_install_open($sBase, $sMode, $bFallback, array &$lines, $bPrivate = FALSE)
 {
     if (!file_exists($sBase) && !is_link($sBase)) {
-        if (!@mkdir($sBase, 0755)) { $lines[] = 'ERR . cannot create target directory'; return FALSE; }
+        if (!@mkdir($sBase, $bPrivate ? 0700 : 0755)) { $lines[] = 'ERR . cannot create target directory'; return FALSE; }
+        @chmod($sBase, $bPrivate ? 0700 : 0755);
     }
     $sReal = realpath($sBase);
     if ($sReal === FALSE || !is_dir($sReal)) { $lines[] = 'ERR . target is not a directory'; return FALSE; }
     if ($sMode == 'replace') be_install_empty($sReal, lstat($sReal)['dev'], $lines);
-    return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback);
+    return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback, 'private' => $bPrivate);
 }
 
 // Remove the contents of $sDir without following symlinks or crossing mounts
@@ -1269,7 +1277,9 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
 
     $iMode &= 0775;
     $sParentRel = dirname($sRel);
-    $sParent = ($sParentRel == '.') ? $ctx['base'] : be_install_mkdirs($ctx['base'], $sParentRel, 0755);
+    // parents missing from the archive: 0755, or 0700 in a private tree
+    $sParent = ($sParentRel == '.') ? $ctx['base']
+        : be_install_mkdirs($ctx['base'], $sParentRel, empty($ctx['private']) ? 0755 : 0700);
     if ($sParent === FALSE || realpath($sParent) !== $sParent) {
         return array("ERR $sQ parent is not a plain directory", be_install_drain($in, $iSize));
     }
@@ -1316,7 +1326,7 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
 /* Entry point of the unprivileged install worker (started by
  * be_install_items through runuser, never as root). Reads records
  * '{"p":rel,"t":"f|d","m":mode,"s":size}\n' followed by size bytes of data. */
-function be_install_worker_main($sBase, $sMode)
+function be_install_worker_main($sBase, $sMode, $sPrivate = '')
 {
     $lines = array();
     if (posix_geteuid() == 0) {
@@ -1324,7 +1334,7 @@ function be_install_worker_main($sBase, $sMode)
         $ctx = FALSE;
     } else {
         $ctx = in_array($sMode, array('replace', 'overwrite', 'keep'), TRUE)
-            ? be_install_open($sBase, $sMode, TRUE, $lines) : FALSE;
+            ? be_install_open($sBase, $sMode, TRUE, $lines, $sPrivate === 'private') : FALSE;
     }
     while (($sHeader = fgets(STDIN, 65536)) !== FALSE) {
         $r = json_decode(rtrim($sHeader, "\n"), TRUE);
@@ -1359,13 +1369,15 @@ function be_install_worker_main($sBase, $sMode)
  * @param   string  $sMode  replace (empty the directory first), overwrite or
  *                          keep (only add missing files)
  * @param   array   $items  list of array('rel', 'type' f|d, 'mode', 'src')
+ * @param   bool    $bPrivate   private tree: a missing base or parent
+ *                              directory is created 0700 instead of 0755
  */
-function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $items)
+function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $items, $bPrivate = FALSE)
 {
     $lines = array();
     if (is_null($writer['user'])) {
         // Root-only tree: in-process, only allowlisted names
-        $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines);
+        $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines, $bPrivate);
         if ($ctx !== FALSE) foreach ($items as $item) {
             $in = ($item['type'] == 'f') ? fopen($item['src'], 'rb') : NULL;
             $result = be_install_item($ctx, $item['rel'], $item['type'], $item['mode'],
@@ -1377,8 +1389,8 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
     } else {
         $command = be_user_argv($writer['user'], array(PHP_BINARY, '-d', 'display_errors=stderr', '-r',
             'define("ISSABEL_HELPER_NO_MAIN", TRUE); ob_start(); require $argv[1]; ob_end_clean();'
-            .' exit(be_install_worker_main($argv[2], $argv[3]));',
-            '--', realpath(__FILE__), $sTarget, $sMode));
+            .' exit(be_install_worker_main($argv[2], $argv[3], $argv[4]));',
+            '--', realpath(__FILE__), $sTarget, $sMode, $bPrivate ? 'private' : 'shared'));
         $pipes = NULL;
         $proc = @proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
         if (!is_resource($proc)) {
@@ -2386,6 +2398,7 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
         print "INFO: $sLevelTag: previous contents saved in $sSafetyCopy\n";
     }
 
+    $bPrivate = !empty($backupComponent['private']);
     $items = array();
     ksort($members, SORT_STRING);   // parents before their contents
     foreach ($members as $sName => $info) {
@@ -2396,10 +2409,11 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
             $sRel = $sName;
         }
         $items[] = array('rel' => $sRel, 'type' => $info['type'],
-            'mode' => ($info['type'] == 'd') ? be_restore_dir_mode($info['mode']) : be_restore_file_mode($info['mode']),
+            'mode' => ($info['type'] == 'd')
+                ? be_restore_dir_mode($info['mode'], $bPrivate) : be_restore_file_mode($info['mode'], $bPrivate),
             'src' => $sStage.'/'.$sName);
     }
-    $bOk = be_install_items($sLevelTag, $writer, $sTarget, $sMode, $items);
+    $bOk = be_install_items($sLevelTag, $writer, $sTarget, $sMode, $items, $bPrivate);
     be_remove_work_tree($sStage);
     return $bOk;
 }
@@ -2831,6 +2845,7 @@ function be_email_tool($sTool)
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
         'reconstruct'   =>  '/usr/sbin/reconstruct',
         'cyr_quota'     =>  '/usr/sbin/cyr_quota',
+        'cyr_expire'    =>  '/usr/sbin/cyr_expire',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
     return isset($GLOBALS['BE_EMAIL_TOOLS'][$sTool]) ? $GLOBALS['BE_EMAIL_TOOLS'][$sTool] : $defaults[$sTool];
@@ -3072,48 +3087,129 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 
 /**
  * Validated domains and accounts of the (restored) email.db:
- * array(domains, accounts) where accounts are array(username, password,
- * quota, domain); FALSE when the database cannot be read. Refused entries
- * are reported and counted in $iRefused.
+ * array(domains, accounts, refused) where accounts are array(username,
+ * password, quota, domain) and refused lists the rowids of the refused rows
+ * per table (domain, accountuser, virtual: invalid aliases and aliases of
+ * refused accounts); FALSE when the database cannot be read. Refused domains
+ * and accounts are reported and counted in $iRefused.
  */
 function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
 {
     $iRefused = 0;
     try {
         $conn = be_email_db();
-        $domainRows = $conn->query('SELECT domain_name FROM domain ORDER BY domain_name')->fetchAll(PDO::FETCH_COLUMN);
+        $domainRows = $conn->query('SELECT rowid AS rid, id, domain_name FROM domain ORDER BY domain_name')
+            ->fetchAll(PDO::FETCH_ASSOC);
         $accountRows = $conn->query(
-            'SELECT a.username, a.password, a.quota, d.domain_name '.
-            'FROM accountuser AS a, domain AS d WHERE d.id = a.id_domain ORDER BY a.username')->fetchAll(PDO::FETCH_ASSOC);
+            'SELECT a.rowid AS rid, a.username, a.password, a.quota, a.id_domain FROM accountuser AS a '.
+            'ORDER BY a.username')->fetchAll(PDO::FETCH_ASSOC);
+        try {
+            $aliasRows = $conn->query('SELECT rowid AS rid, username, alias FROM virtual ORDER BY rowid')
+                ->fetchAll(PDO::FETCH_ASSOC);
+        } catch (PDOException $e) {
+            $aliasRows = array();   // email.db without aliases
+        }
         $conn = NULL;
     } catch (PDOException $e) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to query the restored domains or accounts - ".$e->getMessage()."\n");
         return FALSE;
     }
+    $refused = array('domain' => array(), 'accountuser' => array(), 'virtual' => array());
     $domains = array();
-    foreach ($domainRows as $sDomain) {
-        if (email_valid_domain($sDomain)) {
-            $domains[] = $sDomain;
+    $domainById = array();
+    foreach ($domainRows as $d) {
+        if (email_valid_domain($d['domain_name'])) {
+            $domains[] = $d['domain_name'];
+            $domainById[(string)$d['id']] = $d['domain_name'];
         } else {
-            fwrite(STDERR, "ERR: $sLevelTag: invalid domain ".be_email_show($sDomain)." in the restored email.db, skipped\n");
+            fwrite(STDERR, "ERR: $sLevelTag: invalid domain ".be_email_show($d['domain_name'])." in the restored email.db, skipped\n");
+            $refused['domain'][] = (int)$d['rid'];
             $iRefused++;
         }
     }
     $accounts = array();
+    $accepted = array();
     foreach ($accountRows as $a) {
         $sQuota = is_null($a['quota']) ? '' : (string)$a['quota'];
-        if (!in_array($a['domain_name'], $domains, TRUE)
-            || !be_email_valid_account_row($a['username'], $a['domain_name'], $bVirt)) {
+        $sDomain = isset($domainById[(string)$a['id_domain']]) ? $domainById[(string)$a['id_domain']] : NULL;
+        if (is_null($sDomain) || !be_email_valid_account_row($a['username'], $sDomain, $bVirt)) {
             fwrite(STDERR, "ERR: $sLevelTag: invalid account ".be_email_show($a['username'])." in the restored email.db, skipped\n");
-            $iRefused++;
         } elseif (!email_valid_quota($sQuota)) {
             fwrite(STDERR, "ERR: $sLevelTag: invalid quota ".be_email_show($sQuota)." of {$a['username']}, skipped\n");
-            $iRefused++;
+        } elseif (!be_email_valid_password($a['password'])) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid password of {$a['username']} in the restored email.db, account skipped\n");
         } else {
-            $accounts[] = array($a['username'], $a['password'], $sQuota, $a['domain_name']);
+            $accounts[] = array($a['username'], $a['password'], $sQuota, $sDomain);
+            $accepted[$a['username']] = TRUE;
+            continue;
         }
+        $refused['accountuser'][] = (int)$a['rid'];
+        $iRefused++;
     }
-    return array($domains, $accounts);
+    foreach ($aliasRows as $v) {
+        if (!is_string($v['username']) || !isset($accepted[$v['username']]) || !be_email_valid_alias($v['alias']))
+            $refused['virtual'][] = (int)$v['rid'];
+    }
+    return array($domains, $accounts, $refused);
+}
+
+/**
+ * Delete the refused rows (rowids per table, from be_email_load_restored)
+ * from the restored email.db. The file belongs to asterisk in an
+ * asterisk-writable directory, so root never writes it: a worker running as
+ * asterisk opens it read-write (never created) and deletes by rowid.
+ */
+function be_email_purge_restored($sLevelTag, array $refused)
+{
+    if (count($refused['domain']) + count($refused['accountuser']) + count($refused['virtual']) <= 0) return TRUE;
+    $output = NULL;
+    $retval = be_run(be_asterisk_argv(array(PHP_BINARY, '-d', 'display_errors=stderr', '-r',
+        'define("ISSABEL_HELPER_NO_MAIN", TRUE); ob_start(); require $argv[1]; ob_end_clean();'
+        .' exit(be_email_purge_worker_main($argv[2]));',
+        '--', realpath(__FILE__), be_email_cfg('db'))), $output, array('input' => json_encode($refused)));
+    if ($retval != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to remove the refused entries from the restored email.db\n");
+        return FALSE;
+    }
+    print "INFO: $sLevelTag: refused entries removed from the restored email.db\n";
+    return TRUE;
+}
+
+// Worker of be_email_purge_restored (as the email.db owner, never root); rowids on stdin as JSON
+function be_email_purge_worker_main($sDb)
+{
+    if (posix_geteuid() == 0) {
+        fwrite(STDERR, "ERR: email.db purge worker refuses to run as root\n");
+        return 1;
+    }
+    $refused = json_decode(stream_get_contents(STDIN), TRUE);
+    $st = @lstat($sDb);
+    if (!is_array($refused) || $st === FALSE || ($st['mode'] & 0170000) != 0100000) {
+        fwrite(STDERR, "ERR: email.db purge: invalid request or $sDb is not a regular file\n");
+        return 1;
+    }
+    $iFlags = defined('Pdo\Sqlite::ATTR_OPEN_FLAGS')
+        ? constant('Pdo\Sqlite::ATTR_OPEN_FLAGS') : constant('PDO::SQLITE_ATTR_OPEN_FLAGS');
+    $iReadWrite = defined('Pdo\Sqlite::OPEN_READWRITE')
+        ? constant('Pdo\Sqlite::OPEN_READWRITE') : constant('PDO::SQLITE_OPEN_READWRITE');
+    try {
+        $conn = new PDO('sqlite:'.$sDb, NULL, NULL, array($iFlags => $iReadWrite));
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $conn->beginTransaction();
+        foreach (array('virtual', 'accountuser', 'domain') as $sTable) {
+            if (!isset($refused[$sTable]) || !is_array($refused[$sTable])) continue;
+            $sth = $conn->prepare("DELETE FROM $sTable WHERE rowid = ?");
+            foreach ($refused[$sTable] as $iRowid) {
+                if (is_int($iRowid)) $sth->execute(array($iRowid));
+            }
+        }
+        $conn->commit();
+        $sth = $conn = NULL;
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: email.db purge: ".$e->getMessage()."\n");
+        return 1;
+    }
+    return 0;
 }
 
 // Custom processing after restoring email database: domains, SASL users and mailboxes
@@ -3124,8 +3220,10 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $iRefused = 0;
     $r = be_email_load_restored($sLevelTag, $bVirt, $iRefused);
     if ($r === FALSE) return FALSE;
-    list($domainList, $accountList) = $r;
+    list($domainList, $accountList, $refused) = $r;
     $bSuccess = ($iRefused == 0);
+    // hostile rows must not stay in the live email.db (GUI, next restore)
+    if (!be_email_purge_restored($sLevelTag, $refused)) $bSuccess = FALSE;
 
     // Create all of the new domains and reload postfix
     if (count($domainList) > 0 && !be_email_postfix_domains($sLevelTag, $domainList, array(), $bVirt))
@@ -3138,11 +3236,6 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     // Create all the new accounts inside the domains
     foreach ($accountList as $a) {
         list($sUser, $sPassword, $sQuota) = $a;
-        if (!be_email_valid_password($sPassword)) {
-            fwrite(STDERR, "ERR: $sLevelTag: invalid password of $sUser in the restored email.db, account skipped\n");
-            $bSuccess = FALSE;
-            continue;
-        }
         if (!be_email_sasl_set($sLevelTag, $sUser, $sPassword, $bVirt)) {
             $bSuccess = FALSE;
             continue;
@@ -3195,10 +3288,19 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
     return $headers;
 }
 
-// Cyrus is stopped while its spool and /var/lib/imap/domain are replaced
+/**
+ * Cyrus is stopped while its spool and /var/lib/imap/domain are replaced.
+ * Before that, the mailboxes kept by delayed delete (DELETED.user.*, e.g.
+ * from the deletemb of prerestore_em_db) are removed for good with
+ * cyr_expire -D 0: the restore replaces the whole spool, so their
+ * directories would disappear and leave dangling mailboxes.db entries that
+ * make cyr_quota -f fail.
+ */
 function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $output = NULL;
+    if (be_run(be_user_argv('cyrus', array(be_email_tool('cyr_expire'), '-D', '0')), $output) != 0)
+        fwrite(STDERR, "WARN: $sLevelTag: failed to purge deleted mailboxes (cyr_expire -D 0) before the mailbox restore\n");
     if (be_run(array(be_email_tool('systemctl'), 'stop', 'cyrus-imapd.service'), $output) != 0)
         fwrite(STDERR, "WARN: $sLevelTag: failed to stop cyrus-imapd before the mailbox restore\n");
     return TRUE;
@@ -3217,6 +3319,9 @@ function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
  *     message files and upgrades them to the current index version;
  * then Cyrus is started, quota and admin ACL are set again from email.db
  * (the quota database is not in the backup) and cyr_quota -f recounts usage.
+ * When the global cyr_quota -f fails, it is retried per account of email.db:
+ * a failure outside them (a dangling DELETED.* mailbox left by an earlier
+ * delete) is only a warning.
  */
 function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -3273,8 +3378,17 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
         $cyr->imap_logout();
     }
     if (be_run(be_user_argv('cyrus', array(be_email_tool('cyr_quota'), '-f')), $output) != 0) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to repair quotas for mailboxes\n");
-        $bSuccess = FALSE;
+        $bQuotaOk = TRUE;
+        foreach ($accountList as $a) {
+            if (be_run(be_user_argv('cyrus', array(be_email_tool('cyr_quota'), '-f', 'user/'.$a[0])), $output) != 0) {
+                fwrite(STDERR, "ERR: $sLevelTag: failed to repair quota for user {$a[0]}\n");
+                $bQuotaOk = $bSuccess = FALSE;
+            }
+        }
+        if ($bQuotaOk) {
+            fwrite(STDERR, "WARN: $sLevelTag: cyr_quota -f failed outside the restored accounts "
+                ."(e.g. a deleted mailbox whose directory is gone); the accounts' quotas were repaired\n");
+        }
     }
     return $bSuccess;
 }
