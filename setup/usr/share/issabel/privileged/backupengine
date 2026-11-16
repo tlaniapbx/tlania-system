@@ -199,6 +199,10 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/etc',
                     'dirname'       =>  'dahdi',
                     'backupfile'    =>  'etc.dahdi.tgz',
+                    /* Optional on EL10 (package not installed): skipped with a
+                     * warning on backup and restore when absent. */
+                    'mustExist'     =>  'no',
+                    'optional'      =>  TRUE,
 
                     /* Previous backup implementation changed ownership to
                      * asterisk:asterisk before backup and this change got
@@ -235,6 +239,10 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/var/www',
                     'dirname'       =>  'faxes',
                     'backupfile'    =>  'var.www.faxes.tgz',
+                    /* Optional on EL10 (package not installed): skipped with a
+                     * warning on backup and restore when absent. */
+                    'mustExist'     =>  'no',
+                    'optional'      =>  TRUE,
                 ),
             ),
         ),
@@ -267,6 +275,10 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/var/spool',
                     'dirname'       =>  'imap',
                     'backupfile'    =>  'var.spool.imap.tgz',
+                    /* Optional on EL10 (package not installed): skipped with a
+                     * warning on backup and restore when absent. */
+                    'mustExist'     =>  'no',
+                    'optional'      =>  TRUE,
                     /* Previous backup implementation changed ownership to
                      * asterisk:asterisk before backup and this change got
                      * embedded into the tarball. */
@@ -317,6 +329,10 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/',
                     'dirname'       =>  'tftpboot',
                     'backupfile'    =>  'tftpboot.tgz',
+                    /* Optional on EL10 (package not installed): skipped with a
+                     * warning on backup and restore when absent. */
+                    'mustExist'     =>  'no',
+                    'optional'      =>  TRUE,
 
                     /* Previous backup implementation changed ownership to
                      * asterisk:asterisk before backup and this change got
@@ -439,6 +455,10 @@ $BACKUP_PLAN = array(
                         'fw_fop/*.txt',
                     ),
                     'backupfile'    =>  'fw_fop.tgz',
+                    /* Optional on EL10 (package not installed): skipped with a
+                     * warning on backup and restore when absent. */
+                    'mustExist'     =>  'no',
+                    'optional'      =>  TRUE,
                 ),
                 /* The previous implementation attempted to backup and restore
                  * /var/lib/asterisk/bin/retrieve_op_conf_from_mysql.pl when
@@ -663,6 +683,15 @@ function be_private_dir($sBase, $sPrefix)
         if (@mkdir($sDir, 0700)) return $sDir;
     }
     error_exit("FATAL: failed to create a private directory in $sBase\n");
+}
+
+/* Remove a working tree when the helper exits on any path (error_exit()
+ * included); a tree already removed is a no-op. */
+function be_remove_on_exit($sPath)
+{
+    register_shutdown_function(function () use ($sPath) {
+        if (file_exists($sPath)) be_remove_work_tree($sPath);
+    });
 }
 
 // rm -rf for trees inside the root-only work base only
@@ -1458,6 +1487,14 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
     return $ret;
 }
 
+// Cron file of the automatic backup (overridable for tests)
+$BE_AUTOBACKUP_CRON = '/etc/cron.d/automatic_backup.cron';
+function be_autobackup_cron_file()
+{
+    global $BE_AUTOBACKUP_CRON;
+    return isset($BE_AUTOBACKUP_CRON) ? $BE_AUTOBACKUP_CRON : '/etc/cron.d/automatic_backup.cron';
+}
+
 // Line written to /etc/cron.d/automatic_backup.cron for each frequency
 function be_autobackup_cron($sFrequency)
 {
@@ -1575,8 +1612,14 @@ function action_runAutoBackupAdmin($opt)
         error_exit('Option '.$option[0].": expected one of [off daily weekly monthly]\n");
     }
 
+    $sCronFile = be_autobackup_cron_file();
+    // off: remove the cron file (an empty file in /etc/cron.d is noise)
+    if ($sFrequency == 'off') {
+        if (is_link($sCronFile) || file_exists($sCronFile)) return unlink($sCronFile);
+        return TRUE;
+    }
+
     // Write a temporary file next to the fixed cron file, then rename it
-    $sCronFile = '/etc/cron.d/automatic_backup.cron';
     $sTemp = $sCronFile.'.'.bin2hex(random_bytes(4)).'.tmp';
     $h = fopen($sTemp, 'x');
     if (!$h) return FALSE;
@@ -1668,6 +1711,7 @@ function action_runBackup($opt)
      * finished tarball is moved into the (asterisk-owned) backup directory. */
     $sWorkRoot = be_private_dir(be_work_base(), 'backup');
     $sWorkingDir = $sWorkRoot.'/backup';
+    if (!is_null($sBackupFile)) be_remove_on_exit($sWorkRoot);
     mkdir($sWorkingDir, 0755);
 
     // Write manifests
@@ -1857,12 +1901,13 @@ function backupComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
 
 function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
 {
+    $bMayBeMissing = isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no';
     if (isset($backupComponent['dirname']) &&
         is_dir($backupComponent['parentdir']."/".$backupComponent['dirname']) === false) {
-        if(isset($backupComponent['mustExist'])){
-            if($backupComponent['mustExist']=="no"){
-                return TRUE;
-            }
+        if ($bMayBeMissing) {
+            fwrite(STDERR, "WARN: $sLevelTag: directory ".rtrim($backupComponent['parentdir'], '/').'/'
+                .$backupComponent['dirname']." not found, ".$backupComponent['backupfile']." skipped\n");
+            return TRUE;
         }
         fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
         return FALSE;
@@ -1880,6 +1925,11 @@ function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     } else {
         $members[] = $backupComponent['dirname'];
+    }
+    if (count($members) <= 0 && $bMayBeMissing) {
+        fwrite(STDERR, "WARN: $sLevelTag: no files match ".implode(' ', $backupComponent['pathlist'])
+            ." in $sParent, ".$backupComponent['backupfile']." skipped\n");
+        return TRUE;
     }
     $output = NULL;
     $retval = (count($members) > 0)
@@ -2076,6 +2126,7 @@ function action_runRestore($opt)
     global $BE_RESTORE_ROOT;
     $sWorkingDir = be_private_dir(be_work_base(), 'restore');
     $BE_RESTORE_ROOT = $sWorkingDir;
+    be_remove_on_exit($sWorkingDir);
 
     /* Snapshot the backup (owned by asterisk, who could rewrite it while it is
      * validated) through the descriptor that was checked, then list, validate
@@ -2101,11 +2152,15 @@ function action_runRestore($opt)
 
     // Load options that were specified in backup
     $availableOptions = array();
-    if (!file_exists($sUnpackedDir.'/a_options.xml'))
+    if (!is_file($sUnpackedDir.'/a_options.xml')) {
+        be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: invalid tarball on $sWorkingDir - missing a_options.xml\n");
-    $xml_manifest = simplexml_load_file($sUnpackedDir.'/a_options.xml');
-    if (!$xml_manifest)
+    }
+    $xml_manifest = @simplexml_load_file($sUnpackedDir.'/a_options.xml');
+    if (!$xml_manifest) {
+        be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: invalid tarball on $sWorkingDir - invalid a_options.xml\n");
+    }
     foreach ($xml_manifest->options as $xml_optionlist) {
         foreach ($xml_optionlist->option as $xml_option) {
             $availableOptions[] = (string)$xml_option;
@@ -2238,6 +2293,20 @@ function restoreComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
     return restoreComponent_dir($sLevelTag, $backupComponent, $sWorkingDir, $keep=TRUE);
 }
 
+/* TRUE when the live directory of an optional component exists: the
+ * directory itself for dirname components, the directory of at least one
+ * pathlist pattern otherwise. An optional package that is not installed is
+ * not recreated by a restore. */
+function be_optional_target_present(array $component, $sTarget)
+{
+    if (isset($component['dirname'])) return is_dir($sTarget);
+    foreach ($component['pathlist'] as $sPattern) {
+        $sDir = dirname($sPattern);
+        if (is_dir(($sDir == '.') ? $sTarget : rtrim($sTarget, '/').'/'.$sDir)) return TRUE;
+    }
+    return FALSE;
+}
+
 // TRUE for an absolute plan path without '..' components that is not '/'
 function be_is_plan_path($sPath)
 {
@@ -2254,7 +2323,10 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
     $sTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
     if (!file_exists($sTarball) && !is_link($sTarball)) {
         // The tarball may be missing when the plan says mustExist = no
-        if (isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no') return TRUE;
+        if (isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no') {
+            fwrite(STDERR, "WARN: $sLevelTag: ".$backupComponent['backupfile']." not in the backup, skipped\n");
+            return TRUE;
+        }
         fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
         return FALSE;
     }
@@ -2285,6 +2357,13 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
     if (!be_is_plan_path($sTarget) || ($sPrefix !== NULL && !be_restore_relpath_ok($sPrefix))) {
         fwrite(STDERR, "ERR: $sLevelTag: invalid restore directory $sTarget\n");
         return FALSE;
+    }
+    if (!empty($backupComponent['optional']) && !be_optional_target_present($backupComponent, $sTarget)) {
+        $sWhat = isset($backupComponent['dirname']) ? $sTarget
+            : $sTarget.'/{'.implode(',', $backupComponent['pathlist']).'}';
+        fwrite(STDERR, "WARN: $sLevelTag: $sWhat is not present on this system (optional package not installed), "
+            .$backupComponent['backupfile']." skipped\n");
+        return TRUE;
     }
 
     $writer = be_restore_writer($sLevelTag, $backupComponent, $sTarget);

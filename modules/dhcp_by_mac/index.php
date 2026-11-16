@@ -78,8 +78,12 @@ function _moduleContent(&$smarty, $module_name)
 function reportDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$pDB, $arrConf)
 {
     $pDHCP_Configuration = new paloSantoDHCP_Configuration($pDB);
+    // NULL (no filter yet) or an array from the request must not reach the
+    // array offsets and the SQL below
     $filter_field = getParameter("filter_field");
     $filter_value = getParameter("filter_value");
+    if (!is_string($filter_field)) $filter_field = '';
+    if (!is_string($filter_value)) $filter_value = '';
     $action = getParameter("nav");
     $start  = getParameter("start");
     

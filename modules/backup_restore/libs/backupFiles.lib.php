@@ -51,6 +51,36 @@ function backup_restore_sanitize_upload_name($sName)
 }
 
 /**
+ * TRUE when $sName follows one of the namings the backup list can restore,
+ * migrate or delete: Issabel/Elastix/cloud backups
+ * (issabelbackup-YYYYmmddHHMMSS-xx.tar), FreePBX backups
+ * (YYYYmmdd-HHMMSS-....tgz) and encrypted cloud backups
+ * (YYYYmmddHHMMSS....tar.aes256).
+ */
+function backup_restore_is_managed_name($sName)
+{
+    return backup_restore_is_valid_name($sName) && (
+        preg_match('/^(issabel|elastix|cloud)backup-\d{14}-\w{2}\.tar$/D', $sName) === 1 ||
+        preg_match('/^\d{8}-\d{6}-/', $sName) === 1 ||
+        preg_match('/^\d{14}[A-Za-z0-9._-]*\.tar\.aes256$/D', $sName) === 1);
+}
+
+/**
+ * Name under which an uploaded backup is stored: the sanitised client name
+ * when it already follows a managed naming, otherwise a plain .tar becomes
+ * issabelbackup-<YmdHis>-up.tar so that it can be restored and deleted from
+ * the GUI. Returns FALSE for anything else.
+ */
+function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
+{
+    $sName = backup_restore_sanitize_upload_name($sClientName);
+    if ($sName === FALSE) return FALSE;
+    if (backup_restore_is_managed_name($sName)) return $sName;
+    if (substr($sName, -4) !== '.tar') return FALSE;
+    return 'issabelbackup-'.date('YmdHis', is_null($iTimestamp) ? time() : (int)$iTimestamp).'-up.tar';
+}
+
+/**
  * Return the real path of backup $sName inside $sDir, or FALSE when the name is
  * invalid, missing, a symlink, or resolves outside $sDir.
  */

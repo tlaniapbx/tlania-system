@@ -1,0 +1,276 @@
+<?php
+/*
+ * Regression tests for the failures of the EL10 live run (odd/tasks
+ * system-el10.md, L7): uploaded backups restorable and deletable from the
+ * GUI, backup_restore configuration loaded by restore.php, automatic backup
+ * turned off without leaving an empty cron file, optional components (DAHDI,
+ * faxes, tftpboot, FOP, IMAP spool) skipped on backup and restore, and the
+ * restore working tree removed on every exit path.
+ *
+ * Run: php tests/live_fixes_test.php
+ * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
+ * lives in a private directory under the system temporary directory and is
+ * removed at the end.
+ */
+
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+
+define('ISSABEL_HELPER_NO_MAIN', TRUE);
+
+$REPO = dirname(__DIR__);
+$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$BR = "$REPO/modules/backup_restore";
+$failures = 0;
+
+function check($bCondition, $sLabel)
+{
+    global $failures;
+    if ($bCondition) {
+        print "PASS: $sLabel\n";
+    } else {
+        print "FAIL: $sLabel\n";
+        $failures++;
+    }
+}
+
+function rm_tree($d)
+{
+    if (is_link($d) || is_file($d)) { unlink($d); return; }
+    if (!is_dir($d)) return;
+    @chmod($d, 0700);
+    foreach (scandir($d) as $e) {
+        if ($e == '.' || $e == '..') continue;
+        rm_tree("$d/$e");
+    }
+    rmdir($d);
+}
+
+// error_exit() of the helper throws here so that an aborted run can be observed
+class ExitException extends Exception {}
+function error_exit($sMsg, $errorcode = 1)
+{
+    throw new ExitException($sMsg);
+}
+
+// Every PHP warning/deprecation raised by code under test is a failure.
+$phpErrors = array();
+set_error_handler(function ($no, $str, $file, $line) use (&$phpErrors) {
+    if (!(error_reporting() & $no)) return TRUE;    // @-silenced
+    $phpErrors[] = "$str at $file:$line";
+    return TRUE;
+});
+
+$SCRATCH = sys_get_temp_dir().'/issabel-live-fixes-test.'.bin2hex(random_bytes(6));
+mkdir($SCRATCH, 0700);
+print "scratch: $SCRATCH\n";
+
+/* ------------------------------------------------------------------------ */
+/* 1. backup_restore: upload naming, delete validator, iframe, config         */
+/* ------------------------------------------------------------------------ */
+require_once "$BR/libs/backupFiles.lib.php";
+$ts = mktime(1, 2, 3, 4, 5, 2026);
+$hasUploadName = function_exists('backup_restore_upload_target_name');
+check($hasUploadName, 'backup_restore: upload target name helper exists');
+if ($hasUploadName) {
+    check(backup_restore_upload_target_name('my backup.tar', $ts) === 'issabelbackup-20260405010203-up.tar',
+        'plain .tar upload is stored as issabelbackup-<YmdHis>-up.tar');
+    check(backup_restore_upload_target_name('../../x;id.tar', $ts) === 'issabelbackup-20260405010203-up.tar',
+        'hostile .tar upload name gets the generated name');
+    check(backup_restore_upload_target_name('issabelbackup-20240101010101-ab.tar', $ts) === 'issabelbackup-20240101010101-ab.tar',
+        'upload already named like an Issabel backup keeps its name');
+    check(backup_restore_upload_target_name('elastixbackup-20240101010101-ab.tar', $ts) === 'elastixbackup-20240101010101-ab.tar',
+        'Elastix backup upload keeps its name (migration)');
+    check(backup_restore_upload_target_name('20170627-125546-1498578946-13.0.192.9-1829244042.tgz', $ts)
+        === '20170627-125546-1498578946-13.0.192.9-1829244042.tgz', 'FreePBX backup upload keeps its name');
+    check(backup_restore_upload_target_name('20200505214940.tar.aes256', $ts) === '20200505214940.tar.aes256',
+        'encrypted cloud backup upload keeps its name');
+    check(backup_restore_upload_target_name('other.tgz', $ts) === FALSE, 'unknown .tgz upload is refused');
+    check(backup_restore_upload_target_name('evil.php', $ts) === FALSE, 'non-backup upload is still refused');
+    // Names the GUI restore form accepts
+    $restoreRegex = '/(^issabel|^cloud)backup-\d{14}-\w{2}\.tar$/';
+    check(preg_match($restoreRegex, backup_restore_upload_target_name('x.tar', $ts)) === 1,
+        'generated upload name passes the restore form validation');
+    check(backup_restore_is_managed_name(backup_restore_upload_target_name('x.tar', $ts)),
+        'generated upload name passes the delete validation');
+    check(!backup_restore_is_managed_name('x.tar') && !backup_restore_is_managed_name('../issabelbackup-20240101010101-ab.tar')
+        && !backup_restore_is_managed_name('issabelbackup-20240101010101-ab.tar;id'),
+        'delete validation refuses unmanaged and hostile names');
+}
+$indexSrc = file_get_contents("$BR/index.php");
+check(strpos($indexSrc, "backup_restore_upload_target_name(\$_FILES['upload_backup_file']['name'])") !== FALSE,
+    'upload handler stores the file under the generated name');
+check(preg_match('/function delete_backup_isInvalidFile\(\$file_name\) \{\s*return !backup_restore_is_managed_name\(\$file_name\);/', $indexSrc) === 1,
+    'delete handler uses the shared managed-name validation');
+check(strpos($indexSrc, '$_SERVER[\'HTTP_HOST\']."/modules/backup_restore/restore.php') === FALSE
+    && strpos($indexSrc, '"/modules/backup_restore/restore.php?filename=".rawurlencode($filename)') !== FALSE,
+    'migration iframe URL is relative and URL-encodes the backup name');
+check(strpos(file_get_contents("$BR/themes/default/migration.tpl"), "src=\"{\$frame_url|escape:'html'}\"") !== FALSE,
+    'migration iframe src attribute is quoted and HTML-escaped');
+
+// restore.php includes the configuration without the framework $arrConf
+$cfgCheck = "$SCRATCH/cfgcheck.php";
+file_put_contents($cfgCheck, "<?php\nerror_reporting(E_ALL);\ninclude ".var_export("$BR/configs/default.conf.php", TRUE).";\n"
+    ."echo \$arrConfModule['dsn_conn_database'];\n");
+$p = proc_open(array(PHP_BINARY, '-d', 'display_errors=stderr', $cfgCheck),
+    array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+$out = stream_get_contents($pipes[1]); $err = stream_get_contents($pipes[2]);
+fclose($pipes[1]); fclose($pipes[2]); proc_close($p);
+check($out === 'sqlite3:////var/www/db/FTP.db' && trim($err) === '',
+    'default.conf.php without $arrConf: default /var/www/db, no PHP messages ('.trim($err).')');
+
+/* ------------------------------------------------------------------------ */
+/* 2. backupengine                                                          */
+/* ------------------------------------------------------------------------ */
+ob_start();
+require_once "$PRIV/backupengine";
+ob_end_clean();
+
+$ME = posix_getpwuid(posix_geteuid())['name'];
+$GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+$GLOBALS['BE_RESTORE_USERS'] = array($ME);
+
+/* --autobackup: off removes the cron file instead of leaving it empty */
+mkdir("$SCRATCH/cron.d");
+$cron = "$SCRATCH/cron.d/automatic_backup.cron";
+$GLOBALS['BE_AUTOBACKUP_CRON'] = $cron;
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'daily')), array()));
+check($r === TRUE && @file_get_contents($cron) === "59 23 * * * root /usr/share/issabel/privileged/backupengine --automatic\n",
+    'autobackup daily writes the cron entry');
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
+check($r === TRUE && !file_exists($cron), 'autobackup off removes the cron file (no 0-byte file left)');
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
+check($r === TRUE && !file_exists($cron), 'autobackup off without a cron file succeeds');
+check(glob("$SCRATCH/cron.d/*") === array(), 'autobackup leaves no temporary file behind');
+
+/* Optional components: the real plan entries, relocated below $live */
+$live = "$SCRATCH/live";
+mkdir("$live/etc/asterisk", 0755, TRUE);
+file_put_contents("$live/etc/asterisk/extensions.conf", "[default]\n");
+mkdir("$live/var/www/html/admin/modules", 0755, TRUE);
+mkdir("$live/var/www/backup", 0755, TRUE);
+$realPlan = $BACKUP_PLAN;
+function relocated($c, $live)
+{
+    $c['parentdir'] = $live.rtrim($c['parentdir'], '/');
+    if ($c['parentdir'] === $live) $c['parentdir'] = $live.'/';
+    return $c;
+}
+$optional = array(
+    'as_dahdi'        => $realPlan['asterisk']['as_dahdi'],
+    'fx_pdf'          => $realPlan['fax']['fx_pdf'],
+    'ep_config_files' => $realPlan['endpoint']['ep_config_files'],
+    'fop_config'      => $realPlan['otros']['fop_config'],
+);
+foreach ($optional as $k => $g) {
+    foreach ($g['components'] as $i => $c) $optional[$k]['components'][$i] = relocated($c, $live);
+    unset($optional[$k]['prerestore'], $optional[$k]['postrestore']);
+}
+$present = array('desc' => 'present', 'components' => array(array('type' => 'dir',
+    'parentdir' => "$live/etc", 'dirname' => 'asterisk', 'backupfile' => 'etc.asterisk.tgz')));
+$GLOBALS['BACKUP_PLAN'] = array('grp' => array_merge($optional, array('present_comp' => $present)));
+$components = implode(',', array_keys($GLOBALS['BACKUP_PLAN']['grp']));
+
+function run_engine($fn, array $opts)
+{
+    ob_start();
+    try {
+        $r = $fn(array($opts, array()));
+    } catch (ExitException $e) {
+        $r = 'exit: '.$e->getMessage();
+    }
+    ob_end_clean();
+    return $r;
+}
+
+$outDir = "$live/var/www/backup";
+$r = run_engine('action_runBackup', array(array('--backupfile', 'issabelbackup-20260101010101-ab.tar'),
+    array('--tmpdir', $outDir), array('--components', $components)));
+check($r === TRUE, 'backup with absent optional components (dahdi, faxes, tftpboot, fop) succeeds (rc 0)');
+$tar = "$outDir/issabelbackup-20260101010101-ab.tar";
+$list = array();
+if (is_file($tar)) exec('tar -tf '.escapeshellarg($tar), $list);
+check(in_array('backup/etc.asterisk.tgz', $list), 'present component is still in the backup');
+check(!preg_grep('/etc\.dahdi|faxes|tftpboot|fw_fop/', $list), 'absent optional components add no tarball');
+check(count(glob("$SCRATCH/workbase/backup.*")) == 0, 'backup working tree is removed');
+
+/* Restore: optional targets absent on this system are skipped; the restore
+ * goes on with the rest. */
+$xml = '<?xml version="1.0"?><raiz><options id="grp">';
+foreach (array_keys($GLOBALS['BACKUP_PLAN']['grp']) as $o) $xml .= "<option>$o</option>";
+$xml .= '</options></raiz>';
+$stage = "$SCRATCH/mk/backup";
+mkdir($stage, 0755, TRUE);
+file_put_contents("$stage/a_options.xml", $xml);
+mkdir("$SCRATCH/mk/src/dahdi", 0755, TRUE);
+file_put_contents("$SCRATCH/mk/src/dahdi/system.conf", "span=1\n");
+mkdir("$SCRATCH/mk/src/faxes", 0755, TRUE);
+mkdir("$SCRATCH/mk/src/tftpboot", 0755, TRUE);
+mkdir("$SCRATCH/mk/src/fw_fop", 0755, TRUE);
+file_put_contents("$SCRATCH/mk/src/fw_fop/op.cfg", "cfg\n");
+exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/etc.dahdi.tgz").' dahdi');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/var.www.faxes.tgz").' faxes');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/tftpboot.tgz").' tftpboot');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/fw_fop.tgz").' fw_fop/op.cfg');
+// etc.asterisk.tgz is left out: only optional parts are in this backup
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010102-ab.tar").' backup');
+$GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = 'no';
+$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010102-ab.tar'),
+    array('--tmpdir', $outDir), array('--components', $components)));
+check($r === TRUE, 'restore with optional targets absent on this system succeeds (rc 0)');
+check(!file_exists("$live/etc/dahdi") && !file_exists("$live/var/www/faxes") && !file_exists("$live/tftpboot")
+    && !file_exists("$live/var/www/html/admin/modules/fw_fop"), 'absent optional targets are not created by the restore');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed');
+
+/* Restore refusing one component (email) goes on with the others */
+$GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = NULL;
+$GLOBALS['BACKUP_PLAN']['grp']['mail_comp'] = array('desc' => 'email', 'restorerefused' => 'email restore is disabled for safety',
+    'components' => array());
+$xml2 = '<?xml version="1.0"?><raiz><options id="grp"><option>mail_comp</option><option>fop_config</option></options></raiz>';
+file_put_contents("$stage/a_options.xml", $xml2);
+mkdir("$live/var/www/html/admin/modules/fw_fop");
+file_put_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg", "old\n");
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010103-ab.tar").' backup');
+$stubDir = "$SCRATCH/stubs";
+mkdir($stubDir);
+file_put_contents("$stubDir/runuser", "#!/bin/bash\nwhile [ \$# -gt 0 ] && [ \"\$1\" != \"--\" ]; do shift; done\nshift\nexec \"\$@\"\n");
+file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
+chmod("$stubDir/runuser", 0755); chmod("$stubDir/setsid", 0755);
+putenv('PATH='.$stubDir.':'.getenv('PATH'));
+$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010103-ab.tar'),
+    array('--tmpdir', $outDir), array('--components', 'mail_comp,fop_config')));
+check($r === FALSE && @file_get_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg") === "cfg\n",
+    'refused email component: the restore still restores the other components and reports the failure');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree removed after a partly refused restore');
+
+/* Aborted restore (invalid manifest): working tree removed */
+file_put_contents("$stage/a_options.xml", 'not xml');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010104-ab.tar").' backup');
+$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010104-ab.tar'),
+    array('--tmpdir', $outDir), array('--components', 'fop_config')));
+check(is_string($r) && strpos($r, 'invalid a_options.xml') !== FALSE, 'restore with an invalid manifest aborts');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'aborted restore removes its working tree');
+unlink("$stage/a_options.xml");
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010105-ab.tar").' backup');
+$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010105-ab.tar'),
+    array('--tmpdir', $outDir), array('--components', 'fop_config')));
+check(is_string($r) && strpos($r, 'missing a_options.xml') !== FALSE && count(glob("$SCRATCH/workbase/restore.*")) == 0,
+    'restore without a manifest aborts and removes its working tree');
+
+/* The real plan marks the optional components */
+foreach (array(array('asterisk', 'as_dahdi', 0), array('fax', 'fx_pdf', 0), array('endpoint', 'ep_config_files', 0),
+        array('otros', 'fop_config', 0), array('email', 'em_mailbox', 0)) as $o) {
+    $c = $realPlan[$o[0]][$o[1]]['components'][$o[2]];
+    check(isset($c['mustExist'], $c['optional']) && $c['mustExist'] == 'no' && $c['optional'] === TRUE,
+        "plan: {$o[0]}/{$o[1]} is optional (mustExist no)");
+}
+
+restore_error_handler();
+// Messages from the helper's own commands (rpm, amportal) are expected on a
+// development host; PHP warnings from code under test are not.
+$phpErrors = array_values(array_filter($phpErrors, function ($e) { return strpos($e, 'tests/live_fixes_test.php') === FALSE; }));
+check(count($phpErrors) == 0, 'no PHP warnings from code under test: '.implode(' | ', $phpErrors));
+
+rm_tree($SCRATCH);
+print ($failures > 0) ? "FAILED: $failures check(s)\n" : "ALL PASS\n";
+exit($failures > 0 ? 1 : 0);

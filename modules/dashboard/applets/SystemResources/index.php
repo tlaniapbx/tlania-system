@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php, Thu 13 May 2021 06:13:41 PM EDT, nicolas@issabel.com
 */
-require_once "libs/paloSantoGraphImage.lib.php";
+// The graph library (JpGraph) is loaded on demand: EL10 does not ship it.
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_SystemResources
@@ -276,6 +276,8 @@ class Applet_SystemResources
     {
         $value = isset($_REQUEST['percent']) ? $_REQUEST['percent'] : NULL;
         if (!is_numeric($value)) return;
+        if (!DashboardHelper::loadGraphSupport())
+            return DashboardHelper::graphUnavailableResponse();
 
         $size = '140,140';
 

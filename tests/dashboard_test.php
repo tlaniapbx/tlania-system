@@ -221,7 +221,9 @@ if (!is_dir('/var/spool/imap'))
  * ------------------------------------------------------------------- */
 $INC = "$TMP/inc";
 mkdir("$INC/libs", 0700, TRUE);
-file_put_contents("$INC/libs/paloSantoGraphImage.lib.php", "<?php\n");
+// Graph library stub: records what the applet asks it to draw.
+file_put_contents("$INC/libs/paloSantoGraphImage.lib.php",
+    "<?php\nfunction displayGraphResult(\$r) { \$GLOBALS['graphDrawn'][] = \$r; }\n");
 file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
 set_include_path($INC.PATH_SEPARATOR.get_include_path());
 
@@ -359,6 +361,48 @@ $sm = new FakeSmarty();
 $r = json_decode((new Applet_Calendar())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
 check('Calendar: calendar.db absent shows no events, no db opened', $r['status'] == 'success' && $sm->vars['EVENTOS_DIAS'] === array()
     && !preg_grep('/calendar\.db/', $GLOBALS['paloDBOpened']), json_encode(array($r, $GLOBALS['paloDBOpened'])));
+
+/* ---------------------------------------------------------------------
+ * Graphs degrade when JpGraph is not installed (EL10: php-jpgraph only in
+ * the el8 repository); CommunicationActivity without issabel-reports.
+ * ------------------------------------------------------------------- */
+foreach (array('HardDrives', 'SystemResources', 'PerformanceGraphic') as $a) {
+    check("$a: graph library not required unconditionally",
+        !preg_match('/^\s*require(_once)?\s*\(?\s*"libs\/paloSantoGraphImage\.lib\.php"/m',
+            file_get_contents("$DASH/applets/$a/index.php")));
+}
+$hasGraphApi = method_exists('DashboardHelper', 'graphSupportAvailable');
+check('DashboardHelper: graph support check exists', $hasGraphApi);
+if ($hasGraphApi) {
+    check('DashboardHelper: no JpGraph on the include path -> graph support unavailable',
+        !DashboardHelper::graphSupportAvailable());
+    require_once "$DASH/applets/HardDrives/index.php";
+    require_once "$DASH/applets/SystemResources/index.php";
+    $GLOBALS['graphDrawn'] = array();
+    $_REQUEST['percent'] = '42';
+    foreach (array('Applet_HardDrives', 'Applet_SystemResources') as $cls) {
+        $r = json_decode((string)(new $cls())->handleJSON_graphic(new FakeSmarty(), 'dashboard', array()), TRUE);
+        check("$cls: graphic without JpGraph reports Graph support (JpGraph) not installed",
+            is_array($r) && $r['status'] == 'error' && $r['message'] == 'Graph support (JpGraph) not installed', json_encode($r));
+    }
+    check('graphic without JpGraph draws nothing', count($GLOBALS['graphDrawn']) == 0);
+    if (!function_exists('get_key_settings')) { function get_key_settings($db, $k) { return '1'; } }
+    $sm = new FakeSmarty();
+    $r = json_decode((new Applet_HardDrives())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+    check('HardDrives: content still renders without JpGraph', $r['status'] == 'success' && $r['html'] == 'fetched:harddrives.tpl'
+        && isset($sm->vars['part']), json_encode($r));
+    mkdir("$INC/jpgraph");
+    file_put_contents("$INC/jpgraph/jpgraph.php", "<?php\n");
+    check('DashboardHelper: JpGraph on the include path -> graph support available', DashboardHelper::graphSupportAvailable());
+    (new Applet_SystemResources())->handleJSON_graphic(new FakeSmarty(), 'dashboard', array());
+    check('SystemResources: graphic with JpGraph draws the gauge', count($GLOBALS['graphDrawn']) == 1
+        && $GLOBALS['graphDrawn'][0]['ATTRIBUTES']['TYPE'] == 'gauge', json_encode($GLOBALS['graphDrawn']));
+    unset($_REQUEST['percent']);
+}
+$ca = file_get_contents("$DASH/applets/CommunicationActivity/index.php");
+check('CommunicationActivity: paloSantoTrunk (issabel-reports) is optional',
+    preg_match('/if \(is_file\("\{\$arrConf\[\'basePath\'\]\}\/libs\/paloSantoTrunk\.class\.php"\)\)/', $ca)
+    && strpos($ca, "function_exists('getTrunks')") !== FALSE);
 
 /* ---------------------------------------------------------------------
  * TelephonyHardware without DAHDI.

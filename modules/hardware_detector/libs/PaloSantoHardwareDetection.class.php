@@ -269,7 +269,10 @@ class PaloSantoHardwareDetection
     function transferirSpanConfig($pDB)
     {
         $pDB->genQuery('DELETE FROM span_parameter');
-        foreach (file('/etc/dahdi/system.conf') as $sLinea) {
+        // No DAHDI configuration (DAHDI is optional on EL10): no spans
+        $lineas = is_readable('/etc/dahdi/system.conf') ? file('/etc/dahdi/system.conf') : FALSE;
+        if (!is_array($lineas)) return;
+        foreach ($lineas as $sLinea) {
             // TODO: preserve and restore 'crc4' and 'yellow' parameters
             // TODO: cross-check id_card with table 'card'
             $regs = NULL;
@@ -282,8 +285,8 @@ class PaloSantoHardwareDetection
                 if (file_exists("/proc/dahdi/$iSpan") &&
                     strpos(file_get_contents("/proc/dahdi/$iSpan"), 'wanpipe') !== FALSE) {
                     // Confirmado que es wanpipe. Se busca /etc/wanpipe/wanpipeN.conf
-                    if (file_exists("/etc/wanpipe/wanpipe$iSpan.conf")) {
-                    	foreach (file("/etc/wanpipe/wanpipe$iSpan.conf") as $sLinea) {
+                    if (is_readable("/etc/wanpipe/wanpipe$iSpan.conf")) {
+                    	foreach ((array)file("/etc/wanpipe/wanpipe$iSpan.conf") as $sLinea) {
                             if (preg_match('/^FE_MEDIA\s*=\s*(T1|E1)/', $sLinea, $regs)) {
                     			$sMedioWanpipe = $regs[1];
                     		}

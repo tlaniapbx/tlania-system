@@ -162,9 +162,34 @@ list($rc, $out, $err) = runPhp($dc, array('--datetime', '2026-03-04 05:06:07'));
 $calls = $sb->calls();
 ok($rc === 0, "dateconfig --datetime: exit 0 ($err)");
 ok($calls === array(
+        array('timedatectl', 'show', '-p', 'NTP', '--value'),
         array('timedatectl', 'set-ntp', 'false'),
         array('timedatectl', 'set-time', '2026-03-04 05:06:07')),
-    'dateconfig --datetime: set-ntp false then set-time');
+    'dateconfig --datetime: records the NTP state, set-ntp false then set-time');
+
+/* set-time fails: the previous NTP state comes back (live run: chronyd was
+ * left disabled). The stub prints $NTP_STATE for "show" and fails set-time. */
+$tdStub = "$sb->dir/bin/timedatectl";
+$tdOrig = file_get_contents($tdStub);
+file_put_contents($tdStub, "#!/bin/bash\n".
+    "{ printf '%s' timedatectl; for a in \"\$@\"; do printf '\\0%s' \"\$a\"; done; printf '\\n'; } >> ".escapeshellarg($sb->log)."\n".
+    "case \"\$1\" in show) printf '%s\\n' \"\$NTP_STATE\" ;; set-time) exit 1 ;; esac\nexit 0\n");
+foreach (array('yes' => TRUE, 'no' => FALSE, '' => TRUE) as $state => $restore) {
+    $sb->reset();
+    putenv("NTP_STATE=$state");
+    list($rc, $out, $err) = runPhp($dc, array('--datetime', '2026-03-04 05:06:07'));
+    $calls = $sb->calls();
+    $expected = array(
+        array('timedatectl', 'show', '-p', 'NTP', '--value'),
+        array('timedatectl', 'set-ntp', 'false'),
+        array('timedatectl', 'set-time', '2026-03-04 05:06:07'));
+    if ($restore) $expected[] = array('timedatectl', 'set-ntp', 'true');
+    ok($rc !== 0 && $calls === $expected && noPhpMessages($err),
+        'dateconfig --datetime: set-time failure with NTP '.json_encode($state)
+        .($restore ? ' turns NTP back on' : ' leaves NTP off').' and exits non-zero ('.json_encode($calls).')');
+}
+putenv('NTP_STATE');
+file_put_contents($tdStub, $tdOrig);
 
 foreach (array(
         array('--datetime', '2026-02-30 10:00:00'),
@@ -334,7 +359,8 @@ echo json_encode(array(time_config_time_requested(array('configurar_hora' => '1'
 PHP);
 $lines = explode("\n", $out);
 ok($rc === 0 && noPhpMessages($err), "time_config: functions load clean under E_ALL ($err)");
-ok(($lines[0] ?? '') === '["America\/Guayaquil","America\/New_York","Antarctica\/McMurdo"]', 'time_config: zone.tab list sorted, comments skipped');
+ok(($lines[0] ?? '') === '["America\/Guayaquil","America\/New_York","Antarctica\/McMurdo","UTC"]',
+    'time_config: zone.tab list sorted, comments skipped, UTC selectable (not in zone.tab)');
 ok(($lines[1] ?? '') === '2026,2,04,05,06,07', 'time_config: JS Date() arguments without strftime (month 0-based)');
 ok(($lines[2] ?? '') === '[true,false,false]', 'time_config: the time is only set when the user changed it');
 

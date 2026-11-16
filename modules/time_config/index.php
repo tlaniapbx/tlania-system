@@ -163,8 +163,10 @@ function _moduleContent(&$smarty, $module_name)
 	return $sContenido;
 }
 
-/* Column 3 (TZ) of zone.tab, sorted; NULL when the file cannot be read.
- * zone.tab is tab separated, not CSV: split lines instead of fgetcsv(). */
+/* Column 3 (TZ) of zone.tab plus UTC, sorted; NULL when the file cannot be
+ * read. zone.tab only lists geographic zones, so UTC (the EL10 default) is
+ * added for it to be selectable. zone.tab is tab separated, not CSV: split
+ * lines instead of fgetcsv(). */
 function time_config_zone_list($sZoneTab)
 {
     $lines = @file($sZoneTab, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -175,6 +177,7 @@ function time_config_zone_list($sZoneTab)
         $tupla = explode("\t", $line);
         if (count($tupla) >= 3 && $tupla[2] !== '') $listaZonas[] = $tupla[2];
     }
+    if (!in_array('UTC', $listaZonas, TRUE)) $listaZonas[] = 'UTC';
     sort($listaZonas);
     return $listaZonas;
 }

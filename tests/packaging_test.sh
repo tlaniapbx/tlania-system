@@ -111,6 +111,13 @@ refute "shutdown: no at/echo pipeline" grep -Eq '\| *at now' "$MOD/shutdown/inde
 refute "time_config: no strftime" grep -q 'strftime' "$MOD/time_config/index.php"
 refute "currency: no SQL built from the request" grep -Eq "values\('currency','\\\$curr'\)|value='\\\$curr'" "$MOD/currency/libs/paloSantoCurrency.class.php"
 
+# --- live-run fixes (L7) ---
+check "spec: requires mariadb-any (works with mariadb 10.11 and mariadb11.8)" \
+    grep -Eq '^Requires:[[:space:]]*mariadb-any([[:space:]]|$)' "$BODY"
+refute "spec: no bare Requires on mariadb (conflicts with mariadb11.8)" \
+    grep -Eq '^Requires:[[:space:]]*mariadb([[:space:]]|$)' "$BODY"
+check "spec: owns /var/lib/issabel" grep -Eq '^%dir %attr\(0755, root, root\) /var/lib/issabel$' <<<"$FILES"
+
 # --- optional RPM tooling ---
 if command -v rpmspec >/dev/null 2>&1; then
     check "rpmspec -P parses the spec" rpmspec -P "$SPEC"

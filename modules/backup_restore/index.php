@@ -353,7 +353,7 @@ function delete_backup($smarty, $module_name, $local_templates_dir, $dir_backup,
 {
 
     function delete_backup_isInvalidFile($file_name) {
-        return !preg_match('/^(cloud|issabel|elastix)backup-\d{14}-\w{2}\.tar|^[0-9]{8}-[0-9]{6}-.*/', $file_name);
+        return !backup_restore_is_managed_name($file_name);
     }
 
     function delete_backup_doDelete($filePath) {
@@ -423,13 +423,19 @@ function backup_form($smarty, $local_templates_dir, $module_name)
 function migrate_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     $smarty->assign("module", $module_name);
-    if(isset($_POST["submit_migrate"])) {
+    $filename = isset($_REQUEST['filename']) ? (string)$_REQUEST['filename'] : '';
+    if(isset($_POST["submit_migrate"]) && is_array($_POST["submit_migrate"])) {
         $arr = array_keys($_POST["submit_migrate"]);
-        $filename = $arr[0];
+        $filename = (string)$arr[0];
     }
-    $filename = $filename; 
-    $frame_url=$_SERVER['REQUEST_SCHEME']."://".$_SERVER['HTTP_HOST']."/modules/backup_restore/restore.php?filename=".$filename;
-    $smarty->assign("frame_url", $frame_url);    
+    if (backup_restore_resolve($path_backup, $filename) === FALSE) {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    // same-origin relative URL (no Host header), name URL-encoded; the
+    // template HTML-escapes the attribute
+    $frame_url = "/modules/backup_restore/restore.php?filename=".rawurlencode($filename);
+    $smarty->assign("frame_url", $frame_url);
     return $smarty->fetch("$local_templates_dir/migration.tpl");
 }
 
@@ -1111,10 +1117,16 @@ function upload_backup_file($smarty, $dir_backup) {
             return;
         }
 
-        // never store the upload under the raw client-supplied name
-        $sName = backup_restore_sanitize_upload_name($_FILES['upload_backup_file']['name']);
+        // never store the upload under the raw client-supplied name; plain
+        // .tar uploads get the issabelbackup-<YmdHis>-up.tar naming that the
+        // restore and delete actions accept
+        $sName = backup_restore_upload_target_name($_FILES['upload_backup_file']['name']);
         if ($sName === FALSE) {
             $smarty->assign("mb_message",_tr("Invalid backup filename"));
+            return;
+        }
+        if (file_exists($dir_backup."/".$sName) || is_link($dir_backup."/".$sName)) {
+            $smarty->assign("mb_message",_tr("Problem moving the uploaded file"));
             return;
         }
         if (!move_uploaded_file($_FILES['upload_backup_file']['tmp_name'], $dir_backup."/".$sName)) {

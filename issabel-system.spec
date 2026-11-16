@@ -70,8 +70,9 @@ Requires: at
 Requires: hdparm
 # commands: lshw
 Requires: lshw
-# commands: mysqldump mysql
-Requires: mariadb
+# commands: mysqldump mysql (mariadb-any: provided by both the EL10 mariadb
+# 10.11 client and mariadb11.8, so either server stack can be installed)
+Requires: mariadb-any
 # commands: saslpasswd2 (backup/restore of the mail accounts)
 Requires: cyrus-sasl
 
@@ -175,6 +176,7 @@ fi
 %defattr(-, root, root, -)
 /var/www/html/modules/*
 /var/www/html/libs/paloSantoNetwork.class.php
+%dir %attr(0755, root, root) /var/lib/issabel
 %dir %attr(0700, root, root) /var/lib/issabel/backupengine
 /usr/share/issabel/module_installer/*
 %attr(0755, root, root) /usr/share/issabel/privileged/*
@@ -182,6 +184,16 @@ fi
 
 %changelog
 * Sun Nov 15 2026 Issabel modernization <noreply@localhost> - 5.0.0-7
+- Requires mariadb-any (EL10 mariadb 10.11 or mariadb11.8); own
+  /var/lib/issabel.
+- Dashboard graphs degrade when JpGraph is not installed; CommunicationActivity
+  works without issabel-reports.
+- backupengine: optional components (DAHDI, faxes, tftpboot, FOP, IMAP spool)
+  are skipped with a warning on backup and restore, the restore working tree
+  is removed on every exit path, --autobackup off removes the cron file.
+- Uploaded backups are stored as issabelbackup-<date>-up.tar so the GUI can
+  restore and delete them; dateconfig restores NTP when set-time fails; UTC
+  is selectable in time_config.
 - EL10 packaging: package requires instead of /bin and /sbin paths; drop
   yum, chkconfig, dhcp, net-tools and dahdi; Kea, NetworkManager, chrony,
   dnf and systemd instead; postfix, cyrus-imapd and php-pecl-imap as

@@ -22,7 +22,10 @@
   $Id: index.php, Fri 26 Mar 2021 08:39:15 AM EDT, nicolas@issabel.com
 */
 global $arrConf;
-require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
+// paloSantoTrunk.class.php comes from issabel-reports, which is not ported to
+// EL10 yet: without it the trunks are read straight from the trunks table.
+if (is_file("{$arrConf['basePath']}/libs/paloSantoTrunk.class.php"))
+    require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
 require_once "/var/lib/asterisk/agi-bin/phpagi-asmanager.php";
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
@@ -328,7 +331,9 @@ class Applet_CommunicationActivity
     {
         $dsn = generarDSNSistema('asteriskuser', 'asterisk');
         $pDBTrunk  = new paloDB($dsn);
-        $arrTrunks = getTrunks($pDBTrunk);
+        $arrTrunks = function_exists('getTrunks')
+            ? getTrunks($pDBTrunk)
+            : $this->_readTrunkTable($pDBTrunk);
         $trunks = array();
         if(empty($arrTrunks)) return $trunks;
 
@@ -337,6 +342,23 @@ class Applet_CommunicationActivity
                 $tmp = explode("/", (string)$trunk[1], 2);
                 if (isset($tmp[1])) $trunks[] = $tmp[1];
             }
+        }
+        return $trunks;
+    }
+
+    /* Fallback for getTrunks() (issabel-reports) on IssabelPBX 2.6+ databases:
+     * same "TECH/channelid" values, ZAP mapped to DAHDI and the AMP:, CUSTOM/
+     * and $OUTNUM$@ markers removed. */
+    private function _readTrunkTable($pDB)
+    {
+        $rows = $pDB->fetchTable(
+            "SELECT trunkid, CONCAT(IF(tech = 'iax', 'IAX2', UPPER(tech)), '/', channelid) AS value FROM trunks");
+        if (!is_array($rows)) return FALSE;
+        $trunks = array();
+        foreach ($rows as $key => $row) {
+            $row = str_replace('ZAP', 'DAHDI', $row);
+            $row = str_replace(array('AMP:', 'CUSTOM/', '$OUTNUM$@'), '', $row);
+            $trunks[$key] = $row;
         }
         return $trunks;
     }

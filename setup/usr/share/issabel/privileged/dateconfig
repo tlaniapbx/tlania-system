@@ -39,6 +39,8 @@
  *                         synchronization would undo it, so NTP is turned off
  *                         (timedatectl set-ntp false) before timedatectl
  *                         set-time. Re-enable it with timedatectl set-ntp true.
+ *                         When set-time fails the previous NTP state
+ *                         (timedatectl show -p NTP --value) is restored.
  *
  * When both are given the time is set first, in the current timezone.
  */
@@ -115,6 +117,20 @@ function runCommand(array $cmd)
     return proc_close($p);
 }
 
+// Run a command (argv array, no shell) capturing its stdout; stderr goes to ours
+function captureCommand(array $cmd, &$sOutput)
+{
+    $sOutput = '';
+    $p = proc_open($cmd, array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
+    if (!is_resource($p)) {
+        fwrite(STDERR, "ERR: unable to run {$cmd[0]}\n");
+        return 127;
+    }
+    $sOutput = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return proc_close($p);
+}
+
 // Write a file atomically (temporary file in the same directory + rename)
 function replaceFile($sPath, $sContent, $mode = 0644)
 {
@@ -134,10 +150,20 @@ function action_dateConfiguration($opts)
 
     if (isset($opts['datetime'])) {
         // Manual clock: chronyd would undo it, so NTP goes off first. A
-        // failure here (no NTP service) still lets set-time try.
+        // failure here (no NTP service) still lets set-time try. The previous
+        // NTP state is put back when set-time fails, so a refused clock
+        // change never leaves the system without time synchronization.
+        $sNtpBefore = '';
+        captureCommand(array(TIMEDATECTL, 'show', '-p', 'NTP', '--value'), $sNtpBefore);
         runCommand(array(TIMEDATECTL, 'set-ntp', 'false'));
         if (runCommand(array(TIMEDATECTL, 'set-time', $opts['datetime'])) != 0) {
             fwrite(STDERR, "ERR: failed to set the date and time\n");
+            // 'no' means NTP was already off; anything else (yes, unknown)
+            // turns it back on
+            if (trim($sNtpBefore) !== 'no'
+                && runCommand(array(TIMEDATECTL, 'set-ntp', 'true')) != 0) {
+                fwrite(STDERR, "ERR: failed to turn NTP synchronization back on\n");
+            }
             return FALSE;
         }
     }
