@@ -6,15 +6,60 @@
  |___|___/___/\__,_|_.__/ \___|_|
 ```
 
-Issabel is an open source distribution and GUI for Unified Communications systems forked from Elastix&copy;
+Issabel es una distribución y una interfaz gráfica de código abierto para sistemas de comunicaciones unificadas, derivada de Elastix&copy;.
 
-It uses the [Asterisk©](http://www.asterisk.org/ "Asterisk Home Page") open source PBX software as its core.
+Usa como núcleo el software de PBX de código abierto [Asterisk©](http://www.asterisk.org/ "Página de Asterisk").
 
 System
 ----
 
-Issabel System Modules to manage network configuration, backups, repositories, dashboard, hardware detector, and more.
+Módulos de sistema de la interfaz de Issabel: red, DHCP, fecha y hora, apagado, respaldos
+(backup y restore), repositorios y canal beta, panel (dashboard), detección de hardware,
+moneda y ping.
 
+Modernización (rama `modernization`)
+----
+
+Este fork porta el módulo a **AlmaLinux 10 + PHP 8.5 (Remi) + MariaDB 11.8 + systemd**,
+junto con los forks `framework`, `firstboot`, `config_helpers`, `issabelPBX` y `pbx`.
+
+**Servicios del sistema en EL10:**
+
+- **Red con NetworkManager:** EL10 no tiene `network-scripts` ni archivos `ifcfg`. El helper
+  `netconfig` lee con `ip -j` y `nmcli` y escribe perfiles con `nmcli connection modify`; el
+  nombre de host se fija con `hostnamectl` y `/etc/resolv.conf` queda a cargo de
+  NetworkManager.
+- **DHCP con Kea:** el servidor ISC `dhcpd` ya no existe en EL10. `dhcpconfig` genera
+  `/etc/kea/kea-dhcp4.conf` (JSON), lo valida con `kea-dhcp4 -t` antes de reemplazarlo y
+  maneja el servicio `kea-dhcp4` con systemctl. La lista de clientes lee el archivo de
+  concesiones de Kea. Una configuración vieja de `dhcpd.conf` se usa una vez para migrar.
+- **Fecha y hora:** `timedatectl` y chrony (sin `/etc/sysconfig/clock`). Poner la hora a mano
+  apaga NTP y, si falla, lo deja como estaba.
+- **Servicios y paquetes:** systemctl y dnf en lugar de service, chkconfig y yum.
+- **Opcionales:** IMAP para PHP (`php-pecl-imap` de Remi), DAHDI, fax, agenda, correo,
+  JpGraph y SimplePie no existen en EL10 o no están portados: el panel y los respaldos siguen
+  funcionando y avisan lo que falta.
+
+**Seguridad (helpers que corren como root):**
+
+- Todos los comandos se ejecutan con su lista de argumentos, sin shell, y las entradas se
+  validan con listas permitidas (servicios, operaciones de dnf, repositorios, nombres de
+  respaldo, días de los crons).
+- La contraseña root de MariaDB nunca va en la línea de comandos: se pasa en un archivo de
+  opciones privado en `/run`.
+- El restore revisa cada archivo de un respaldo (sin rutas absolutas, `..`, dispositivos ni
+  enlaces), lo extrae en un directorio privado de root y lo instala archivo por archivo con
+  el dueño de cada árbol. El restore del correo queda deshabilitado hasta portar
+  `email_admin`.
+- Un nombre de respaldo subido nunca llega a un shell: se guarda como
+  `issabelbackup-<fecha>-up.tar`.
+
+**Empaquetado:** dependencias por paquete (no por ruta), `mariadb-any`, sin SysV ni archivos
+en `/tmp` como root, y el RPM ya no reclama directorios del framework.
+
+**Pruebas:** scripts en `tests/` (`php tests/<archivo>.php`, `bash tests/packaging_test.sh`).
+La capa de docker `systemmodule` (repositorio de trabajo) instala el RPM sobre la imagen de
+`pbx` para probarlo en vivo. Los cambios de red, poner la hora y apagar se prueban en una VM.
 
 License
 ----
