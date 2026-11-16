@@ -163,14 +163,14 @@ function dc_load_default_timezone()
 
 function dc_is_ipv4($s)
 {
-    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $s)
+    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/D', $s)
         && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
 }
 
 // RFC 952/1123 host label (no dots, no underscore)
 function dc_is_host_label($s)
 {
-    return is_string($s) && preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $s);
+    return is_string($s) && preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/D', $s);
 }
 
 function dc_is_domain($s)
@@ -182,7 +182,7 @@ function dc_is_domain($s)
 
 function dc_is_mac($s)
 {
-    return is_string($s) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/', $s);
+    return is_string($s) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/D', $s);
 }
 
 // PXE boot file: relative path of safe characters, no ".." component
@@ -271,7 +271,7 @@ function dc_list_ip_addresses()
     foreach ($links as $link) {
         if (!isset($link['ifname'], $link['addr_info']) || !is_array($link['addr_info'])) continue;
         if (isset($link['link_type']) && $link['link_type'] == 'loopback') continue;
-        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/', $link['ifname'])) continue;
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/D', $link['ifname'])) continue;
         foreach ($link['addr_info'] as $a) {
             if (!isset($a['family'], $a['local'], $a['prefixlen']) || $a['family'] != 'inet') continue;
             if (!dc_is_ipv4($a['local'])) continue;
@@ -315,14 +315,18 @@ function dc_load_reservations()
 // Known phone MAC prefixes (endpointconfig database)
 function dc_load_phone_prefixes()
 {
-    $sMysqlRootPass = 'iSsAbEl.2o17';
+    $sMysqlRootPass = NULL; // no built-in fallback password
     $sConf = dc_path('issabel_conf');
     if (is_readable($sConf)) foreach (file($sConf) as $s) {
         $regs = NULL;
-        if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/', trim($s), $regs)) {
+        if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/D', trim($s), $regs)) {
             $sMysqlRootPass = $regs[1];
             break;
         }
+    }
+    if ($sMysqlRootPass === NULL) {
+        fprintf(STDERR, "WARN: no MariaDB root password in %s, phone MAC prefixes not loaded\n", $sConf);
+        return NULL; // same as a database error
     }
     try {
         $conn = new PDO('mysql:host=localhost;dbname=endpointconfig', 'root', $sMysqlRootPass);
@@ -388,7 +392,7 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
     if ($s['phonesonly']) {
         $tests = array();
         foreach ($phonePrefixes as $p) {
-            if (is_string($p) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){2}$/', $p)) {
+            if (is_string($p) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){2}$/D', $p)) {
                 $tests[] = 'substring(pkt4.mac,0,3) == 0x'.strtolower(str_replace(':', '', $p));
             } else {
                 $warnings[] = 'skipped invalid phone MAC prefix: '.json_encode($p);

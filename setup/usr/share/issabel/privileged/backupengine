@@ -609,7 +609,7 @@ function be_asterisk_write($sPath, $content)
 function be_is_valid_backup_filename($sName)
 {
     return is_string($sName) && strlen($sName) <= 255
-        && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz)$/', $sName) === 1;
+        && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz)$/D', $sName) === 1;
 }
 
 /**
@@ -783,7 +783,7 @@ function load_keys()
     if (file_exists(PASSWD_PATH)) foreach (file(PASSWD_PATH) as $s) {
         $s = rtrim($s, "\r\n");
         $regs = NULL;
-        if (preg_match('/^(\w+)=(.*)$/', $s, $regs))
+        if (preg_match('/^(\w+)=(.*)$/D', $s, $regs))
             $keys[$regs[1]] = $regs[2];
     }
     return $keys;
@@ -1161,7 +1161,7 @@ function prepareMysqlData($sLevelTag)
         if (file_exists(PASSWD_PATH)) {
             foreach (file(PASSWD_PATH) as $s) {
                 $regs = NULL;
-                if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/', trim($s), $regs)) {
+                if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/D', trim($s), $regs)) {
                     $sMysqlRootPass = $regs[1];
                     break;
                 }
@@ -1721,7 +1721,7 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $pendingModules = array();
     foreach ($moduleList as $sLine) {
         $fields = preg_split('/\s+/', trim($sLine));
-        if (strpos($sLine, 'Pending') !== FALSE && preg_match('/^[A-Za-z0-9_-]+$/', $fields[0])) {
+        if (strpos($sLine, 'Pending') !== FALSE && preg_match('/^[A-Za-z0-9_-]+$/D', $fields[0])) {
             $pendingModules[] = $fields[0];
         }
     }

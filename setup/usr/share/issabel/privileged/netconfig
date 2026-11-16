@@ -128,7 +128,7 @@ function nc_run(array $argv)
 
 function nc_is_ipv4($s)
 {
-    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $s)
+    return is_string($s) && preg_match('/^\d{1,3}(\.\d{1,3}){3}$/D', $s)
         && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
 }
 
@@ -151,14 +151,14 @@ function nc_is_fqdn($s)
     $labels = explode('.', $s);
     if (count($labels) < 2) return FALSE;
     foreach ($labels as $l) {
-        if (!preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $l)) return FALSE;
+        if (!preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/D', $l)) return FALSE;
     }
     return TRUE;
 }
 
 function nc_is_ifname($s)
 {
-    return is_string($s) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/', $s);
+    return is_string($s) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/D', $s);
 }
 
 // Validate known command-line options. Returns a list of error messages.
@@ -245,7 +245,7 @@ function nc_list_connections()
         if (trim($line) == '') continue;
         $f = nc_split_terse($line);
         if (count($f) < 4) continue;
-        if (!preg_match('/^[0-9a-fA-F-]{36}$/', $f[1])) continue;
+        if (!preg_match('/^[0-9a-fA-F-]{36}$/D', $f[1])) continue;
         $list[] = array('name' => $f[0], 'uuid' => $f[1], 'type' => $f[2], 'device' => $f[3]);
     }
     return $list;
@@ -282,7 +282,7 @@ function nc_find_connection($device)
 function nc_create_connection($device)
 {
     $regs = NULL;
-    if (preg_match('/^([A-Za-z0-9_-]+)\.(\d{1,4})$/', $device, $regs) && (int)$regs[2] >= 1 && (int)$regs[2] <= 4094) {
+    if (preg_match('/^([A-Za-z0-9_-]+)\.(\d{1,4})$/D', $device, $regs) && (int)$regs[2] >= 1 && (int)$regs[2] <= 4094) {
         $argv = array('nmcli', 'connection', 'add', 'type', 'vlan', 'ifname', $device,
             'con-name', $device, 'dev', $regs[1], 'id', $regs[2]);
     } else {
