@@ -253,6 +253,12 @@ foreach (array('mysqldump', 'mysql') as $c) {
     file_put_contents("$stubDir/$c", $stub);
     chmod("$stubDir/$c", 0755);
 }
+// runuser/setsid stubs: run the command as the current user (restore workers, mysql client)
+file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf 'RUNUSER %s\\n' \"\$*\" >> \"\$STUB_ARGLOG.runuser\"\n"
+    ."while [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\nexec \"\$@\"\n");
+file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
+chmod("$stubDir/runuser", 0755);
+chmod("$stubDir/setsid", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 putenv("STUB_ARGLOG=$argLog");
 putenv("STUB_CNFLOG=$cnfLog");
@@ -263,6 +269,9 @@ mkdir($secretBase, 0700);
 $GLOBALS['BE_SECRET_BASE'] = $secretBase;
 $GLOBALS['sMysqlRootPass'] = 'S3cr"et pa$$ #x';
 $GLOBALS['mysqlSchemata'] = array('asterisk');
+$ME = posix_getpwuid(posix_geteuid())['name'];
+$GLOBALS['BE_RESTORE_USERS'] = array($ME);
+$GLOBALS['BE_SQL_USER'] = $ME;
 $work = "$SCRATCH/work";
 mkdir($work);
 $comp = array('type' => 'mysqldb', 'database' => 'asterisk', 'backupfile' => NULL);
@@ -283,8 +292,10 @@ check(is_file("$work/asterisk.sql") && strpos(file_get_contents("$work/asterisk.
 $ok = function_exists('restoreComponent_mysqldb') ? restoreComponent_mysqldb('test/asterisk', $comp, $work) : FALSE;
 $log = is_file($argLog) ? file_get_contents($argLog) : '';
 check($ok === TRUE, 'restoreComponent_mysqldb succeeds against the stub mysql');
-check($log !== '' && strpos($log, 'S3cr') === FALSE, 'mysql argv never contains the MariaDB root password');
-check(preg_match('/^CMD mysql\nARG --defaults-extra-file=/', $log) === 1, 'mysql receives --defaults-extra-file as its first option');
+$rlog = is_file("$argLog.runuser") ? file_get_contents("$argLog.runuser") : '';
+check($log !== '' && strpos($log.$rlog, 'S3cr') === FALSE, 'mysql argv never contains the MariaDB root password');
+check(strpos($rlog, "RUNUSER -u $ME -- mysql --user=root") !== FALSE,
+    'mysql restores the untrusted dump as the unprivileged user (password through MYSQL_PWD)');
 check(is_file("$argLog.stdin") && file_get_contents("$argLog.stdin") === file_get_contents("$work/asterisk.sql"),
     'mysql reads the dump on stdin');
 check(!file_exists("$work/asterisk.sqle"), 'schema fix-up does not leave a sed backup file behind');

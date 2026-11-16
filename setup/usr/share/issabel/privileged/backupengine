@@ -70,6 +70,11 @@ require_once 'Console/Getopt.php';
  */
 define('DEFAULT_BACKUP_DIR', '/var/www/backup');
 define('PASSWD_PATH', '/etc/issabel.conf');
+/* The email restore runs libs/cyradm.php from the asterisk-writable web tree
+ * as root and writes domain names from the restored email.db into
+ * /etc/postfix/main.cf; it stays disabled until the email_admin port. */
+define('EMAIL_RESTORE_REFUSED', 'email restore is disabled for safety until the email_admin port '
+    .'(it would load web-tree code and write postfix configuration as root)');
 
 $adminpwd='issabel456';
 
@@ -199,6 +204,10 @@ $BACKUP_PLAN = array(
                      * asterisk:asterisk before backup and this change got
                      * embedded into the tarball. */
                     'restoreown'    =>  array('root', 'root'),
+                    /* /etc/dahdi is root-only: restore writes it as root,
+                     * and only these file names. */
+                    'rootfiles'     =>  array('system.conf', 'genconf_parameters',
+                        'init.conf', 'modules', 'assigned-spans.conf', 'span-types.conf'),
                 ),
             ),
         ),
@@ -248,6 +257,7 @@ $BACKUP_PLAN = array(
             ),
             'prerestore'    =>  'prerestore_em_db',
             'postrestore'   =>  'postrestore_em_db',
+            'restorerefused'=>  EMAIL_RESTORE_REFUSED,
         ),
         'em_mailbox'        =>  array(
             'desc'          =>  'Mailbox',
@@ -278,6 +288,7 @@ $BACKUP_PLAN = array(
                 ),
             ),
             'postrestore'   =>  'postrestore_em_mailbox',
+            'restorerefused'=>  EMAIL_RESTORE_REFUSED,
         ),
     ),
     'endpoint'  =>  array(
@@ -551,7 +562,8 @@ function be_main($argv)
  * @param   array   $options    'stdin' => path read as stdin, 'input' => string
  *                              written to stdin, 'stdout' => path stdout is
  *                              written to (then $output stays empty),
- *                              'env' => environment array
+ *                              'env' => environment array,
+ *                              'fd3' => stream resource passed as descriptor 3
  *
  * @return  int     exit status of the command (-1 if it could not start)
  */
@@ -565,6 +577,7 @@ function be_run(array $command, &$output = NULL, array $options = array())
         1 => isset($options['stdout']) ? array('file', $options['stdout'], 'w') : array('pipe', 'w'),
         2 => STDERR,
     );
+    if (isset($options['fd3'])) $descriptors[3] = $options['fd3'];
     // a missing program is reported below, not as a PHP warning
     $proc = @proc_open($command, $descriptors, $pipes, NULL,
         isset($options['env']) ? $options['env'] : NULL);
@@ -668,6 +681,724 @@ function be_remove_work_tree($sPath)
     return be_run(array('rm', '-rf', '--one-file-system', '--', $sReal), $output) == 0;
 }
 
+/* ---------------------------------------------------------------------------
+ * Safe restore.
+ *
+ * A backup tarball is untrusted input: the asterisk user can write
+ * /var/www/backup and can run this helper as root. Restore therefore:
+ *  1. snapshots the outer tarball into the root-only work base and lists every
+ *     tarball (outer and inner) with the PHP parser below before extracting
+ *     it. Absolute names, '..', duplicates, devices, fifos and members outside
+ *     the component's expected prefix refuse the whole archive; symlinks and
+ *     hardlinks are skipped (never extracted).
+ *  2. extracts only the validated names (explicit list, no recursion, no
+ *     wildcards) with GNU tar into a fresh private staging directory, without
+ *     owners, permissions, ACLs, SELinux labels or xattrs from the archive,
+ *     and verifies the staging tree afterwards (regular files and directories
+ *     only, no hardlinks, nothing unexpected).
+ *  3. installs the staged files file by file into the component's live
+ *     directory. Trees owned by (or writable by) an unprivileged user are
+ *     written by a worker running as that user (temp file + rename, never
+ *     following symlinks); strictly root-only trees are written by root only
+ *     for an explicit allowlist of file names. Modes come from a fixed policy
+ *     (0644/0664/0755/0775), never setuid/setgid/sticky from the archive.
+ * ------------------------------------------------------------------------- */
+
+// Unprivileged users a restore may write live trees as
+$BE_RESTORE_USERS = array('asterisk');
+// User that runs the mysql client on restored dumps (client commands such as
+// \! or tee in a crafted dump must not run as root)
+$BE_SQL_USER = 'asterisk';
+// Private directory of the running restore (staging directories live below)
+$BE_RESTORE_ROOT = NULL;
+
+// Configured restore users (defaults when this file was included from a function)
+function be_restore_users()
+{
+    return (isset($GLOBALS['BE_RESTORE_USERS']) && is_array($GLOBALS['BE_RESTORE_USERS']))
+        ? $GLOBALS['BE_RESTORE_USERS'] : array('asterisk');
+}
+
+function be_sql_user()
+{
+    return isset($GLOBALS['BE_SQL_USER']) ? $GLOBALS['BE_SQL_USER'] : 'asterisk';
+}
+
+// TRUE for a relative path made of plain components (no '', '.', '..', NUL)
+function be_restore_relpath_ok($sRel)
+{
+    if (!is_string($sRel) || $sRel === '' || strlen($sRel) > 4096) return FALSE;
+    if ($sRel[0] == '/' || strpos($sRel, "\0") !== FALSE) return FALSE;
+    foreach (explode('/', $sRel) as $sPart) {
+        if ($sPart === '' || $sPart === '.' || $sPart === '..') return FALSE;
+    }
+    return TRUE;
+}
+
+/* Normalize a tar member name: strip leading './' and one trailing '/'.
+ * Returns '.' for the archive root entry and FALSE for an unsafe name. */
+function be_tar_normalize($sRaw)
+{
+    if (!is_string($sRaw) || $sRaw === '') return FALSE;
+    $sName = $sRaw;
+    while (strncmp($sName, './', 2) == 0) $sName = substr($sName, 2);
+    if ($sName === '' || $sName === '.') return '.';
+    if (substr($sName, -1) == '/') $sName = substr($sName, 0, -1);
+    return be_restore_relpath_ok($sName) ? $sName : FALSE;
+}
+
+// Read exactly $n bytes (less only at EOF)
+function be_tar_read($fp, $n)
+{
+    $sBuf = '';
+    while (strlen($sBuf) < $n) {
+        $sChunk = fread($fp, min(65536, $n - strlen($sBuf)));
+        if ($sChunk === FALSE || $sChunk === '') break;
+        $sBuf .= $sChunk;
+    }
+    return $sBuf;
+}
+
+// Discard $n bytes; TRUE when all of them could be read
+function be_tar_skip($fp, $n)
+{
+    while ($n > 0) {
+        $sChunk = fread($fp, min(65536, $n));
+        if ($sChunk === FALSE || $sChunk === '') return FALSE;
+        $n -= strlen($sChunk);
+    }
+    return TRUE;
+}
+
+// Parse a numeric tar header field (octal or GNU base-256); FALSE if invalid
+function be_tar_num($sField)
+{
+    if ($sField === '') return 0;
+    if (ord($sField[0]) & 0x80) {
+        if (ord($sField[0]) & 0x40) return FALSE;   // negative
+        $n = ord($sField[0]) & 0x3f;
+        for ($i = 1; $i < strlen($sField); $i++) {
+            if ($n > (PHP_INT_MAX >> 8)) return FALSE;
+            $n = ($n << 8) | ord($sField[$i]);
+        }
+        return $n;
+    }
+    $s = trim($sField, "\0 ");
+    if ($s === '') return 0;
+    if (!preg_match('/^[0-7]{1,21}$/D', $s)) return FALSE;
+    return octdec($s);
+}
+
+// C string of a fixed-width header field
+function be_tar_cstr($sField)
+{
+    $i = strpos($sField, "\0");
+    return ($i === FALSE) ? $sField : substr($sField, 0, $i);
+}
+
+// Parse pax extended header records; FALSE on a malformed or unsupported one
+function be_tar_pax($sData)
+{
+    $attrs = array();
+    $iPos = 0;
+    while ($iPos < strlen($sData)) {
+        $iSpace = strpos($sData, ' ', $iPos);
+        if ($iSpace === FALSE) return FALSE;
+        $sLen = substr($sData, $iPos, $iSpace - $iPos);
+        if (!ctype_digit($sLen)) return FALSE;
+        $iLen = (int)$sLen;
+        if ($iLen <= $iSpace - $iPos + 1 || $iPos + $iLen > strlen($sData)) return FALSE;
+        $sRecord = substr($sData, $iSpace + 1, $iPos + $iLen - $iSpace - 1);
+        if (substr($sRecord, -1) != "\n") return FALSE;
+        $iEq = strpos($sRecord, '=');
+        if ($iEq === FALSE) return FALSE;
+        $sKey = substr($sRecord, 0, $iEq);
+        // GNU.* (sparse files, multivolume) changes how tar reads the data
+        if (strncmp($sKey, 'GNU.', 4) == 0) return FALSE;
+        $attrs[$sKey] = substr($sRecord, $iEq + 1, -1);
+        $iPos += $iLen;
+    }
+    return $attrs;
+}
+
+/**
+ * List the members of a (possibly gzip-compressed) tar archive without
+ * extracting anything.
+ *
+ * @return  mixed   list of array('raw', 'type' (f|d|l|h), 'mode', 'size'), or
+ *                  FALSE with $sError set for a malformed archive or a member
+ *                  type that is never restored (devices, fifos, sparse...).
+ */
+function be_tar_list($sPath, &$sError)
+{
+    $sError = NULL;
+    $fp = @fopen('compress.zlib://'.$sPath, 'rb');
+    if (!$fp) { $sError = 'cannot open archive'; return FALSE; }
+    $entries = array();
+    $sLongName = NULL; $bLongLink = FALSE; $pax = NULL;
+    $bEnd = FALSE;
+    while (TRUE) {
+        $sHeader = be_tar_read($fp, 512);
+        if ($sHeader === '') break;     // EOF without end-of-archive blocks
+        if (strlen($sHeader) < 512) { $sError = 'truncated header'; break; }
+        if ($sHeader === str_repeat("\0", 512)) { $bEnd = TRUE; break; }
+
+        $iSum = be_tar_num(substr($sHeader, 148, 8));
+        $iUnsigned = 0; $iSigned = 0;
+        for ($i = 0; $i < 512; $i++) {
+            $c = ($i >= 148 && $i < 156) ? 32 : ord($sHeader[$i]);
+            $iUnsigned += $c;
+            $iSigned += ($c > 127) ? $c - 256 : $c;
+        }
+        if ($iSum === FALSE || ($iSum != $iUnsigned && $iSum != $iSigned)) {
+            $sError = 'bad header checksum'; break;
+        }
+
+        $sType = $sHeader[156];
+        $sName = be_tar_cstr(substr($sHeader, 0, 100));
+        // The prefix field exists only in POSIX ustar headers (GNU uses it for times)
+        if (substr($sHeader, 257, 8) === "ustar\0".'00') {
+            $sPrefix = be_tar_cstr(substr($sHeader, 345, 155));
+            if ($sPrefix !== '') $sName = $sPrefix.'/'.$sName;
+        }
+        $iMode = be_tar_num(substr($sHeader, 100, 8));
+        $iSize = be_tar_num(substr($sHeader, 124, 12));
+        if ($iMode === FALSE || $iSize === FALSE) { $sError = 'bad numeric field'; break; }
+
+        // Meta headers that describe the next member
+        if ($sType == 'L' || $sType == 'K' || $sType == 'x') {
+            if ($iSize > 1048576) { $sError = 'oversized extended header'; break; }
+            $sData = be_tar_read($fp, $iSize);
+            if (strlen($sData) != $iSize || !be_tar_skip($fp, (512 - $iSize % 512) % 512)) {
+                $sError = 'truncated extended header'; break;
+            }
+            if ($sType == 'L') {
+                if (!is_null($sLongName)) { $sError = 'conflicting long names'; break; }
+                $sLongName = be_tar_cstr($sData);
+            } elseif ($sType == 'K') {
+                $bLongLink = TRUE;
+            } else {
+                if (!is_null($pax)) { $sError = 'repeated extended header'; break; }
+                $pax = be_tar_pax($sData);
+                if ($pax === FALSE) { $sError = 'unsupported extended header'; break; }
+            }
+            continue;
+        }
+
+        if (!is_null($sLongName)) $sName = $sLongName;
+        if (!is_null($pax)) {
+            if (isset($pax['path'])) {
+                if (!is_null($sLongName)) { $sError = 'conflicting long names'; break; }
+                $sName = $pax['path'];
+            }
+            if (isset($pax['size'])) {
+                if (!ctype_digit($pax['size'])) { $sError = 'bad extended size'; break; }
+                $iSize = (int)$pax['size'];
+            }
+        }
+        $sLongName = NULL; $pax = NULL;
+
+        switch ($sType) {
+        case '0':
+        case "\0":
+            $sKind = 'f';
+            // old tars mark directories with a trailing slash on a regular entry
+            if (substr($sName, -1) == '/') { $sError = 'regular member with a directory name'; break 2; }
+            break;
+        case '5': $sKind = 'd'; break;
+        case '2': $sKind = 'l'; break;
+        case '1': $sKind = 'h'; break;
+        case '3': case '4': case '6':
+            $sError = 'device or fifo member '.json_encode($sName); break 2;
+        default:
+            $sError = 'unsupported member type '.json_encode($sType).' for '.json_encode($sName); break 2;
+        }
+        if ($sKind != 'f' && $iSize != 0) { $sError = 'non-file member with data '.json_encode($sName); break; }
+        if ($sKind == 'f' && $bLongLink) { $sError = 'long link name on a file member'; break; }
+        $bLongLink = FALSE;
+        if (strlen($sName) > 4096) { $sError = 'member name too long'; break; }
+
+        $entries[] = array('raw' => $sName, 'type' => $sKind, 'mode' => $iMode & 07777, 'size' => $iSize);
+        if (!be_tar_skip($fp, $iSize + (512 - $iSize % 512) % 512)) { $sError = 'truncated member data'; break; }
+    }
+    fclose($fp);
+    if (is_null($sError) && (!is_null($sLongName) || !is_null($pax))) $sError = 'dangling extended header';
+    if (is_null($sError) && !$bEnd && count($entries) == 0) $sError = 'not a tar archive';
+    return is_null($sError) ? $entries : FALSE;
+}
+
+/**
+ * List, validate and extract a tarball into a fresh private staging directory.
+ *
+ * @param   string      $sLevelTag  component tag for messages
+ * @param   string      $sArchive   tarball inside the root-only work base
+ * @param   string      $sStage     fresh empty private directory
+ * @param   callable    $allowFn    function($sName, $sType) returning TRUE for
+ *                                  members the component may contain
+ *
+ * @return  mixed   array normalized name => array('type' => f|d, 'mode'),
+ *                  or FALSE when the archive is refused (nothing installed)
+ */
+function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
+{
+    $sError = NULL;
+    if (is_link($sArchive) || !is_file($sArchive)) {
+        fwrite(STDERR, "ERR: $sLevelTag: archive ".basename($sArchive)." not found\n");
+        return FALSE;
+    }
+    $entries = be_tar_list($sArchive, $sError);
+    if ($entries === FALSE) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive).": $sError\n");
+        return FALSE;
+    }
+
+    $members = array();     // normalized name => array(type, mode)
+    $rawNames = array();
+    $seen = array();
+    foreach ($entries as $entry) {
+        $sName = be_tar_normalize($entry['raw']);
+        if ($sName === FALSE) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive)
+                .": unsafe member name ".json_encode($entry['raw'])."\n");
+            return FALSE;
+        }
+        if ($sName === '.') continue;
+        if (isset($seen[$sName])) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive)
+                .": duplicate member ".json_encode($sName)."\n");
+            return FALSE;
+        }
+        $seen[$sName] = $entry['type'];
+        if ($entry['type'] == 'l' || $entry['type'] == 'h') {
+            fwrite(STDERR, "WARN: $sLevelTag: skipping ".($entry['type'] == 'l' ? 'symlink' : 'hardlink')
+                ." member ".json_encode($sName)."\n");
+            continue;
+        }
+        if (!call_user_func($allowFn, $sName, $entry['type'])) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive)
+                .": member ".json_encode($sName)." is outside the expected paths\n");
+            return FALSE;
+        }
+        $members[$sName] = array('type' => $entry['type'], 'mode' => $entry['mode']);
+        $rawNames[] = $entry['raw'];
+    }
+    // A regular file cannot also be the parent of another member
+    foreach (array_keys($members) as $sName) {
+        $sParent = dirname($sName);
+        while ($sParent != '.') {
+            if (isset($seen[$sParent]) && $seen[$sParent] == 'f') {
+                fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive)
+                    .": ".json_encode($sParent)." is both a file and a directory\n");
+                return FALSE;
+            }
+            $sParent = dirname($sParent);
+        }
+    }
+    if (count($rawNames) == 0) return $members;  // an empty -T list would extract everything
+
+    $sList = $sStage.'.list';
+    $bOk = (file_put_contents($sList, implode("\0", $rawNames)."\0") !== FALSE);
+    $output = NULL;
+    $oldUmask = umask(0077);
+    $retval = $bOk ? be_run(array('tar', '-x', '-f', $sArchive, '-C', $sStage,
+        '--no-same-owner', '--no-same-permissions', '--no-overwrite-dir',
+        '--delay-directory-restore', '--no-acls', '--no-selinux', '--no-xattrs',
+        '--no-recursion', '--no-wildcards', '--null', '--verbatim-files-from',
+        '-T', $sList), $output) : -1;
+    umask($oldUmask);
+    @unlink($sList);
+    if ($retval != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".basename($sArchive)."\n");
+        return FALSE;
+    }
+
+    // Verify what tar actually produced
+    $expected = array();
+    foreach ($members as $sName => $info) {
+        $expected[$sName] = $info['type'];
+        for ($sParent = dirname($sName); $sParent != '.'; $sParent = dirname($sParent)) {
+            if (!isset($expected[$sParent])) $expected[$sParent] = 'd';
+        }
+    }
+    $sProblem = be_verify_stage($sStage, '', $expected);
+    if (!is_null($sProblem)) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive).": $sProblem\n");
+        return FALSE;
+    }
+    return $members;
+}
+
+// NULL when every staged entry is an expected regular file or directory
+function be_verify_stage($sStage, $sRel, array $expected)
+{
+    $sDir = ($sRel === '') ? $sStage : $sStage.'/'.$sRel;
+    $list = @scandir($sDir);
+    if ($list === FALSE) return 'cannot read staging directory';
+    foreach ($list as $sEntry) {
+        if ($sEntry == '.' || $sEntry == '..') continue;
+        $sChild = ($sRel === '') ? $sEntry : $sRel.'/'.$sEntry;
+        $st = lstat($sStage.'/'.$sChild);
+        $iType = $st['mode'] & 0170000;
+        if (!isset($expected[$sChild])) return 'unexpected entry '.json_encode($sChild);
+        if ($iType == 0040000) {
+            if ($expected[$sChild] != 'd') return 'unexpected directory '.json_encode($sChild);
+            $sProblem = be_verify_stage($sStage, $sChild, $expected);
+            if (!is_null($sProblem)) return $sProblem;
+        } elseif ($iType == 0100000) {
+            if ($expected[$sChild] != 'f') return 'unexpected file '.json_encode($sChild);
+            if ($st['nlink'] != 1) return 'hardlinked file '.json_encode($sChild);
+        } else {
+            return 'special file '.json_encode($sChild);
+        }
+    }
+    return NULL;
+}
+
+/* Copy $sSrc (a regular file, not a symlink) to $sDest through the descriptor
+ * that was checked, so a rename or symlink swap after the check is harmless.
+ * cp --reflink makes the copy free on XFS/btrfs. */
+function be_snapshot_file($sSrc, $sDest)
+{
+    $lst = @lstat($sSrc);
+    if ($lst === FALSE || ($lst['mode'] & 0170000) != 0100000) return FALSE;
+    $fp = @fopen($sSrc, 'rb');
+    if (!$fp) return FALSE;
+    $fst = fstat($fp);
+    if ($fst['dev'] != $lst['dev'] || $fst['ino'] != $lst['ino'] || ($fst['mode'] & 0170000) != 0100000) {
+        fclose($fp);
+        return FALSE;
+    }
+    $output = NULL;
+    $oldUmask = umask(0077);
+    $bOk = (be_run(array('cp', '--reflink=auto', '--', '/dev/fd/3', $sDest), $output,
+        array('fd3' => $fp)) == 0);
+    if (!$bOk) {
+        @unlink($sDest);
+        $out = @fopen($sDest, 'xb');
+        $bOk = $out && rewind($fp) && stream_copy_to_stream($fp, $out) !== FALSE;
+        if ($out) fclose($out);
+    }
+    umask($oldUmask);
+    fclose($fp);
+    return $bOk;
+}
+
+// Fresh private staging directory of the running restore
+function be_restore_stage()
+{
+    global $BE_RESTORE_ROOT;
+    if (is_null($BE_RESTORE_ROOT)) $BE_RESTORE_ROOT = be_private_dir(be_work_base(), 'restore');
+    return be_private_dir($BE_RESTORE_ROOT, 'stage');
+}
+
+// Mode policy: never setuid/setgid/sticky; group write and exec bits only
+function be_restore_file_mode($iArchiveMode)
+{
+    return 0644 | ($iArchiveMode & 020) | (($iArchiveMode & 0111) ? 0111 : 0);
+}
+
+function be_restore_dir_mode($iArchiveMode)
+{
+    return 0755 | ($iArchiveMode & 020);
+}
+
+/**
+ * Decide who writes the live directory $sTarget (existing, or to be created
+ * in its parent).
+ *
+ * @return  mixed   array('user' => name or NULL for root, 'allow' => root
+ *                  file allowlist or NULL, 'shared' => TRUE for a root-owned
+ *                  directory writable by others), or FALSE when refused
+ */
+function be_restore_writer($sLevelTag, array $component, $sTarget)
+{
+    $BE_RESTORE_USERS = be_restore_users();
+
+    $sProbe = (file_exists($sTarget) || is_link($sTarget)) ? $sTarget : dirname($sTarget);
+    $lst = @lstat($sProbe);
+    $st = @stat($sProbe);
+    if ($lst === FALSE || $st === FALSE || !is_dir($sProbe)) {
+        fwrite(STDERR, "ERR: $sLevelTag: restore target $sProbe is not a directory\n");
+        return FALSE;
+    }
+    if (is_link($sProbe) && $lst['uid'] != 0 && $lst['uid'] != $st['uid']) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing restore through symlink $sProbe (owner differs from its target)\n");
+        return FALSE;
+    }
+    if ($st['uid'] != 0) {
+        $pw = posix_getpwuid($st['uid']);
+        if ($pw === FALSE || !in_array($pw['name'], $BE_RESTORE_USERS, TRUE)) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing restore into $sProbe owned by an unexpected user\n");
+            return FALSE;
+        }
+        return array('user' => $pw['name'], 'allow' => NULL, 'shared' => FALSE);
+    }
+    if ($st['mode'] & 0022) {
+        // root-owned but writable by others: write as the unprivileged user
+        return array('user' => $BE_RESTORE_USERS[0], 'allow' => NULL, 'shared' => TRUE);
+    }
+    if (!isset($component['rootfiles'])) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing restore into root-owned $sProbe (no file allowlist)\n");
+        return FALSE;
+    }
+    // Every ancestor must be root-owned and not writable by others
+    for ($sPath = realpath($sProbe); ; $sPath = dirname($sPath)) {
+        $a = @lstat($sPath);
+        if ($a === FALSE || $a['uid'] != 0 || ($a['mode'] & 0022) || is_link($sPath)) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing root restore below $sPath (not root-only)\n");
+            return FALSE;
+        }
+        if ($sPath == '/') break;
+    }
+    if (is_link($sProbe)) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing root restore through symlink $sProbe\n");
+        return FALSE;
+    }
+    return array('user' => NULL, 'allow' => $component['rootfiles'], 'shared' => FALSE);
+}
+
+/* ---- install core: shared by the unprivileged worker and root installs ---- */
+
+// Open the live base directory (created if missing); FALSE when unusable
+function be_install_open($sBase, $sMode, $bFallback, array &$lines)
+{
+    if (!file_exists($sBase) && !is_link($sBase)) {
+        if (!@mkdir($sBase, 0755)) { $lines[] = 'ERR . cannot create target directory'; return FALSE; }
+    }
+    $sReal = realpath($sBase);
+    if ($sReal === FALSE || !is_dir($sReal)) { $lines[] = 'ERR . target is not a directory'; return FALSE; }
+    if ($sMode == 'replace') be_install_empty($sReal, lstat($sReal)['dev'], $lines);
+    return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback);
+}
+
+// Remove the contents of $sDir without following symlinks or crossing mounts
+function be_install_empty($sDir, $iDev, array &$lines)
+{
+    $list = @scandir($sDir);
+    if ($list === FALSE) return;
+    foreach ($list as $sEntry) {
+        if ($sEntry == '.' || $sEntry == '..') continue;
+        $sPath = $sDir.'/'.$sEntry;
+        $st = @lstat($sPath);
+        if ($st === FALSE) continue;
+        if (($st['mode'] & 0170000) == 0040000) {
+            if ($st['dev'] != $iDev) continue;
+            be_install_empty($sPath, $iDev, $lines);
+            if (!@rmdir($sPath)) $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+        } elseif (!@unlink($sPath)) {
+            $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+        }
+    }
+}
+
+// Create the directory chain $sRel below $sBase; FALSE on a non-directory or symlink
+function be_install_mkdirs($sBase, $sRel, $iMode)
+{
+    $sCur = $sBase;
+    foreach (explode('/', $sRel) as $sPart) {
+        $sNext = $sCur.'/'.$sPart;
+        $st = @lstat($sNext);
+        if ($st === FALSE) {
+            if (!@mkdir($sNext, $iMode)) return FALSE;
+            @chmod($sNext, $iMode);
+        } elseif (($st['mode'] & 0170000) != 0040000) {
+            return FALSE;   // file or symlink in the way
+        }
+        $sCur = $sNext;
+    }
+    return (realpath($sCur) === $sCur) ? $sCur : FALSE;
+}
+
+function be_install_drain($in, $iSize)
+{
+    return ($iSize <= 0) ? TRUE : be_tar_skip($in, $iSize);
+}
+
+/**
+ * Install one item below the opened base directory. File data ($iSize bytes)
+ * is read from $in. Returns array(status line, stream still in sync).
+ */
+function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow = NULL)
+{
+    $sQ = json_encode($sRel);
+    $iDrain = ($sType == 'f') ? $iSize : 0;
+    if (!be_restore_relpath_ok($sRel) || ($sType != 'f' && $sType != 'd')) {
+        return array("ERR $sQ invalid item", be_install_drain($in, $iDrain));
+    }
+    if (!is_null($allow) && !in_array($sRel, $allow, TRUE)) {
+        return array("SKIP $sQ not in the restore allowlist", be_install_drain($in, $iDrain));
+    }
+    if ($sType == 'd') {
+        return array((be_install_mkdirs($ctx['base'], $sRel, $iMode & 0775) === FALSE)
+            ? "ERR $sQ cannot create directory" : "OK $sQ", TRUE);
+    }
+
+    $iMode &= 0775;
+    $sParentRel = dirname($sRel);
+    $sParent = ($sParentRel == '.') ? $ctx['base'] : be_install_mkdirs($ctx['base'], $sParentRel, 0755);
+    if ($sParent === FALSE || realpath($sParent) !== $sParent) {
+        return array("ERR $sQ parent is not a plain directory", be_install_drain($in, $iSize));
+    }
+    $sFinal = $sParent.'/'.basename($sRel);
+    $st = @lstat($sFinal);
+    if ($st !== FALSE && ($st['mode'] & 0170000) == 0040000) {
+        return array("ERR $sQ is a directory in the target", be_install_drain($in, $iSize));
+    }
+    if ($st !== FALSE && $ctx['mode'] == 'keep') {
+        return array("SKIP $sQ kept existing file", be_install_drain($in, $iSize));
+    }
+
+    // Temporary file next to the target (O_EXCL: never follows a symlink)
+    $sTemp = $sParent.'/.issabel-restore.'.bin2hex(random_bytes(6));
+    $out = @fopen($sTemp, 'xb');
+    if (!$out) {
+        $sTemp = NULL;
+        // directory not writable: rewrite an existing regular file we own in place
+        if ($ctx['fallback'] && $st !== FALSE && ($st['mode'] & 0170000) == 0100000
+            && $st['uid'] == posix_geteuid()) {
+            $out = @fopen($sFinal, 'cb');
+            if ($out && !ftruncate($out, 0)) { fclose($out); $out = FALSE; }
+        }
+        if (!$out) return array("ERR $sQ cannot write in the target directory", be_install_drain($in, $iSize));
+    }
+    $iCopied = ($iSize > 0) ? stream_copy_to_stream($in, $out, $iSize) : 0;
+    fclose($out);
+    if ($iCopied !== $iSize) {
+        if (!is_null($sTemp)) @unlink($sTemp);
+        return array("ERR $sQ truncated data", FALSE);
+    }
+    if (!is_null($sTemp)) {
+        @chmod($sTemp, $iMode);
+        if (!@rename($sTemp, $sFinal)) {
+            @unlink($sTemp);
+            return array("ERR $sQ cannot replace target", TRUE);
+        }
+    } else {
+        @chmod($sFinal, $iMode);
+    }
+    return array("OK $sQ", TRUE);
+}
+
+/* Entry point of the unprivileged install worker (started by
+ * be_install_items through runuser, never as root). Reads records
+ * '{"p":rel,"t":"f|d","m":mode,"s":size}\n' followed by size bytes of data. */
+function be_install_worker_main($sBase, $sMode)
+{
+    $lines = array();
+    if (posix_geteuid() == 0) {
+        $lines[] = 'ERR . install worker refuses to run as root';
+        $ctx = FALSE;
+    } else {
+        $ctx = in_array($sMode, array('replace', 'overwrite', 'keep'), TRUE)
+            ? be_install_open($sBase, $sMode, TRUE, $lines) : FALSE;
+    }
+    while (($sHeader = fgets(STDIN, 65536)) !== FALSE) {
+        $r = json_decode(rtrim($sHeader, "\n"), TRUE);
+        if (!is_array($r) || !isset($r['p'], $r['t'], $r['m'], $r['s'])
+            || !is_string($r['p']) || !is_int($r['m']) || !is_int($r['s']) || $r['s'] < 0) {
+            $lines[] = 'ERR . malformed install record';
+            break;
+        }
+        $iDrain = ($r['t'] == 'f') ? $r['s'] : 0;
+        if ($ctx === FALSE) {
+            $lines[] = 'ERR '.json_encode($r['p']).' target unavailable';
+            if (!be_install_drain(STDIN, $iDrain)) break;
+            continue;
+        }
+        list($sLine, $bSync) = be_install_item($ctx, $r['p'], $r['t'], $r['m'], STDIN, $r['s']);
+        $lines[] = $sLine;
+        if (!$bSync) break;
+    }
+    while (!feof(STDIN) && fread(STDIN, 65536) !== FALSE);  // never leave the writer blocked
+    $lines[] = 'DONE';
+    print implode("\n", $lines)."\n";
+    return 0;
+}
+
+/**
+ * Install staged items into the live directory $sTarget.
+ *
+ * @param   array   $writer from be_restore_writer()
+ * @param   string  $sMode  replace (empty the directory first), overwrite or
+ *                          keep (only add missing files)
+ * @param   array   $items  list of array('rel', 'type' f|d, 'mode', 'src')
+ */
+function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $items)
+{
+    $lines = array();
+    if (is_null($writer['user'])) {
+        // Root-only tree: in-process, only allowlisted names
+        $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines);
+        if ($ctx !== FALSE) foreach ($items as $item) {
+            $in = ($item['type'] == 'f') ? fopen($item['src'], 'rb') : NULL;
+            $result = be_install_item($ctx, $item['rel'], $item['type'], $item['mode'],
+                $in, ($item['type'] == 'f') ? filesize($item['src']) : 0, $writer['allow']);
+            $lines[] = $result[0];
+            if ($in) fclose($in);
+        }
+        $lines[] = 'DONE';
+    } else {
+        $command = be_user_argv($writer['user'], array(PHP_BINARY, '-d', 'display_errors=stderr', '-r',
+            'define("ISSABEL_HELPER_NO_MAIN", TRUE); ob_start(); require $argv[1]; ob_end_clean();'
+            .' exit(be_install_worker_main($argv[2], $argv[3]));',
+            '--', realpath(__FILE__), $sTarget, $sMode));
+        $pipes = NULL;
+        $proc = @proc_open($command, array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
+        if (!is_resource($proc)) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to start the restore worker\n");
+            return FALSE;
+        }
+        foreach ($items as $item) {
+            $iSize = ($item['type'] == 'f') ? filesize($item['src']) : 0;
+            $sHeader = json_encode(array('p' => $item['rel'], 't' => $item['type'],
+                'm' => $item['mode'], 's' => $iSize))."\n";
+            if (@fwrite($pipes[0], $sHeader) === FALSE) break;
+            if ($item['type'] == 'f') {
+                $in = fopen($item['src'], 'rb');
+                $n = @stream_copy_to_stream($in, $pipes[0]);
+                fclose($in);
+                if ($n !== $iSize) break;
+            }
+        }
+        fclose($pipes[0]);
+        $sOutput = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        $retval = proc_close($proc);
+        $lines = explode("\n", rtrim($sOutput, "\n"));
+        if ($retval != 0) $lines[] = "ERR . restore worker exited with status $retval";
+    }
+
+    $bOk = (end($lines) === 'DONE');
+    if (!$bOk) fwrite(STDERR, "ERR: $sLevelTag: restore worker did not finish\n");
+    foreach ($lines as $sLine) {
+        if (strncmp($sLine, 'ERR ', 4) == 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: ".substr($sLine, 4)."\n");
+            $bOk = FALSE;
+        } elseif (strncmp($sLine, 'SKIP ', 5) == 0 || strncmp($sLine, 'WARN ', 5) == 0) {
+            fwrite(STDERR, "WARN: $sLevelTag: ".substr($sLine, 5)."\n");
+        }
+    }
+    return $bOk;
+}
+
+// Read a file as $sUser (paths in trees that user controls); FALSE on failure
+function be_user_read($sUser, $sPath)
+{
+    $pipes = NULL;
+    $proc = @proc_open(be_user_argv($sUser, array('cat', '--', $sPath)),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
+    if (!is_resource($proc)) return FALSE;
+    $s = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return (proc_close($proc) == 0) ? $s : FALSE;
+}
+
+// Split file contents into lines keeping the newlines, like file()
+function be_split_lines($s)
+{
+    return preg_split('/(?<=\n)/', $s, -1, PREG_SPLIT_NO_EMPTY);
+}
+
 /* MariaDB root credentials. The password never appears on a command line: it
  * goes into a 0600 option file inside a fresh 0700 directory under /run
  * (root-only tmpfs, never written to disk), passed with
@@ -686,6 +1417,20 @@ function be_mysql_option_value($sPassword)
 function be_mysql_run($sTool, array $args, &$output = NULL, array $options = array())
 {
     global $sMysqlRootPass, $BE_SECRET_BASE;
+
+    /* 'user' runs the client unprivileged (restores of untrusted dumps): the
+     * root-only option file is unreadable there, so the password goes through
+     * MYSQL_PWD, which only that user and root can read (the asterisk user
+     * already reads it from /etc/issabel.conf). */
+    if (isset($options['user'])) {
+        $sUser = $options['user'];
+        unset($options['user']);
+        $env = getenv();
+        $env['MYSQL_PWD'] = (string)$sMysqlRootPass;
+        $options['env'] = $env;
+        return be_run(be_user_argv($sUser, array_merge(array($sTool, '--user=root'), $args)),
+            $output, $options);
+    }
 
     $sValue = be_mysql_option_value((string)$sMysqlRootPass);
     if (is_null($sValue)) {
@@ -1328,15 +2073,27 @@ function action_runRestore($opt)
     }
 
     // Unpack into a private directory of the root-only work base
+    global $BE_RESTORE_ROOT;
     $sWorkingDir = be_private_dir(be_work_base(), 'restore');
+    $BE_RESTORE_ROOT = $sWorkingDir;
 
-    // Unpack tarball with backup files. Should create 'backup' directory
-    $output = NULL;
-    $sUnpackedDir = $sWorkingDir.'/backup';
-    $retval = be_run(array('tar', '-C', $sWorkingDir, '-xf', $sBackupPath), $output);
-    if ($retval != 0) {
+    /* Snapshot the backup (owned by asterisk, who could rewrite it while it is
+     * validated) through the descriptor that was checked, then list, validate
+     * and unpack the private copy. Should create the 'backup' directory. */
+    $sSnapshot = $sWorkingDir.'/backup.tar';
+    if (!be_snapshot_file($sBackupPath, $sSnapshot)) {
         be_remove_work_tree($sWorkingDir);
-        error_exit("FATAL: failed to unpack tarball on $sWorkingDir\n");
+        error_exit("FATAL: failed to copy $sBackupFile into $sWorkingDir\n");
+    }
+    $sStage = be_restore_stage();
+    $members = be_safe_extract('backup', $sSnapshot, $sStage, function ($sName, $sType) {
+        return $sName === 'backup' || strncmp($sName, 'backup/', 7) == 0;
+    });
+    @unlink($sSnapshot);
+    $sUnpackedDir = $sStage.'/backup';
+    if ($members === FALSE) {
+        be_remove_work_tree($sWorkingDir);
+        error_exit("FATAL: refusing to restore from $sBackupFile\n");
     } elseif (!is_dir($sUnpackedDir)) {
         be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: invalid tarball on $sWorkingDir - missing backup directory\n");
@@ -1375,6 +2132,7 @@ function action_runRestore($opt)
 
     // Remove working directory
     be_remove_work_tree($sWorkingDir);
+    $BE_RESTORE_ROOT = NULL;
 
     // Reload IssabelPBX (module_admin reload as asterisk through the root-owned
     // amportal), manager.conf needs to be reloaded most of the time a restore occurs
@@ -1396,6 +2154,11 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
     $bGlobalSuccess = TRUE;
 
     print "INFO: restoring component $sLevelTag...\n";
+
+    if (isset($backupComponent['restorerefused'])) {
+        fwrite(STDERR, "ERR: $sLevelTag: ".$backupComponent['restorerefused']."\n");
+        return FALSE;
+    }
 
     // Run any custom pre-restore operation
     if (isset($backupComponent['prerestore'])) {
@@ -1437,36 +2200,37 @@ function restoreComponent_sqlitedb($sLevelTag, &$backupComponent, $sWorkingDir)
 
 function restoreComponent_file($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    $bResult = TRUE;
+    $BE_RESTORE_USERS = be_restore_users();
 
-    if (is_array($backupComponent['path'])) {
-        foreach ($backupComponent['path'] as $bp) {
-            $backuppath = $bp;
-            if (file_exists($sWorkingDir.'/'.basename($backuppath))) break;
-        }
-    } else {
-        $backuppath = $backupComponent['path'];
+    $paths = is_array($backupComponent['path']) ? $backupComponent['path'] : array($backupComponent['path']);
+    $backuppath = $paths[0];
+    foreach ($paths as $bp) {
+        if (file_exists($sWorkingDir.'/'.basename($bp))) { $backuppath = $bp; break; }
     }
 
     $sSource = $sWorkingDir.'/'.basename($backuppath);
-    if(file_exists($sSource)) {
-        if (!copy($sSource, $backuppath)) {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to copy ".$backuppath." from source $sWorkingDir\n");
-            $bResult = FALSE;
-        } else {
-            // Restore owner and permissions
-            if (isset($backupComponent['restoreperm'])) {
-                chmod($backuppath, $backupComponent['restoreperm']);
-            }
-            if (isset($backupComponent['restoreown'])) {
-                chown($backuppath, $backupComponent['restoreown'][0]);
-                chgrp($backuppath, $backupComponent['restoreown'][1]);
-            }
-        }
-    } else {
+    if (!file_exists($sSource) && !is_link($sSource)) {
         fprintf(STDERR, "WARN: $sLevelTag: file ".$sSource." not found\n");
+        return TRUE;
     }
-    return $bResult;
+    if (is_link($sSource) || !is_file($sSource) || !be_is_plan_path($backuppath)) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing to restore ".$backuppath."\n");
+        return FALSE;
+    }
+
+    /* Written as the owner named by the plan (asterisk), never by root: a
+     * symlink planted at the target can only redirect the write to a file
+     * that user may write anyway. Mode comes from the plan. */
+    $sUser = isset($backupComponent['restoreown']) ? $backupComponent['restoreown'][0] : NULL;
+    if (is_null($sUser) || !in_array($sUser, $BE_RESTORE_USERS, TRUE)) {
+        $writer = be_restore_writer($sLevelTag, $backupComponent, dirname($backuppath));
+        if ($writer === FALSE) return FALSE;
+    } else {
+        $writer = array('user' => $sUser, 'allow' => NULL, 'shared' => FALSE);
+    }
+    $iMode = (isset($backupComponent['restoreperm']) ? $backupComponent['restoreperm'] : 0644) & 0666;
+    return be_install_items($sLevelTag, $writer, dirname($backuppath), 'overwrite', array(
+        array('rel' => basename($backuppath), 'type' => 'f', 'mode' => $iMode, 'src' => $sSource)));
 }
 
 function restoreComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
@@ -1481,72 +2245,94 @@ function be_is_plan_path($sPath)
         && !preg_match('#(^|/)\.\.(/|$)#', $sPath);
 }
 
+/* Restore a 'dir' component. dirname components replace the directory
+ * contents (dirkeep: only add the files missing from it, as the previous
+ * implementation effectively did by unpacking the safety copy last);
+ * pathlist components overwrite the matching files. */
 function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep=FALSE)
 {
-    $sSafetyCopy = NULL;
+    $sTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
+    if (!file_exists($sTarball) && !is_link($sTarball)) {
+        // The tarball may be missing when the plan says mustExist = no
+        if (isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no') return TRUE;
+        fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
+        return FALSE;
+    }
+
+    $sParent = rtrim($backupComponent['parentdir'], '/');
     if (isset($backupComponent['dirname'])) {
-        $sFullDirPath = rtrim($backupComponent['parentdir'], '/').'/'.$backupComponent['dirname'];
-        if (!be_is_plan_path($sFullDirPath)) {
-            fwrite(STDERR, "ERR: $sLevelTag: invalid restore directory $sFullDirPath\n");
+        $sPrefix = $backupComponent['dirname'];
+        $sTarget = $sParent.'/'.$sPrefix;
+        $sMode = $keep ? 'keep' : 'replace';
+        $allowFn = function ($sName, $sType) use ($sPrefix) {
+            return $sName === $sPrefix || strncmp($sName, $sPrefix.'/', strlen($sPrefix) + 1) == 0;
+        };
+    } else {
+        $sPrefix = NULL;
+        $sTarget = ($sParent === '') ? '/' : $sParent;
+        $sMode = 'overwrite';
+        $patterns = $backupComponent['pathlist'];
+        $allowFn = function ($sName, $sType) use ($patterns) {
+            foreach ($patterns as $sPattern) {
+                if ($sType == 'f' && fnmatch($sPattern, $sName, FNM_PATHNAME | FNM_PERIOD)) return TRUE;
+                for ($sDir = dirname($sPattern); $sDir != '.'; $sDir = dirname($sDir)) {
+                    if ($sType == 'd' && $sName === $sDir) return TRUE;
+                }
+            }
+            return FALSE;
+        };
+    }
+    if (!be_is_plan_path($sTarget) || ($sPrefix !== NULL && !be_restore_relpath_ok($sPrefix))) {
+        fwrite(STDERR, "ERR: $sLevelTag: invalid restore directory $sTarget\n");
+        return FALSE;
+    }
+
+    $writer = be_restore_writer($sLevelTag, $backupComponent, $sTarget);
+    if ($writer === FALSE) return FALSE;
+    // A shared root-owned directory (e.g. /tftpboot) holds root files the
+    // unprivileged writer cannot remove: overwrite instead of replacing
+    if ($writer['shared'] && $sMode == 'replace') $sMode = 'overwrite';
+
+    $sStage = be_restore_stage();
+    $members = be_safe_extract($sLevelTag, $sTarball, $sStage, $allowFn);
+    if ($members === FALSE) {
+        be_remove_work_tree($sStage);
+        return FALSE;
+    }
+
+    if ($sMode == 'replace' && is_dir($sTarget)) {
+        /* Keep a copy of the previous contents in case the restore is botched,
+         * in the root-only work base (overwritten by the next restore of the
+         * same directory). tar only reads the live tree here. */
+        $sSafetyDir = be_work_base().'/safety';
+        if (!is_dir($sSafetyDir)) mkdir($sSafetyDir, 0700);
+        $sSafetyCopy = $sSafetyDir.'/'.str_replace('/', '.', trim($sTarget, '/')).'.tgz';
+        $output = NULL;
+        if (be_run(array('tar', '-C', '/', '-czf', $sSafetyCopy, '--',
+            ltrim($sTarget, '/').'/'), $output) != 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to create safety-backup\n ");
+            be_remove_work_tree($sStage);
             return FALSE;
         }
-        if (is_dir($sFullDirPath)) {
-            /* Make a backup of the directory contents in case the restore is
-             * botched. It is kept in the root-only work base (overwritten by the
-             * next restore of the same directory). */
-            $sSafetyDir = be_work_base().'/safety';
-            if (!is_dir($sSafetyDir)) mkdir($sSafetyDir, 0700);
-            $sSafetyCopy = $sSafetyDir.'/'.str_replace('/', '.', trim($sFullDirPath, '/')).'.tgz';
-            $output = NULL;
-            if (be_run(array('tar', '-C', '/', '-czf', $sSafetyCopy, '--',
-                ltrim($sFullDirPath, '/').'/'), $output) != 0) {
-                fwrite(STDERR, "ERR: $sLevelTag: failed to create safety-backup\n ");
-                return FALSE;
-            }
-            print "INFO: $sLevelTag: previous contents saved in $sSafetyCopy\n";
-
-            // Remove the target directory, it is recreated by the restore
-            be_run(array('rm', '-rf', '--one-file-system', '--', $sFullDirPath), $output);
-        }
+        print "INFO: $sLevelTag: previous contents saved in $sSafetyCopy\n";
     }
 
-    //comprobamos si el archivo del backup existing
-    //puede que no exista en caso de que tenga configurado el
-    //parametro mustExist = no
-    if(file_exists($sWorkingDir.'/'.$backupComponent['backupfile'])===false){
-        if(isset($backupComponent['mustExist'])){
-            if($backupComponent['mustExist']=="no"){
-                return TRUE;
-            }
+    $items = array();
+    ksort($members, SORT_STRING);   // parents before their contents
+    foreach ($members as $sName => $info) {
+        if (!is_null($sPrefix)) {
+            if ($sName === $sPrefix) continue;
+            $sRel = substr($sName, strlen($sPrefix) + 1);
+        } else {
+            $sRel = $sName;
         }
-        fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
-        return FALSE;
+        $items[] = array('rel' => $sRel, 'type' => $info['type'],
+            'mode' => ($info['type'] == 'd') ? be_restore_dir_mode($info['mode']) : be_restore_file_mode($info['mode']),
+            'src' => $sStage.'/'.$sName);
     }
-
-    // Restore inside parentdir
-    $output = NULL;
-    $retval = be_run(array('tar', '-C', $backupComponent['parentdir'], '-xvf',
-        $sWorkingDir.'/'.$backupComponent['backupfile']), $output);
-
-    if ($retval != 0) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
-        return FALSE;
-    } else {
-
-        if ($keep === TRUE && !is_null($sSafetyCopy)) {
-            // Put back the files that existed before and are not in the backup
-            be_run(array('tar', '-xzf', $sSafetyCopy, '-C', '/'), $output);
-            unlink($sSafetyCopy);
-        }
-
-        // Restore owner and permissions if restoring a full directory
-        if (isset($backupComponent['dirname']) && isset($backupComponent['restoreown'])) {
-            $output = NULL;
-            be_run(array('chown', '-R', '--', implode(':', $backupComponent['restoreown']),
-                rtrim($backupComponent['parentdir'], '/').'/'.$backupComponent['dirname']), $output);
-        }
-    }
-    return TRUE;
+    $bOk = be_install_items($sLevelTag, $writer, $sTarget, $sMode, $items);
+    be_remove_work_tree($sStage);
+    return $bOk;
 }
 
 function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
@@ -1556,27 +2342,40 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     // Load mysql password if required
     prepareMysqlData($sLevelTag);
 
-    $sSchemaPath = $sWorkingDir.'/'.$backupComponent['database'].'.sql';
+    $sStage = NULL;
+    $sSchemaName = $backupComponent['database'].'.sql';
+    $sSchemaPath = $sWorkingDir.'/'.$sSchemaName;
     if (isset($backupComponent['backupfile'])) {
         $sDbTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
-        if (!file_exists($sDbTarball)) {
+        if (!file_exists($sDbTarball) && !is_link($sDbTarball)) {
             fprintf(STDERR, "WARN: $sLevelTag: $sDbTarball not found, not restoring database...\n");
             return TRUE;
         }
-        $output = NULL;
-        $retval = be_run(array('tar', '-C', $sWorkingDir, '-xzf', $sDbTarball), $output);
-        if ($retval != 0) {
+        // The tarball must hold exactly the schema file
+        $sStage = be_restore_stage();
+        $members = be_safe_extract($sLevelTag, $sDbTarball, $sStage, function ($sName, $sType) use ($sSchemaName) {
+            return $sType == 'f' && $sName === $sSchemaName;
+        });
+        $sSchemaPath = $sStage.'/'.$sSchemaName;
+        if ($members === FALSE) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to unpack database tarball $sDbTarball\n ");
+            be_remove_work_tree($sStage);
             return FALSE;
         } elseif (!file_exists($sSchemaPath)) {
             fwrite(STDERR, "ERR: $sLevelTag: unpacking of database tarball $sDbTarball failed to produce schema\n ");
+            be_remove_work_tree($sStage);
             return FALSE;
         }
     }
 
-    if (!file_exists($sSchemaPath)) {
+    if (!file_exists($sSchemaPath) && !is_link($sSchemaPath)) {
         fprintf(STDERR, "WARN: $sLevelTag: $sSchemaPath not found, not restoring database...\n");
         return TRUE;
+    }
+    if (is_link($sSchemaPath) || !is_file($sSchemaPath)) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing schema $sSchemaPath (not a regular file)\n");
+        if (!is_null($sStage)) be_remove_work_tree($sStage);
+        return FALSE;
     }
 
     // BUG de mysqldump en CentOS 7: algunas tablas tienen IF NOT EXISTS dos veces
@@ -1584,8 +2383,12 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     be_run(array('sed', '-i', '-e', 's/CREATE TABLE IF NOT EXISTS IF NOT EXISTS/CREATE TABLE IF NOT EXISTS/',
         $sSchemaPath), $output);
 
+    /* The dump is untrusted: the mysql client runs as an unprivileged user so
+     * that client commands in it (\! system, tee, pager...) never run as root.
+     * Root opens the dump and hands it over as stdin. */
     $retval = be_mysql_run('mysql', array('-h', 'localhost', $backupComponent['database']),
-        $output, array('stdin' => $sSchemaPath));
+        $output, array('stdin' => $sSchemaPath, 'user' => be_sql_user()));
+    if (!is_null($sStage)) be_remove_work_tree($sStage);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to restore database from schema $sSchemaPath\n ");
         return FALSE;
@@ -1595,22 +2398,33 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
 
 function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    $sWorkingSubdir = $sWorkingDir.'/'.$backupComponent['backupdir'];
+    $sSubdir = $backupComponent['backupdir'];
+    if (!be_restore_relpath_ok($sSubdir)) {
+        fwrite(STDERR, "ERR: $sLevelTag: invalid bundle directory\n");
+        return FALSE;
+    }
 
     // Unpack bundle tarball containing files to recursively restore
-    $output = NULL;
-    $retval = be_run(array('tar', '-C', $sWorkingDir, '-xvf',
-        $sWorkingDir.'/'.$backupComponent['backupfile']), $output);
-    if ($retval != 0) {
+    $sStage = be_restore_stage();
+    $members = be_safe_extract($sLevelTag, $sWorkingDir.'/'.$backupComponent['backupfile'], $sStage,
+        function ($sName, $sType) use ($sSubdir) {
+            return $sName === $sSubdir || strncmp($sName, $sSubdir.'/', strlen($sSubdir) + 1) == 0;
+        });
+    $sWorkingSubdir = $sStage.'/'.$sSubdir;
+    if ($members === FALSE) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to unpack tarball ".$backupComponent['backupfile']." from source $sWorkingDir\n");
+        be_remove_work_tree($sStage);
         return FALSE;
     } elseif (!is_dir($sWorkingSubdir)) {
-        fwrite(STDERR, "ERR: $sLevelTag: unpacking of tarball ".$backupComponent['backupfile']." failed to produce $sWorkingSubdir/\n");
+        fwrite(STDERR, "ERR: $sLevelTag: unpacking of tarball ".$backupComponent['backupfile']." failed to produce $sSubdir/\n");
+        be_remove_work_tree($sStage);
         return FALSE;
     }
 
     // Recursively restore backup subcomponents
-    return restoreComponent($sLevelTag.'/'.$backupComponent['backupdir'], $backupComponent, $sWorkingSubdir);
+    $bOk = restoreComponent($sLevelTag.'/'.$sSubdir, $backupComponent, $sWorkingSubdir);
+    be_remove_work_tree($sStage);
+    return $bOk;
 }
 
 // Custom processing before restoring asterisk databases
@@ -1634,9 +2448,9 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $output = NULL;
     if (file_exists('/usr/sbin/astdb2sqlite3') && file_exists($sWorkingDir.'/astdb')) {
         // Backup originated from asterisk 1.8 and restored on asterisk 11
-        if (file_exists('/var/lib/asterisk/astdb.sqlite3'))
-            unlink('/var/lib/asterisk/astdb.sqlite3');
-        be_run(array('/usr/sbin/astdb2sqlite3', '/var/lib/asterisk/astdb'), $output);
+        // as asterisk: /var/lib/asterisk is an asterisk-owned tree
+        be_run(be_asterisk_argv(array('rm', '-f', '--', '/var/lib/asterisk/astdb.sqlite3')), $output);
+        be_run(be_asterisk_argv(array('/usr/sbin/astdb2sqlite3', '/var/lib/asterisk/astdb')), $output);
     }
 
     // remove legacy astetc files from issabelPBX that will conflict with newer versions
@@ -1768,7 +2582,9 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
         '/etc/asterisk/asterisk.conf',
         '/etc/asterisk/extensions_additional.conf') as $sFilePath) {
         if (!is_file($sFilePath)) continue;
-        $s = file_get_contents($sFilePath);
+        // read as asterisk: root must not follow symlinks planted in /etc/asterisk
+        $s = be_user_read('asterisk', $sFilePath);
+        if ($s === FALSE) continue;
         $sNew = str_replace($pathList, $sModulePath, $s);
         if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
@@ -1820,7 +2636,9 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
                 ),
         ) as $fileinfo) {
         if (file_exists($fileinfo[0])) {
-            $content = file($fileinfo[0]);
+            $s = be_user_read('asterisk', $fileinfo[0]);
+            if ($s === FALSE) continue;
+            $content = be_split_lines($s);
             if (is_array($fileinfo[1])) {
                 switch ($fileinfo[1][0]) {
                 case 'custom':
@@ -1841,7 +2659,7 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
     }
 
     // Verificar si voicemail.conf tiene formato nuevo con includes o viejo todo en uno
-    $s = is_file('/etc/asterisk/voicemail.conf') ? file_get_contents('/etc/asterisk/voicemail.conf') : FALSE;
+    $s = is_file('/etc/asterisk/voicemail.conf') ? be_user_read('asterisk', '/etc/asterisk/voicemail.conf') : FALSE;
     if($s !== FALSE && !preg_match("/#include vm_general.inc/",$s)) {
         $lineas = preg_split("/\n/",$s);
         $vm_general_content = '';

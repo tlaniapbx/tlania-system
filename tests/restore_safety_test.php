@@ -1,0 +1,406 @@
+<?php
+/*
+ * Restore safety tests for the backupengine privileged helper (deferred fix
+ * "backupengine --restore as root", spec S6).
+ *
+ * Crafted backups (path traversal, absolute members, symlink/hardlink/device
+ * members, setuid modes, symlinks planted in the live tree) must be refused
+ * or neutralised without writing outside the restore targets, and a normal
+ * backup must still restore. runuser/setsid are stubbed to run the command as
+ * the current user and log their argv.
+ *
+ * Run: php tests/restore_safety_test.php
+ * Optional: BACKUPENGINE=/path/to/backupengine to test another copy.
+ * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
+ * lives in a private directory under the system temporary directory; it is
+ * removed on success and kept (path printed) on failure.
+ */
+
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+
+define('ISSABEL_HELPER_NO_MAIN', TRUE);
+
+$REPO = dirname(__DIR__);
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
+$failures = 0;
+
+function check($bCondition, $sLabel)
+{
+    global $failures;
+    if ($bCondition) {
+        print "PASS: $sLabel\n";
+    } else {
+        print "FAIL: $sLabel\n";
+        $failures++;
+    }
+}
+
+function make_scratch()
+{
+    $base = sys_get_temp_dir();
+    for ($i = 0; $i < 10; $i++) {
+        $d = $base.'/issabel-restore-safety-test.'.bin2hex(random_bytes(6));
+        if (@mkdir($d, 0700)) return $d;
+    }
+    fwrite(STDERR, "cannot create scratch directory\n");
+    exit(1);
+}
+
+function rm_tree($d)
+{
+    if (is_link($d) || is_file($d)) { unlink($d); return; }
+    if (!is_dir($d)) return;
+    @chmod($d, 0700);
+    foreach (scandir($d) as $e) {
+        if ($e == '.' || $e == '..') continue;
+        rm_tree("$d/$e");
+    }
+    rmdir($d);
+}
+
+// error_exit() of the helper throws here so that a refused restore can be observed
+class ExitException extends Exception {}
+function error_exit($sMsg, $errorcode = 1)
+{
+    throw new ExitException($sMsg);
+}
+
+/* ---- minimal tar writer able to produce hostile archives ---------------- */
+function tar_header($sName, $sType, $iSize, $iMode, $sLink = '')
+{
+    $h = str_pad($sName, 100, "\0")
+        .sprintf("%07o\0", $iMode).sprintf("%07o\0", 0).sprintf("%07o\0", 0)
+        .sprintf("%011o\0", $iSize).sprintf("%011o\0", 1700000000)
+        .'        '.$sType.str_pad($sLink, 100, "\0")
+        ."ustar\0".'00'.str_repeat("\0", 64)
+        .sprintf("%07o\0", 0).sprintf("%07o\0", 0).str_repeat("\0", 155);
+    $h = str_pad($h, 512, "\0");
+    $iSum = 0;
+    for ($i = 0; $i < 512; $i++) $iSum += ord($h[$i]);
+    return substr_replace($h, sprintf("%06o\0 ", $iSum), 148, 8);
+}
+
+function tar_pad($s)
+{
+    return $s.str_repeat("\0", (512 - strlen($s) % 512) % 512);
+}
+
+/* $entries: list of array(name, type, data, mode, link); type f d l h c */
+function tar_build(array $entries)
+{
+    $map = array('f' => '0', 'd' => '5', 'l' => '2', 'h' => '1', 'c' => '3');
+    $s = '';
+    foreach ($entries as $e) {
+        list($sName, $sType) = $e;
+        $sData = isset($e[2]) ? $e[2] : '';
+        $iMode = isset($e[3]) ? $e[3] : (($sType == 'd') ? 0755 : 0644);
+        $sLink = isset($e[4]) ? $e[4] : '';
+        if (strlen($sName) > 99) {
+            $s .= tar_header('././@LongLink', 'L', strlen($sName) + 1, 0644).tar_pad($sName."\0");
+            $sName = substr($sName, 0, 99);
+        }
+        $iSize = ($sType == 'f') ? strlen($sData) : 0;
+        $s .= tar_header($sName, $map[$sType], $iSize, $iMode, $sLink);
+        if ($iSize > 0) $s .= tar_pad($sData);
+    }
+    $s .= str_repeat("\0", 1024);
+    return str_pad($s, (int)ceil(strlen($s) / 10240) * 10240, "\0");
+}
+
+function tgz(array $entries)
+{
+    return gzencode(tar_build($entries));
+}
+
+/* Outer backup tarball with a_options.xml listing $options and $files
+ * (name => bytes) below backup/. $extra are raw outer entries. */
+function make_backup($sPath, array $options, array $files, array $extra = array())
+{
+    $xml = '<?xml version="1.0"?><raiz><options id="grp">';
+    foreach ($options as $o) $xml .= "<option>$o</option>";
+    $xml .= '</options></raiz>';
+    $entries = array(array('backup/', 'd'), array('backup/a_options.xml', 'f', $xml));
+    foreach ($files as $sName => $sData) $entries[] = array("backup/$sName", 'f', $sData);
+    file_put_contents($sPath, tar_build(array_merge($entries, $extra)));
+}
+
+function run_restore($sFile, $sComponents)
+{
+    global $outDir;
+    ob_start();
+    try {
+        $r = action_runRestore(array(array(array('--backupfile', $sFile), array('--tmpdir', $outDir),
+            array('--components', $sComponents)), array()));
+    } catch (ExitException $e) {
+        $r = 'exit';
+    }
+    ob_end_clean();
+    return $r;
+}
+
+function mode_of($p)
+{
+    clearstatcache();
+    return fileperms($p) & 07777;
+}
+
+$SCRATCH = make_scratch();
+print "scratch: $SCRATCH\n";
+$ME = posix_getpwuid(posix_geteuid())['name'];
+
+// runuser/setsid stubs: log argv, run the command as the current user
+$stubDir = "$SCRATCH/stubs";
+mkdir($stubDir);
+$runuserLog = "$SCRATCH/runuser.log";
+file_put_contents("$stubDir/runuser", <<<'STUB'
+#!/bin/bash
+printf '%s\n' "RUNUSER $*" >> "$RUNUSER_LOG"
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+exec "$@"
+STUB);
+file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
+$mysqlLog = "$SCRATCH/mysql.log";
+file_put_contents("$stubDir/mysql", "#!/bin/bash\nprintf 'ARGV %s\\n' \"\$*\" >> \"\$MYSQL_LOG\"\n"
+    ."printf 'PWD %s\\n' \"\$MYSQL_PWD\" >> \"\$MYSQL_LOG\"\ncat >> \"\$MYSQL_LOG.stdin\"\n");
+foreach (array('runuser', 'setsid', 'mysql') as $c) chmod("$stubDir/$c", 0755);
+putenv('PATH='.$stubDir.':'.getenv('PATH'));
+putenv("RUNUSER_LOG=$runuserLog");
+putenv("MYSQL_LOG=$mysqlLog");
+
+ob_start();
+require_once $ENGINE;
+ob_end_clean();
+
+$GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+$GLOBALS['BE_RESTORE_USERS'] = array($ME);
+$GLOBALS['BE_SQL_USER'] = $ME;
+$GLOBALS['BE_SECRET_BASE'] = "$SCRATCH/secret";
+mkdir("$SCRATCH/secret", 0700);
+$GLOBALS['sMysqlRootPass'] = 'R00t pa$$';
+$GLOBALS['mysqlSchemata'] = array('asterisk');
+
+$live = "$SCRATCH/live";
+$outDir = "$SCRATCH/backups";
+mkdir($outDir);
+$outside = "$SCRATCH/outside";
+
+$GLOBALS['BACKUP_PLAN'] = array('grp' => array(
+    'dir_comp' => array('desc' => 'dir', 'components' => array(array('type' => 'dir',
+        'parentdir' => "$live/etc", 'dirname' => 'conf', 'backupfile' => 'conf.tgz'))),
+    'keep_comp' => array('desc' => 'dirkeep', 'components' => array(array('type' => 'dirkeep',
+        'parentdir' => "$live/lib", 'dirname' => 'agi-bin', 'backupfile' => 'agi.tgz'))),
+    'glob_comp' => array('desc' => 'pathlist', 'components' => array(array('type' => 'dir',
+        'parentdir' => "$live/web/", 'pathlist' => array('fw_fop/*.cfg'), 'backupfile' => 'fop.tgz'))),
+    'file_comp' => array('desc' => 'file', 'components' => array(array('type' => 'file',
+        'path' => array("$live/lib/astdb.sqlite3", "$live/lib/astdb"),
+        'restoreperm' => 0664, 'restoreown' => array($ME, $ME)))),
+    'db_comp' => array('desc' => 'db', 'components' => array(array('type' => 'mysqldb',
+        'database' => 'asterisk', 'backupfile' => 'asterisk_mysql.tgz'))),
+    'root_comp' => array('desc' => 'root-only', 'components' => array(array('type' => 'dir',
+        'parentdir' => '/usr', 'dirname' => 'issabel-restore-test-missing', 'backupfile' => 'root.tgz'))),
+    'mail_comp' => array('desc' => 'email', 'restorerefused' => 'email restore is disabled for safety',
+        'components' => array(array('type' => 'dir', 'parentdir' => "$live/etc", 'dirname' => 'conf',
+        'backupfile' => 'conf.tgz'))),
+));
+
+function reset_live()
+{
+    global $live, $outside, $SCRATCH;
+    rm_tree($live); rm_tree($outside);
+    foreach (glob("$SCRATCH/workbase/safety/*") ?: array() as $f) unlink($f);
+    mkdir("$live/etc/conf", 0755, TRUE);
+    file_put_contents("$live/etc/conf/old.conf", "old\n");
+    mkdir("$live/lib/agi-bin", 0755, TRUE);
+    file_put_contents("$live/lib/agi-bin/local.agi", "local\n");
+    mkdir("$live/web/fw_fop", 0755, TRUE);
+    file_put_contents("$live/web/fw_fop/op.cfg", "live\n");
+    mkdir($outside);
+    file_put_contents("$outside/victim", "victim\n");
+}
+
+/* ------------------------------------------------------------------------ */
+/* 1. A normal backup restores as before                                    */
+/* ------------------------------------------------------------------------ */
+reset_live();
+make_backup("$outDir/good.tar", array('dir_comp', 'keep_comp', 'glob_comp', 'file_comp'), array(
+    'conf.tgz' => tgz(array(array('conf/', 'd', '', 0700), array('conf/a.conf', 'f', "restored\n", 0600),
+        array('conf/sub/', 'd', '', 0775), array('conf/sub/run.sh', 'f', "#!/bin/sh\n", 0750),
+        array("conf/we ird\nname.conf", 'f', "odd\n", 0644),
+        array('conf/'.str_repeat('L', 120).'.conf', 'f', "long\n", 0664))),
+    'agi.tgz' => tgz(array(array('agi-bin/', 'd'), array('agi-bin/local.agi', 'f', "from backup\n", 0755),
+        array('agi-bin/new.agi', 'f', "new\n", 0755))),
+    'fop.tgz' => tgz(array(array('fw_fop/op.cfg', 'f', "restored cfg\n"))),
+    'astdb.sqlite3' => "SQLITE-DATA",
+));
+$r = run_restore('good.tar', 'dir_comp,keep_comp,glob_comp,file_comp');
+check($r === TRUE, 'a normal backup restores successfully');
+check(@file_get_contents("$live/etc/conf/a.conf") === "restored\n", 'dir component file content restored');
+check(!file_exists("$live/etc/conf/old.conf"), 'dir component replaces the previous directory contents');
+check(@file_get_contents("$live/etc/conf/we ird\nname.conf") === "odd\n", 'member names with blanks and newlines restore');
+check(@file_get_contents("$live/etc/conf/".str_repeat('L', 120).'.conf') === "long\n", 'GNU long member names restore');
+check(is_file("$live/etc/conf/sub/run.sh") && mode_of("$live/etc/conf/sub/run.sh") == 0755,
+    'executable file gets mode 0755 from the fixed policy');
+check(is_file("$live/etc/conf/a.conf") && mode_of("$live/etc/conf/a.conf") == 0644, 'plain file gets mode 0644');
+check(is_file("$live/etc/conf/".str_repeat('L', 120).'.conf') && mode_of("$live/etc/conf/".str_repeat('L', 120).'.conf') == 0664,
+    'group-writable file keeps 0664');
+check(is_dir("$live/etc/conf/sub") && mode_of("$live/etc/conf/sub") == 0775, 'group-writable directory gets 0775');
+check(count(glob("$SCRATCH/workbase/safety/*.tgz")) == 1, 'replace restore keeps a safety copy');
+check(@file_get_contents("$live/lib/agi-bin/local.agi") === "local\n"
+    && @file_get_contents("$live/lib/agi-bin/new.agi") === "new\n",
+    'dirkeep keeps existing files and adds the missing ones');
+check(@file_get_contents("$live/web/fw_fop/op.cfg") === "restored cfg\n", 'pathlist component overwrites matching files');
+check(@file_get_contents("$live/lib/astdb.sqlite3") === 'SQLITE-DATA' && mode_of("$live/lib/astdb.sqlite3") == 0664,
+    'file component restored with the plan mode');
+$log = is_file($runuserLog) ? file_get_contents($runuserLog) : '';
+check(strpos($log, "RUNUSER -u $ME -- ".PHP_BINARY) !== FALSE, 'live trees are written by a worker running as the tree owner');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed afterwards');
+
+/* ------------------------------------------------------------------------ */
+/* 2. Hostile inner members                                                 */
+/* ------------------------------------------------------------------------ */
+$hostile = array(
+    'path traversal member' => array(array('conf/', 'd'), array('conf/ok', 'f', "x"),
+        array('conf/../../../outside/escape', 'f', "pwned")),
+    'absolute member' => array(array('conf/ok', 'f', "x"), array("$outside/abs", 'f', "pwned")),
+    'member outside the component prefix' => array(array('conf/ok', 'f', "x"), array('other/x', 'f', "pwned")),
+    'device member' => array(array('conf/ok', 'f', "x"), array('conf/null', 'c', '', 0666)),
+    'duplicate member' => array(array('conf/ok', 'f', "x"), array('conf/ok', 'f', "y")),
+);
+foreach ($hostile as $sLabel => $entries) {
+    reset_live();
+    make_backup("$outDir/bad.tar", array('dir_comp'), array('conf.tgz' => tgz($entries)));
+    $r = run_restore('bad.tar', 'dir_comp');
+    check($r === FALSE, "$sLabel: archive refused");
+    check(@file_get_contents("$live/etc/conf/old.conf") === "old\n" && !file_exists("$live/etc/conf/ok"),
+        "$sLabel: live tree left untouched");
+    check(!file_exists("$outside/escape") && !file_exists("$outside/abs") && !file_exists("$SCRATCH/escape"),
+        "$sLabel: nothing written outside the target");
+}
+
+// symlink, hardlink and setuid members are neutralised
+reset_live();
+make_backup("$outDir/links.tar", array('dir_comp'), array('conf.tgz' => tgz(array(
+    array('conf/', 'd'), array('conf/link', 'l', '', 0777, $outside),
+    array('conf/link/pwn', 'f', "pwned"),
+    array('conf/hl', 'h', '', 0644, '/etc/passwd'),
+    array('conf/suid', 'f', "#!/bin/sh\n", 06755),
+    array('conf/sticky/', 'd', '', 01777)))));
+$r = run_restore('links.tar', 'dir_comp');
+check(!file_exists("$outside/pwn") && @file_get_contents("$outside/victim") === "victim\n",
+    'symlink member pointing outside: nothing written through it');
+check(!is_link("$live/etc/conf/link"), 'symlink member is not restored as a symlink');
+check(!file_exists("$live/etc/conf/hl"), 'hardlink member is skipped');
+check(is_file("$live/etc/conf/suid") && mode_of("$live/etc/conf/suid") == 0755, 'setuid/setgid bits are dropped');
+check(is_dir("$live/etc/conf/sticky") && mode_of("$live/etc/conf/sticky") == 0775, 'sticky and world-write bits are dropped from directories');
+
+/* ------------------------------------------------------------------------ */
+/* 3. Symlinks planted in the live tree                                     */
+/* ------------------------------------------------------------------------ */
+reset_live();
+unlink("$live/web/fw_fop/op.cfg");
+symlink("$outside/victim", "$live/web/fw_fop/op.cfg");
+symlink("$outside/victim", "$live/lib/astdb.sqlite3");
+symlink("$outside/victim", "$live/lib/agi-bin/new.agi");
+make_backup("$outDir/planted.tar", array('glob_comp', 'file_comp', 'keep_comp'), array(
+    'fop.tgz' => tgz(array(array('fw_fop/op.cfg', 'f', "restored cfg\n"))),
+    'agi.tgz' => tgz(array(array('agi-bin/new.agi', 'f', "new\n"))),
+    'astdb.sqlite3' => "SQLITE-DATA",
+));
+$r = run_restore('planted.tar', 'glob_comp,file_comp,keep_comp');
+check(@file_get_contents("$outside/victim") === "victim\n", 'planted destination symlinks are never followed');
+check(!is_link("$live/web/fw_fop/op.cfg") && @file_get_contents("$live/web/fw_fop/op.cfg") === "restored cfg\n",
+    'planted symlink is replaced by the restored file');
+check(!is_link("$live/lib/astdb.sqlite3") && @file_get_contents("$live/lib/astdb.sqlite3") === 'SQLITE-DATA',
+    'astdb is restored without following a planted symlink');
+
+// a planted symlinked directory inside the target is refused, not followed
+reset_live();
+rm_tree("$live/web/fw_fop");
+symlink($outside, "$live/web/fw_fop");
+make_backup("$outDir/planteddir.tar", array('glob_comp'), array(
+    'fop.tgz' => tgz(array(array('fw_fop/op.cfg', 'f', "restored cfg\n")))));
+$r = run_restore('planteddir.tar', 'glob_comp');
+check($r === FALSE && !file_exists("$outside/op.cfg"), 'planted symlinked subdirectory is not written through');
+
+/* ------------------------------------------------------------------------ */
+/* 4. Outer archive, databases, ownership, refused components               */
+/* ------------------------------------------------------------------------ */
+reset_live();
+make_backup("$outDir/outer.tar", array('dir_comp'), array('conf.tgz' => tgz(array(array('conf/a', 'f', 'x')))),
+    array(array('../escape-outer', 'f', 'pwned')));
+$r = run_restore('outer.tar', 'dir_comp');
+check($r === 'exit' && !file_exists("$SCRATCH/escape-outer") && !file_exists("$SCRATCH/workbase/escape-outer"),
+    'outer archive with a traversal member is refused');
+check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'refused restore leaves no working tree');
+make_backup("$outDir/outer2.tar", array('dir_comp'), array(), array(array('backup/evil', 'l', '', 0777, '/etc')));
+$r = run_restore('outer2.tar', 'dir_comp');
+check(!is_link("$SCRATCH/workbase/evil"), 'outer symlink member is not extracted');
+
+// mysql dump: only the schema file, client runs unprivileged
+reset_live();
+@unlink($runuserLog);
+make_backup("$outDir/db.tar", array('db_comp'), array('asterisk_mysql.tgz' => tgz(array(
+    array('asterisk.sql', 'f', "\\! touch $outside/sql-pwned\nCREATE TABLE t (a int);\n")))));
+$r = run_restore('db.tar', 'db_comp');
+$log = is_file($runuserLog) ? file_get_contents($runuserLog) : '';
+$mlog = is_file($mysqlLog) ? file_get_contents($mysqlLog) : '';
+check($r === TRUE && strpos($log, "RUNUSER -u $ME -- mysql --user=root -h localhost asterisk") !== FALSE,
+    'mysql client for restored dumps runs as the unprivileged user');
+check(strpos($log, 'R00t') === FALSE && strpos($mlog, 'R00t pa$$') !== FALSE && strpos($mlog, 'ARGV --user=root -h') !== FALSE,
+    'MariaDB password reaches the client through MYSQL_PWD, not argv');
+check(is_file("$mysqlLog.stdin") && strpos(file_get_contents("$mysqlLog.stdin"), 'CREATE TABLE t') !== FALSE,
+    'mysql reads the restored dump on stdin');
+@unlink("$mysqlLog.stdin");
+make_backup("$outDir/db2.tar", array('db_comp'), array('asterisk_mysql.tgz' => tgz(array(
+    array('asterisk.sql', 'f', "SELECT 1;\n"), array('extra.sql', 'f', "SELECT 2;\n")))));
+$r = run_restore('db2.tar', 'db_comp');
+check($r === FALSE && !is_file("$mysqlLog.stdin"), 'database tarball with unexpected members is refused');
+
+// ownership rules
+reset_live();
+make_backup("$outDir/good2.tar", array('dir_comp', 'root_comp', 'mail_comp'), array(
+    'conf.tgz' => tgz(array(array('conf/a.conf', 'f', "restored\n"))),
+    'root.tgz' => tgz(array(array('issabel-restore-test-missing/x', 'f', "x\n")))));
+$GLOBALS['BE_RESTORE_USERS'] = array('asterisk-not-me');
+$r = run_restore('good2.tar', 'dir_comp');
+check($r === FALSE && @file_get_contents("$live/etc/conf/old.conf") === "old\n",
+    'tree owned by an unexpected user is refused');
+$GLOBALS['BE_RESTORE_USERS'] = array($ME);
+$r = run_restore('good2.tar', 'root_comp');
+check($r === FALSE, 'root-owned target without a file allowlist is refused');
+$r = run_restore('good2.tar', 'mail_comp');
+check($r === FALSE && @file_get_contents("$live/etc/conf/old.conf") === "old\n", 'refused component restores nothing');
+if (function_exists('be_restore_writer')) {
+    ob_start();
+    $w = be_restore_writer('t', array('rootfiles' => array('x')), '/usr/share');
+    ob_end_clean();
+    check(is_array($w) && $w['user'] === NULL && $w['allow'] === array('x'),
+        'root-only target with an allowlist is written by root');
+    // root install path honours the allowlist
+    $stage = "$SCRATCH/rootstage"; mkdir($stage);
+    file_put_contents("$stage/system.conf", "span\n");
+    file_put_contents("$stage/evil.sh", "x\n");
+    mkdir("$live/rootonly");
+    $ok = be_install_items('t', array('user' => NULL, 'allow' => array('system.conf'), 'shared' => FALSE),
+        "$live/rootonly", 'replace', array(
+            array('rel' => 'system.conf', 'type' => 'f', 'mode' => 0644, 'src' => "$stage/system.conf"),
+            array('rel' => 'evil.sh', 'type' => 'f', 'mode' => 0755, 'src' => "$stage/evil.sh")));
+    check($ok && @file_get_contents("$live/rootonly/system.conf") === "span\n" && !file_exists("$live/rootonly/evil.sh"),
+        'root install writes only allowlisted file names');
+} else {
+    check(FALSE, 'backupengine exposes be_restore_writer()');
+}
+$beSrc = file_get_contents($ENGINE);
+check(preg_match("/'em_db'.*?'restorerefused'/s", $beSrc) && preg_match("/'em_mailbox'.*?'restorerefused'/s", $beSrc),
+    'email restore components are refused in the plan');
+check(preg_match("/'as_dahdi'.*?'rootfiles'/s", $beSrc) === 1, '/etc/dahdi restore uses a root file allowlist');
+
+if ($failures == 0) {
+    rm_tree($SCRATCH);
+    print "ALL PASS\n";
+    exit(0);
+}
+print "$failures FAILED (scratch kept: $SCRATCH)\n";
+exit(1);
