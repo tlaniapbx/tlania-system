@@ -1,7 +1,7 @@
 {literal}
 <script type="text/javascript">
 $(document).ready(function() {
- $('.checkall').click(function () {
+ $('.checkall').on('click', function () {
      $(".letra12").find(':checkbox').prop('checked', $(this).is(':checked'));
  });
 

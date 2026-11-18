@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 11
+Release: 12
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -11,10 +11,10 @@ BuildArch: noarch
 # %%pre: rpm -q; %%post: issabel-menumerge, issabel-dbprocess
 Requires(pre): coreutils
 Requires(pre): rpm
-Requires(post): issabel-framework >= 5.0.0-7
+Requires(post): issabel-framework >= 5.0.0-11
 Requires(post): coreutils
-Requires(preun): issabel-framework >= 5.0.0-7
-Requires: issabel-framework >= 5.0.0-7
+Requires(preun): issabel-framework >= 5.0.0-11
+Requires: issabel-framework >= 5.0.0-11
 Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
 Obsoletes: elastix-system
@@ -185,6 +185,12 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-12
+- jQuery 3: betachannel switch replaces jquery.ibutton; flot, facebox,
+  jquery-filestyle and the dashboard applets patched for jQuery 3; module JS
+  ported.
+- Requires issabel-framework >= 5.0.0-11 (jQuery 3.7.1, jQuery UI 1.14.2).
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-11
 - backupengine (SECURITY): mysql_db restore no longer runs GRANT ... TO root
   IDENTIFIED BY (it created root@'%'); a leftover root@'%' with the current

@@ -1,6 +1,6 @@
 function prepararBoton(s)
 {
-    $("#" + s).iButton({
+    $("#" + s).onOffSwitch({
         labelOn:    "On",
         labelOff:   "Off",
         change: function ($input) {
@@ -40,7 +40,7 @@ function prepararBoton(s)
                                 arrData['message'] +
                                 "</div>" +
                             "</div>";
-                        $(".neo-module-content:first").prepend(message);
+                        $(".neo-module-content").first().prepend(message);
                     } else if(document.getElementById("elx-blackmin-content")) {
                         var message = "<div id='message_error' class='ui-state-highlight ui-corner-all'>" +
                                   "<p>" +

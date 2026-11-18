@@ -6,7 +6,7 @@ $(document).ready(function() {
     });
     // Only a changed date or time sets the clock (and turns NTP off); a
     // timezone-only change keeps NTP synchronization.
-    $("#datepicker, select[name^='ServerDate_']").change(function() {
+    $("#datepicker, select[name^='ServerDate_']").on('change', function() {
         $('#configurar_hora').val('1');
     });
     setInterval(function() {

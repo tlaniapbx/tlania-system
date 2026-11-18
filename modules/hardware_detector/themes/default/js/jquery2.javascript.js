@@ -212,8 +212,8 @@ function paramSpan(id){
         		$('#lnbuildout').val(spaninfo["lnbuildout"]);
         		$('#crc').val(spaninfo["crc"]);
         		
-        		$('#media_pri').unbind('change');
-        		$('#media_pri').change(function() {
+        		$('#media_pri').off('change');
+        		$('#media_pri').on('change', function() {
         			var newval = $(this).val();
         			
         			var coding_dropdown = $('#coding').get(0);
@@ -269,7 +269,7 @@ $(document).ready(function(){
         opacity:    0.7
     });
 
-    $('a[id^=confSPAN]').click(function(e) {
+    $('a[id^=confSPAN]').on('click', function(e) {
 
 	var arrAction = new Array();
     	arrAction["action"]  = "config_echol";
@@ -285,7 +285,7 @@ $(document).ready(function(){
     );
 });
 
-    $('a[id^=paramSPAN]').click(function(e) {
+    $('a[id^=paramSPAN]').on('click', function(e) {
         var arrAction = new Array();
     	arrAction["action"]  = "config_param";
     	arrAction["rawmode"] = "yes";
@@ -302,7 +302,7 @@ $(document).ready(function(){
 
   
 
-    $('#chkAdvance').change(function() {
+    $('#chkAdvance').on('change', function() {
         var estado;
         if($(this).is(":checked")){
             $('#optionsAdvance').attr("style","visibility: visible;");
@@ -311,215 +311,215 @@ $(document).ready(function(){
         }
     });
 
-   $('#editArea1').click(function() {
+   $('#editArea1').on('click', function() {
         $("#layer1").show(); 
     });
 
-    $('#close1').click(function() {
+    $('#close1').on('click', function() {
         $("#layer1").hide();
     });
 
-    $('#editArea2').click(function() {
+    $('#editArea2').on('click', function() {
         $("#layer2").show(); 
     });
-    $('#close2').click(function() {
+    $('#close2').on('click', function() {
         $("#layer2").hide();
     });
 
-    $('#editArea3').click(function() {
+    $('#editArea3').on('click', function() {
         $("#layer3").show(); 
     });
-    $('#close3').click(function() {
+    $('#close3').on('click', function() {
         $("#layer3").hide();
     });
 
-    $('#editArea4').click(function() {
+    $('#editArea4').on('click', function() {
         $("#layer4").show(); 
     });
-    $('#close4').click(function() {
+    $('#close4').on('click', function() {
         $("#layer4").hide();
     });
 
-    $('#editArea5').click(function() {
+    $('#editArea5').on('click', function() {
         $("#layer5").show(); 
     });
-    $('#close5').click(function() {
+    $('#close5').on('click', function() {
         $("#layer5").hide();
     });
 
-    $('#editArea6').click(function() {
+    $('#editArea6').on('click', function() {
         $("#layer6").show(); 
     });
-    $('#close6').click(function() {
+    $('#close6').on('click', function() {
         $("#layer6").hide();
     });
 
-    $('#editArea7').click(function() {
+    $('#editArea7').on('click', function() {
         $("#layer7").show(); 
     });
-    $('#close7').click(function() {
+    $('#close7').on('click', function() {
         $("#layer7").hide();
     });
 
-    $('#editArea8').click(function() {
+    $('#editArea8').on('click', function() {
         $("#layer8").show(); 
     });
-    $('#close8').click(function() {
+    $('#close8').on('click', function() {
         $("#layer8").hide();
     });
 
-    $('#editArea9').click(function() {
+    $('#editArea9').on('click', function() {
         $("#layer9").show(); 
     });
-    $('#close9').click(function() {
+    $('#close9').on('click', function() {
         $("#layer9").hide();
     });
 
-    $('#editArea10').click(function() {
+    $('#editArea10').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close10').click(function() {
+    $('#close10').on('click', function() {
         $("#layer10").hide();
     });
 
-    $('#editArea11').click(function() {
+    $('#editArea11').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close11').click(function() {
+    $('#close11').on('click', function() {
         $("#layer10").hide();
     });
 
-    $('#editArea12').click(function() {
+    $('#editArea12').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close12').click(function() {
+    $('#close12').on('click', function() {
         $("#layer10").hide();
     });
 
-    $('#editArea13').click(function() {
+    $('#editArea13').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close13').click(function() {
+    $('#close13').on('click', function() {
         $("#layer10").hide();
     });
 
-    $('#editArea14').click(function() {
+    $('#editArea14').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close14').click(function() {
+    $('#close14').on('click', function() {
         $("#layer10").hide();
     });
 
-    $('#editArea15').click(function() {
+    $('#editArea15').on('click', function() {
         $("#layer10").show(); 
     });
-    $('#close15').click(function() {
+    $('#close15').on('click', function() {
         $("#layer10").hide();
     });
     /*Manufacturer*/
     
-    $('#editMan1').click(function() {
+    $('#editMan1').on('click', function() {
         $("#layerCM1").show(); 
     });
-    $('#closeCM1').click(function() {
+    $('#closeCM1').on('click', function() {
         $("#layerCM1").hide();
     });
 
-    $('#editMan2').click(function() {
+    $('#editMan2').on('click', function() {
         $("#layerCM2").show(); 
     });
-    $('#closeCM2').click(function() {
+    $('#closeCM2').on('click', function() {
         $("#layerCM2").hide();
     });
 
-    $('#editMan3').click(function() {
+    $('#editMan3').on('click', function() {
         $("#layerCM3").show(); 
     });
-    $('#closeCM3').click(function() {
+    $('#closeCM3').on('click', function() {
         $("#layerCM3").hide();
     });
 
-    $('#editMan4').click(function() {
+    $('#editMan4').on('click', function() {
         $("#layerCM4").show(); 
     });
-    $('#closeCM4').click(function() {
+    $('#closeCM4').on('click', function() {
         $("#layerCM4").hide();
     });
 
-    $('#editMan5').click(function() {
+    $('#editMan5').on('click', function() {
         $("#layerCM5").show(); 
     });
-    $('#closeCM5').click(function() {
+    $('#closeCM5').on('click', function() {
         $("#layerCM5").hide();
     });
 
-    $('#editMan6').click(function() {
+    $('#editMan6').on('click', function() {
         $("#layerCM6").show(); 
     });
-    $('#closeCM6').click(function() {
+    $('#closeCM6').on('click', function() {
         $("#layerCM6").hide();
     });
 
-    $('#editMan7').click(function() {
+    $('#editMan7').on('click', function() {
         $("#layerCM7").show(); 
     });
-    $('#closeCM7').click(function() {
+    $('#closeCM7').on('click', function() {
         $("#layerCM7").hide();
     });
 
-    $('#editMan8').click(function() {
+    $('#editMan8').on('click', function() {
         $("#layerCM8").show(); 
     });
-    $('#closeCM8').click(function() {
+    $('#closeCM8').on('click', function() {
         $("#layerCM8").hide();
     });
 
-    $('#editMan9').click(function() {
+    $('#editMan9').on('click', function() {
         $("#layerCM9").show(); 
     });
-    $('#closeCM9').click(function() {
+    $('#closeCM9').on('click', function() {
         $("#layerCM9").hide();
     });
 
-    $('#editMan10').click(function() {
+    $('#editMan10').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM10').click(function() {
+    $('#closeCM10').on('click', function() {
         $("#layerCM10").hide();
     });
 
-    $('#editMan11').click(function() {
+    $('#editMan11').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM11').click(function() {
+    $('#closeCM11').on('click', function() {
         $("#layerCM10").hide();
     });
     
-    $('#editMan12').click(function() {
+    $('#editMan12').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM12').click(function() {
+    $('#closeCM12').on('click', function() {
         $("#layerCM10").hide();
     });
 
-    $('#editMan13').click(function() {
+    $('#editMan13').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM13').click(function() {
+    $('#closeCM13').on('click', function() {
         $("#layerCM10").hide();
     });
 
-    $('#editMan14').click(function() {
+    $('#editMan14').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM14').click(function() {
+    $('#closeCM14').on('click', function() {
         $("#layerCM10").hide();
     });
 
-    $('#editMan15').click(function() {
+    $('#editMan15').on('click', function() {
         $("#layerCM10").show(); 
     });
-    $('#closeCM15').click(function() {
+    $('#closeCM15').on('click', function() {
         $("#layerCM10").hide();
     });
 });

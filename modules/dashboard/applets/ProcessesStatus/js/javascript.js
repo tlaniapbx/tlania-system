@@ -5,8 +5,8 @@ $(document).ready(function() {
 
 function neoAppletProcesses_esconderMenu()
 {
-	$('.neo-applet-processes-menu').unbind('click');
-	$('html').unbind('click', neoAppletProcesses_esconderMenu);
+	$('.neo-applet-processes-menu').off('click');
+	$('html').off('click', neoAppletProcesses_esconderMenu);
 	$('.neo-applet-processes-menu').hide();
 	return false;
 }
@@ -25,10 +25,10 @@ function neoAppletProcesses_manejarMenu(event)
 		event.stopPropagation();
 
 		// Operaciones para cerrar menú cuando se hace clic fuera
-		$('.neo-applet-processes-menu').click(function(event) {
+		$('.neo-applet-processes-menu').on('click', function(event) {
 			event.stopPropagation();
 		});
-		$('html').click(neoAppletProcesses_esconderMenu);
+		$('html').on('click', neoAppletProcesses_esconderMenu);
 
 		// Se recuerda qué proceso se va a manejar
 		$('#neo_applet_selected_process').val(sProc);
@@ -36,9 +36,9 @@ function neoAppletProcesses_manejarMenu(event)
 		$('#neo-applet-processes-controles').show();
 		$('#neo-applet-processes-processing').hide();
 		
-		$('.neo_applet_process').unbind('click');
+		$('.neo_applet_process').off('click');
 		
-		$('.neo_applet_process').click(function() {
+		$('.neo_applet_process').on('click', function() {
 			$('#neo-applet-processes-controles').hide();
 			$('#neo-applet-processes-processing').show();
 			$.post('index.php', {

@@ -36,7 +36,7 @@ $(document).ready(function() {
         	});
         }
 	});
-	$('.appletrefresh').click(function() {
+	$('.appletrefresh').on('click', function() {
 		$(this).parent().parent().next().map(function() { appletRefresh($(this));});
 	});
 

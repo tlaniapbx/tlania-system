@@ -1,5 +1,5 @@
 $(document).ready(function() {
-	$('#harddrives_dirspacereport_fetch').click(function() {
+	$('#harddrives_dirspacereport_fetch').on('click', function() {
 		$('#harddrives_dirspacereport').html("<img class='ima' src='modules/" + getCurrentIssabelModule() + "/images/loading.gif' border='0' align='absmiddle' />");
 		$.get('index.php', {
 			menu: getCurrentIssabelModule(),

@@ -1,5 +1,5 @@
 $(document).ready(function() {
-	$('.telephonyhardware_editregister').click(function () {
+	$('.telephonyhardware_editregister').on('click', function () {
 		$.get('index.php', {
 			menu:	getCurrentIssabelModule(),
 			rawmode: 'yes',
