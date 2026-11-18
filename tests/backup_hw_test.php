@@ -358,12 +358,21 @@ $safety = glob("$SCRATCH/workbase/safety/*.tgz");
 check(count($safety) == 1, 'restore keeps the safety copy in the root-only work base');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed afterwards');
 symlink($tarball, "$outDir/link.tar");
+/* The CLI only accepts /var/www/backup as --tmpdir: this wrapper runs the
+ * helper's main with the scratch backup directory allowed instead. */
+$cli = array(PHP_BINARY, '-r', 'define("ISSABEL_HELPER_NO_MAIN", TRUE); require $argv[1];'
+    .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); exit(be_main(array_merge(array($argv[1]), array_slice($argv, 3))));',
+    '--', "$PRIV/backupengine", $outDir);
+list($rc, $out, $err) = run_argv(array_merge($cli, array('--restore', '--tmpdir', $outDir,
+    '--backupfile', 'link.tar')));
+check($rc != 0 && strpos($err, 'File not found') !== FALSE, 'backupengine refuses to restore from a symlinked backup');
+list($rc, $out, $err) = run_argv(array_merge($cli, array('--restore', '--tmpdir', $outDir,
+    '--backupfile', 'x.tar;id')));
+check($rc != 0 && strpos($err, 'Invalid backup file name') !== FALSE, 'backupengine CLI rejects a hostile --backupfile');
 list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$PRIV/backupengine", '--restore', '--tmpdir', $outDir,
     '--backupfile', 'link.tar'));
-check($rc != 0 && strpos($err, 'File not found') !== FALSE, 'backupengine refuses to restore from a symlinked backup');
-list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$PRIV/backupengine", '--restore', '--tmpdir', $outDir,
-    '--backupfile', 'x.tar;id'));
-check($rc != 0 && strpos($err, 'Invalid backup file name') !== FALSE, 'backupengine CLI rejects a hostile --backupfile');
+check($rc != 0 && strpos($err, 'Backup directory must be /var/www/backup') !== FALSE,
+    'backupengine CLI refuses a --tmpdir other than /var/www/backup');
 
 check(function_exists('be_is_valid_backup_filename'), 'backupengine exposes be_is_valid_backup_filename()');
 if (function_exists('be_is_valid_backup_filename')) {

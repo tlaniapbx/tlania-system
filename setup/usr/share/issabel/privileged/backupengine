@@ -985,6 +985,22 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
         return FALSE;
     }
 
+    // Disk-fill guard: member count and unpacked size against the free space
+    $iMaxMembers = isset($GLOBALS['BE_RESTORE_MAX_MEMBERS']) ? (int)$GLOBALS['BE_RESTORE_MAX_MEMBERS'] : 1000000;
+    $iMinFree = isset($GLOBALS['BE_RESTORE_MIN_FREE']) ? (int)$GLOBALS['BE_RESTORE_MIN_FREE'] : 268435456;
+    if (count($entries) > $iMaxMembers) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive).": more than $iMaxMembers members\n");
+        return FALSE;
+    }
+    $iTotal = 0;
+    foreach ($entries as $entry) if ($entry['type'] == 'f') $iTotal += $entry['size'];
+    $fFree = @disk_free_space($sStage);
+    if ($fFree === FALSE || $iTotal > $fFree - $iMinFree) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing archive ".basename($sArchive).": unpacking $iTotal bytes"
+            ." would leave less than $iMinFree bytes free in the work directory\n");
+        return FALSE;
+    }
+
     $members = array();     // normalized name => array(type, mode)
     $rawNames = array();
     $seen = array();
@@ -1553,13 +1569,31 @@ function load_default_timezone()
 function load_keys()
 {
     $keys = array();
-    if (file_exists(PASSWD_PATH)) foreach (file(PASSWD_PATH) as $s) {
+    // overridable for tests
+    $sPath = isset($GLOBALS['BE_PASSWD_PATH']) ? $GLOBALS['BE_PASSWD_PATH'] : PASSWD_PATH;
+    if (file_exists($sPath)) foreach (file($sPath) as $s) {
         $s = rtrim($s, "\r\n");
         $regs = NULL;
         if (preg_match('/^(\w+)=(.*)$/D', $s, $regs))
             $keys[$regs[1]] = $regs[2];
     }
     return $keys;
+}
+
+/* Directories --tmpdir may name: root writes the backup tarball there and
+ * reads restores from it, so an asterisk-chosen directory is never accepted
+ * (overridable for tests). */
+function be_backup_dirs()
+{
+    return (isset($GLOBALS['BE_BACKUP_DIRS']) && is_array($GLOBALS['BE_BACKUP_DIRS']))
+        ? $GLOBALS['BE_BACKUP_DIRS'] : array(DEFAULT_BACKUP_DIR);
+}
+
+// TRUE when $sDir is literally one of be_backup_dirs() (a trailing slash allowed), not a symlink
+function be_is_backup_dir($sDir)
+{
+    $sDir = rtrim($sDir, '/');
+    return in_array($sDir, be_backup_dirs(), TRUE) && !is_link($sDir) && is_dir($sDir);
 }
 
 // Parse and validate known command-line options
@@ -1576,6 +1610,8 @@ function validateOptions($opt)
             error_exit('Option '.$option[0].': Invalid backup directory: '.$option[1]."\n");
         if (strpos($option[1], '/') !== 0)
             error_exit('Option '.$option[0].': Backup directory requires absolute path: '.$option[1]."\n");
+        if (!be_is_backup_dir($option[1]))
+            error_exit('Option '.$option[0].': Backup directory must be '.implode(' or ', be_backup_dirs())."\n");
         break;
     case '--backupfile':
         if (!be_is_valid_backup_filename($option[1]))
@@ -2123,6 +2159,13 @@ function action_runRestore($opt)
      * validated) through the descriptor that was checked, then list, validate
      * and unpack the private copy. Should create the 'backup' directory. */
     $sSnapshot = $sWorkingDir.'/backup.tar';
+    $iMinFree = isset($GLOBALS['BE_RESTORE_MIN_FREE']) ? (int)$GLOBALS['BE_RESTORE_MIN_FREE'] : 268435456;
+    $fFree = @disk_free_space($sWorkingDir);
+    $iSize = @filesize($sBackupPath);
+    if ($fFree === FALSE || $iSize === FALSE || $iSize > $fFree - $iMinFree) {
+        be_remove_work_tree($sWorkingDir);
+        error_exit("FATAL: not enough free space in $sWorkingDir to restore $sBackupFile\n");
+    }
     if (!be_snapshot_file($sBackupPath, $sSnapshot)) {
         be_remove_work_tree($sWorkingDir);
         error_exit("FATAL: failed to copy $sBackupFile into $sWorkingDir\n");
@@ -2157,6 +2200,9 @@ function action_runRestore($opt)
             $availableOptions[] = (string)$xml_option;
         }
     }
+
+    // Components this restore really replaces (prerestore_em_db asks for em_mailbox)
+    $GLOBALS['BE_RESTORE_SELECTION'] = array_values(array_intersect($selectedComponents, $availableOptions));
 
     /* Process each backup component. In keeping with backward compatibility,
      * the restore process will continue even if some of the components fail to
@@ -2465,6 +2511,13 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     $output = NULL;
     be_run(array('sed', '-i', '-e', 's/CREATE TABLE IF NOT EXISTS IF NOT EXISTS/CREATE TABLE IF NOT EXISTS/',
         $sSchemaPath), $output);
+
+    // The system schema is never replaced: only its application accounts are restored
+    if ($backupComponent['database'] === 'mysql') {
+        $bResult = be_restore_mysql_accounts($sLevelTag, $sSchemaPath);
+        if (!is_null($sStage)) be_remove_work_tree($sStage);
+        return $bResult;
+    }
 
     /* The dump is untrusted: the mysql client runs as an unprivileged user so
      * that client commands in it (\! system, tee, pager...) never run as root.
@@ -3004,7 +3057,8 @@ function be_email_imap_login($sLevelTag, $iAttempts = 1)
 
 /**
  * Custom processing before restoring the email database: delete the accounts
- * (mailboxes, SASL users) and Postfix domains of the current email.db. The
+ * (SASL users, and the mailboxes when em_mailbox is restored too) and Postfix
+ * domains of the current email.db. The
  * database file itself is replaced by the restore, so it is not modified.
  */
 function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
@@ -3012,6 +3066,10 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     if (!be_email_lib($sLevelTag)) return FALSE;
     $bSuccess = TRUE;
     $bVirt = email_virtdomains();
+    /* The mailboxes (mail data) are only deleted when the restore replaces the
+     * spool too; em_db alone keeps them and postrestore_em_db reuses them. */
+    $bMailboxes = isset($GLOBALS['BE_RESTORE_SELECTION']) && is_array($GLOBALS['BE_RESTORE_SELECTION'])
+        && in_array('em_mailbox', $GLOBALS['BE_RESTORE_SELECTION'], TRUE);
 
     $domains = array();
     try {
@@ -3053,7 +3111,9 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                 $bSuccess = $bAccountsRemoved = FALSE;
                 continue;
             }
-            if (!$cyr->deletemb('user/'.$sUser)) {
+            if (!$bMailboxes) {
+                print "INFO: $sLevelTag: mailbox of $sUser kept (em_mailbox is not restored)\n";
+            } elseif (!$cyr->deletemb('user/'.$sUser)) {
                 fwrite(STDERR, "ERR: $sLevelTag: failed to delete mailbox for username $sUser - ".$cyr->getMessage()."\n");
                 $bSuccess = $bAccountsRemoved = FALSE;
                 continue;
@@ -3241,8 +3301,16 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
             continue;
         }
         $sMailbox = 'user/'.$sUser;
-        if (!$cyr->createmb($sMailbox)) {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to create user $sUser: ".$cyr->getMessage()."\n");
+        $bCreated = $cyr->createmb($sMailbox);
+        $sCreateError = $bCreated ? '' : $cyr->getMessage();
+        // a mailbox kept by prerestore_em_db (em_db restored alone) is reused;
+        // an existing user mailbox always has ACL entries (GETACL fails otherwise)
+        if (!$bCreated && count($cyr->getacl($sMailbox)) > 0) {
+            print "INFO: $sLevelTag: existing mailbox of $sUser reused\n";
+            $bCreated = TRUE;
+        }
+        if (!$bCreated) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to create user $sUser: $sCreateError\n");
             $bSuccess = FALSE;
         } elseif (!$cyr->setacl($sMailbox, $cyr->admin, 'lrswipcda')) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to set ACL on user $sUser: ".$cyr->getMessage()."\n");
@@ -3429,14 +3497,234 @@ function postrestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
     return TRUE;
 }
 
-/* Custom processing before restoring mysql database. The mysql schema contains
-   the root mysql password, which is also present in /etc/issabel.conf. If the
-   root password has been changed, the act of restoring will impose the root
-   password of the backed-up system on the restored system. To counter that,
-   the root password will be restored. A mysql connection will be opened here
-   and left open through the restore, so that it can be used to GRANT the
-   password again. See Elastix bug #1462.
+/* ---------------------------------------------------------------------------
+ * mysql_db restore.
+ *
+ * The `mysql` system schema of the backup (mysqldump of el7/el8 MariaDB,
+ * where mysql.user was a table, or of MariaDB >= 10.4, where it is a view on
+ * global_priv) is never loaded into the live `mysql` database: replacing it
+ * fails on MariaDB >= 10.4 and would replace root and the system accounts.
+ * The dump goes into a scratch database; the application accounts found there
+ * are recreated with CREATE USER IF NOT EXISTS / ALTER USER (same user, same
+ * host, same password hash) together with their database-level grants. root,
+ * system users, the anonymous user, roles, global privileges and
+ * table/column/routine grants are not restored.
+ * ------------------------------------------------------------------------- */
+
+// Root connection of the running restore (the one opened by prerestore_mysql_db)
+function be_mysql_root_pdo()
+{
+    global $rootconn, $sMysqlRootPass;
+
+    if (is_null($rootconn)) {
+        $rootconn = new PDO('mysql:host=localhost', 'root', $sMysqlRootPass);
+        $rootconn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    }
+    return $rootconn;
+}
+
+// Backquoted identifier
+function be_mysql_ident($s)
+{
+    return '`'.str_replace('`', '``', $s).'`';
+}
+
+// Accounts never restored from a backup
+function be_mysql_reserved_user($sUser)
+{
+    return in_array(strtolower($sUser), array('', 'root', 'mariadb.sys', 'mysql', 'public'), TRUE);
+}
+
+// TRUE for a user, host or database name that can be restored
+function be_mysql_valid_name($s, $iMax)
+{
+    return is_string($s) && $s !== '' && strlen($s) <= $iMax
+        && preg_match('/[\x00-\x1f\x7f]/', $s) === 0 && preg_match('//u', $s) === 1;
+}
+
+/**
+ * Statements that recreate the accounts of a backed-up `mysql` schema.
+ *
+ * @param   array       $accounts   'users': rows of the el7/el8 user table
+ *                                  (Host, User, Password, plugin,
+ *                                  authentication_string, is_role, *_priv) or
+ *                                  of global_priv (Host, User, Priv JSON);
+ *                                  'db': rows of the db table
+ * @param   callable    $quoteFn    string quoting of the live connection
+ *
+ * @return  array   'statements' => list of SQL, 'warnings' => list of messages
  */
+function be_mysql_account_plan(array $accounts, $quoteFn)
+{
+    static $dbPrivs = array(
+        'Select_priv' => 'SELECT', 'Insert_priv' => 'INSERT', 'Update_priv' => 'UPDATE',
+        'Delete_priv' => 'DELETE', 'Create_priv' => 'CREATE', 'Drop_priv' => 'DROP',
+        'References_priv' => 'REFERENCES', 'Index_priv' => 'INDEX', 'Alter_priv' => 'ALTER',
+        'Create_tmp_table_priv' => 'CREATE TEMPORARY TABLES', 'Lock_tables_priv' => 'LOCK TABLES',
+        'Create_view_priv' => 'CREATE VIEW', 'Show_view_priv' => 'SHOW VIEW',
+        'Create_routine_priv' => 'CREATE ROUTINE', 'Alter_routine_priv' => 'ALTER ROUTINE',
+        'Execute_priv' => 'EXECUTE', 'Event_priv' => 'EVENT', 'Trigger_priv' => 'TRIGGER',
+        'Delete_history_priv' => 'DELETE HISTORY', 'Show_create_routine_priv' => 'SHOW CREATE ROUTINE',
+    );
+    $statements = array();
+    $warnings = array();
+    $restored = array();    // "user\0host" => quoted account
+
+    foreach (isset($accounts['users']) ? $accounts['users'] : array() as $row) {
+        $sUser = isset($row['User']) ? $row['User'] : NULL;
+        $sHost = isset($row['Host']) ? $row['Host'] : NULL;
+        if (is_string($sUser) && be_mysql_reserved_user($sUser)) continue;
+        if (!be_mysql_valid_name($sUser, 128) || !be_mysql_valid_name($sHost, 255)
+            || preg_match('/[\'"`\\\\]/', $sUser.$sHost)) {
+            $warnings[] = 'account '.json_encode($sUser).'@'.json_encode($sHost).' has an invalid name, skipped';
+            continue;
+        }
+        $sShow = "$sUser@$sHost";
+        if (isset($row['Priv'])) {
+            // MariaDB >= 10.4 global_priv
+            $priv = json_decode($row['Priv'], TRUE);
+            if (!is_array($priv)) {
+                $warnings[] = "account $sShow has unreadable privileges, skipped";
+                continue;
+            }
+            $bRole = !empty($priv['is_role']);
+            $sPlugin = isset($priv['plugin']) ? (string)$priv['plugin'] : 'mysql_native_password';
+            $sAuth = isset($priv['authentication_string']) ? (string)$priv['authentication_string'] : '';
+            $bGlobal = isset($priv['access']) && (string)$priv['access'] !== '0';
+        } else {
+            // el7/el8 user table
+            $bRole = isset($row['is_role']) && $row['is_role'] == 'Y';
+            $sPlugin = isset($row['plugin']) ? (string)$row['plugin'] : '';
+            $sAuth = (isset($row['Password']) && $row['Password'] !== '') ? (string)$row['Password']
+                : (isset($row['authentication_string']) ? (string)$row['authentication_string'] : '');
+            $bGlobal = FALSE;
+            foreach ($row as $k => $v) if (substr($k, -5) == '_priv' && $v == 'Y') $bGlobal = TRUE;
+        }
+        if ($bRole) {
+            $warnings[] = "role $sUser is not restored";
+            continue;
+        }
+        if ($sPlugin === '') $sPlugin = 'mysql_native_password';
+        if (!preg_match('/^[a-z0-9_]{1,64}$/D', $sPlugin)) {
+            $warnings[] = "account $sShow uses an invalid authentication plugin, skipped";
+            continue;
+        }
+        if ($sPlugin == 'mysql_native_password') {
+            if (!preg_match('/^\*[0-9A-Fa-f]{40}$/D', $sAuth)) {
+                $warnings[] = "account $sShow has no usable password hash, skipped";
+                continue;
+            }
+            $sIdent = 'IDENTIFIED BY PASSWORD '.call_user_func($quoteFn, $sAuth);
+        } elseif ($sAuth === '') {
+            $sIdent = "IDENTIFIED VIA $sPlugin";
+        } else {
+            $sIdent = "IDENTIFIED VIA $sPlugin USING ".call_user_func($quoteFn, $sAuth);
+        }
+        $sAccount = call_user_func($quoteFn, $sUser).'@'.call_user_func($quoteFn, $sHost);
+        $statements[] = "CREATE USER IF NOT EXISTS $sAccount $sIdent";
+        $statements[] = "ALTER USER $sAccount $sIdent";
+        $restored[$sUser."\0".$sHost] = $sAccount;
+        if ($bGlobal) $warnings[] = "global privileges of $sShow are not restored";
+    }
+
+    foreach (isset($accounts['db']) ? $accounts['db'] : array() as $row) {
+        $sKey = (isset($row['User']) ? $row['User'] : '')."\0".(isset($row['Host']) ? $row['Host'] : '');
+        if (!isset($restored[$sKey])) continue;
+        if (!isset($row['Db']) || !be_mysql_valid_name($row['Db'], 256)) {
+            $warnings[] = 'database grant with an invalid database name skipped';
+            continue;
+        }
+        $privs = array();
+        foreach ($dbPrivs as $sColumn => $sPriv) {
+            if (isset($row[$sColumn]) && $row[$sColumn] == 'Y') $privs[] = $sPriv;
+        }
+        if (count($privs) <= 0) continue;
+        $statements[] = 'GRANT '.implode(', ', $privs).' ON '.be_mysql_ident($row['Db']).'.* TO '
+            .$restored[$sKey].((isset($row['Grant_priv']) && $row['Grant_priv'] == 'Y') ? ' WITH GRANT OPTION' : '');
+    }
+    return array('statements' => $statements, 'warnings' => $warnings);
+}
+
+// Accounts (users/global_priv and db rows) found in the scratch database $sDb
+function be_mysql_backup_accounts($conn, $sDb)
+{
+    $tables = array();
+    $sth = $conn->query('SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = '
+        .$conn->quote($sDb));
+    foreach ($sth->fetchAll(PDO::FETCH_ASSOC) as $t) $tables[$t['TABLE_NAME']] = $t['TABLE_TYPE'];
+    $sth = NULL;
+
+    $accounts = array('users' => array(), 'db' => array());
+    if (isset($tables['global_priv']) && $tables['global_priv'] == 'BASE TABLE') {
+        $accounts['users'] = $conn->query('SELECT Host, User, Priv FROM '.be_mysql_ident($sDb).'.`global_priv`')
+            ->fetchAll(PDO::FETCH_ASSOC);
+    } elseif (isset($tables['user']) && $tables['user'] == 'BASE TABLE') {
+        $accounts['users'] = $conn->query('SELECT * FROM '.be_mysql_ident($sDb).'.`user`')
+            ->fetchAll(PDO::FETCH_ASSOC);
+    }
+    if (isset($tables['db']) && $tables['db'] == 'BASE TABLE') {
+        $accounts['db'] = $conn->query('SELECT * FROM '.be_mysql_ident($sDb).'.`db`')->fetchAll(PDO::FETCH_ASSOC);
+    }
+    return $accounts;
+}
+
+// Restore the accounts of a backed-up `mysql` schema dump (see above)
+function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
+{
+    $sScratch = 'issabel_restore_mysql_'.bin2hex(random_bytes(6));
+    try {
+        $conn = be_mysql_root_pdo();
+        $conn->exec('CREATE DATABASE '.be_mysql_ident($sScratch));
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to create a scratch database: ".$e->getMessage()."\n");
+        return FALSE;
+    }
+
+    $bSuccess = TRUE;
+    $output = NULL;
+    // same unprivileged client as every other dump (see restoreComponent_mysqldb)
+    $retval = be_mysql_run('mysql', array('-h', 'localhost', $sScratch), $output,
+        array('stdin' => $sDumpPath, 'user' => be_sql_user()));
+    if ($retval != 0) {
+        fwrite(STDERR, "ERR: $sLevelTag: the mysql schema of the backup could not be loaded,"
+            ." MariaDB accounts not restored (the live accounts are unchanged)\n");
+        $bSuccess = FALSE;
+    } else {
+        try {
+            $plan = be_mysql_account_plan(be_mysql_backup_accounts($conn, $sScratch),
+                function ($s) use ($conn) { return $conn->quote($s); });
+        } catch (PDOException $e) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to read the accounts of the backup: ".$e->getMessage()."\n");
+            $plan = array('statements' => array(), 'warnings' => array());
+            $bSuccess = FALSE;
+        }
+        foreach ($plan['warnings'] as $sWarning) fwrite(STDERR, "WARN: $sLevelTag: $sWarning\n");
+        $iDone = 0;
+        foreach ($plan['statements'] as $sql) {
+            try {
+                $conn->exec($sql);
+                $iDone++;
+            } catch (PDOException $e) {
+                // the statement holds a password hash: report the error only
+                fwrite(STDERR, "ERR: $sLevelTag: failed to restore a MariaDB account: ".$e->getMessage()."\n");
+                $bSuccess = FALSE;
+            }
+        }
+        print "INFO: $sLevelTag: MariaDB accounts restored ($iDone statements); the mysql system schema itself is not replaced\n";
+    }
+
+    try {
+        $conn->exec('DROP DATABASE IF EXISTS '.be_mysql_ident($sScratch));
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to drop the scratch database $sScratch: ".$e->getMessage()."\n");
+        $bSuccess = FALSE;
+    }
+    return $bSuccess;
+}
+
+/* Custom processing before restoring the mysql database: open the root
+ * connection used by the account restore and the post-restore (and fail early
+ * when the root password in issabel.conf does not work). */
 $rootconn = NULL;
 function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -3453,7 +3741,13 @@ function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 }
 
-// Custom processing after restoring mysql database.
+/* Custom processing after restoring the mysql database. The restore only
+ * recreates application accounts (see be_restore_mysql_accounts), never root,
+ * so the root password is left alone. A root@'%' with the root password was
+ * created by older versions of this helper (they set a password for root
+ * without a host, which auto-creates root@'%') and is dropped; one with another password was
+ * made by an administrator and is kept. The asteriskuser password goes back
+ * to the one in issabel.conf without ever creating the account. */
 function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $rootconn;
@@ -3461,35 +3755,29 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 
     $bSuccess = TRUE;
     try {
-        $quotedPwd = $rootconn->quote($sMysqlRootPass);
-        if ($quotedPwd === FALSE) {
-            fwrite(STDERR, 'FATAL: failed to quote MySQL password');
-            return FALSE;
+        $conn = be_mysql_root_pdo();
+        $sth = $conn->query("SELECT COUNT(*) AS n FROM mysql.user WHERE User = 'root' AND Host = '%'"
+            .' AND Password = PASSWORD('.$conn->quote((string)$sMysqlRootPass).')');
+        if ($sth !== FALSE && (int)$sth->fetchColumn() > 0) {
+            $conn->exec("DROP USER IF EXISTS 'root'@'%'");
+            print "INFO: $sLevelTag: removed root@'%' created by an earlier restore\n";
         }
-        $rootconn->exec("GRANT USAGE ON *.* TO root@localhost IDENTIFIED BY $quotedPwd");
-        $rootconn->exec("GRANT USAGE ON *.* TO root IDENTIFIED BY $quotedPwd");
+        $sth = NULL;
 
-        /* In addition to the root password, the asteriskuser password must
-           also be restored. */
         $passwords = load_keys();
         if (isset($passwords['amiadminpwd'])) {
-            $quotedPwd = $rootconn->quote($passwords['amiadminpwd']);
-            if ($quotedPwd === FALSE) {
-                fwrite(STDERR, 'FATAL: failed to quote new AMPDBPASS password');
-                return FALSE;
-            }
-            $rootconn->exec("GRANT USAGE ON *.* TO asteriskuser@localhost IDENTIFIED BY $quotedPwd");
+            $conn->exec("ALTER USER IF EXISTS 'asteriskuser'@'localhost' IDENTIFIED BY "
+                .$conn->quote($passwords['amiadminpwd']));
         } else {
             fwrite(STDERR, "ERR: $sLevelTag: failed to find amiadminpwd in issabel.conf\n");
             $bSuccess = FALSE;
         }
-
-        $rootconn->exec('FLUSH PRIVILEGES');
-        $rootconn = NULL;
-        return $bSuccess;
     } catch (PDOException $e) {
-        error_exit("FATAL: $sLevelTag: failed to restore MySQL root password: ".$e->getMessage()."\n");
+        fwrite(STDERR, "ERR: $sLevelTag: failed to reset MariaDB account passwords: ".$e->getMessage()."\n");
+        $bSuccess = FALSE;
     }
+    $rootconn = NULL;
+    return $bSuccess;
 }
 
 // Custom processing after restoring acl databases

@@ -361,6 +361,8 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y"
 $before = hash_file('sha256', "$SCRATCH/email.db");
 reset_logs();
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
+// em_db restored together with em_mailbox (em_db alone keeps the mailboxes: backupengine_fixes_test)
+$GLOBALS['BE_RESTORE_SELECTION'] = array('em_db', 'em_mailbox');
 $r = prerestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
 $pc = read_log($LOGS['postconf']);
 $sasl = read_log($LOGS['saslpasswd2']);

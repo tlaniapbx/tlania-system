@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 10
+Release: 11
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,15 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-11
+- backupengine (SECURITY): mysql_db restore no longer runs GRANT ... TO root
+  IDENTIFIED BY (it created root@'%'); a leftover root@'%' with the current
+  root password is dropped. The mysql dump loads into a scratch database and
+  only application accounts are recreated (mysql.user is a view on MariaDB
+  11). em_db without em_mailbox keeps the live mailboxes. --tmpdir is only
+  /var/www/backup; restores refuse archives over 1,000,000 members or that
+  would leave under 256 MiB free.
+
 * Tue Nov 17 2026 Issabel modernization <noreply@localhost> - 5.0.0-10
 - dashboard: remove the dead JpGraph code (DashboardHelper graph helpers,
   action=graphic); the gauges are JustGage and the graph is flot, in the
