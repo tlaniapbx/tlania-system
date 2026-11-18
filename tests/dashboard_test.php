@@ -221,7 +221,7 @@ if (!is_dir('/var/spool/imap'))
  * ------------------------------------------------------------------- */
 $INC = "$TMP/inc";
 mkdir("$INC/libs", 0700, TRUE);
-// Graph library stub: records what the applet asks it to draw.
+// Former JpGraph library: an applet that still loads it records a call.
 file_put_contents("$INC/libs/paloSantoGraphImage.lib.php",
     "<?php\nfunction displayGraphResult(\$r) { \$GLOBALS['graphDrawn'][] = \$r; }\n");
 file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
@@ -363,42 +363,52 @@ check('Calendar: calendar.db absent shows no events, no db opened', $r['status']
     && !preg_grep('/calendar\.db/', $GLOBALS['paloDBOpened']), json_encode(array($r, $GLOBALS['paloDBOpened'])));
 
 /* ---------------------------------------------------------------------
- * Graphs degrade when JpGraph is not installed (EL10: php-jpgraph only in
- * the el8 repository); CommunicationActivity without issabel-reports.
+ * No JpGraph (EL10: php-jpgraph only in the el8 repository, QPL, not
+ * maintained for PHP 8). The dashboard graphs are drawn in the browser
+ * (JustGage gauges, flot performance graph) from JSON data; the dead
+ * server-side gauge endpoints are gone. CommunicationActivity without
+ * issabel-reports.
  * ------------------------------------------------------------------- */
-foreach (array('HardDrives', 'SystemResources', 'PerformanceGraphic') as $a) {
-    check("$a: graph library not required unconditionally",
-        !preg_match('/^\s*require(_once)?\s*\(?\s*"libs\/paloSantoGraphImage\.lib\.php"/m',
-            file_get_contents("$DASH/applets/$a/index.php")));
+$jpgraphRefs = array();
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) {
+    if (!preg_match('/\.(php|tpl|js)$/', $f->getFilename())) continue;
+    if (preg_match('/jpgraph|paloSantoGraphImage|displayGraph/i', file_get_contents($f->getPathname())))
+        $jpgraphRefs[] = substr($f->getPathname(), strlen($DASH) + 1);
 }
-$hasGraphApi = method_exists('DashboardHelper', 'graphSupportAvailable');
-check('DashboardHelper: graph support check exists', $hasGraphApi);
-if ($hasGraphApi) {
-    check('DashboardHelper: no JpGraph on the include path -> graph support unavailable',
-        !DashboardHelper::graphSupportAvailable());
-    require_once "$DASH/applets/HardDrives/index.php";
-    require_once "$DASH/applets/SystemResources/index.php";
-    $GLOBALS['graphDrawn'] = array();
-    $_REQUEST['percent'] = '42';
-    foreach (array('Applet_HardDrives', 'Applet_SystemResources') as $cls) {
-        $r = json_decode((string)(new $cls())->handleJSON_graphic(new FakeSmarty(), 'dashboard', array()), TRUE);
-        check("$cls: graphic without JpGraph reports Graph support (JpGraph) not installed",
-            is_array($r) && $r['status'] == 'error' && $r['message'] == 'Graph support (JpGraph) not installed', json_encode($r));
-    }
-    check('graphic without JpGraph draws nothing', count($GLOBALS['graphDrawn']) == 0);
-    if (!function_exists('get_key_settings')) { function get_key_settings($db, $k) { return '1'; } }
-    $sm = new FakeSmarty();
-    $r = json_decode((new Applet_HardDrives())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
-    check('HardDrives: content still renders without JpGraph', $r['status'] == 'success' && $r['html'] == 'fetched:harddrives.tpl'
-        && isset($sm->vars['part']), json_encode($r));
-    mkdir("$INC/jpgraph");
-    file_put_contents("$INC/jpgraph/jpgraph.php", "<?php\n");
-    check('DashboardHelper: JpGraph on the include path -> graph support available', DashboardHelper::graphSupportAvailable());
-    (new Applet_SystemResources())->handleJSON_graphic(new FakeSmarty(), 'dashboard', array());
-    check('SystemResources: graphic with JpGraph draws the gauge', count($GLOBALS['graphDrawn']) == 1
-        && $GLOBALS['graphDrawn'][0]['ATTRIBUTES']['TYPE'] == 'gauge', json_encode($GLOBALS['graphDrawn']));
-    unset($_REQUEST['percent']);
-}
+check('dashboard: no JpGraph/paloSantoGraphImage/displayGraph references in live code', count($jpgraphRefs) == 0,
+    implode(', ', $jpgraphRefs));
+check('DashboardHelper: JpGraph support helpers removed', !method_exists('DashboardHelper', 'graphSupportAvailable')
+    && !method_exists('DashboardHelper', 'loadGraphSupport') && !method_exists('DashboardHelper', 'graphUnavailableResponse'));
+require_once "$DASH/applets/HardDrives/index.php";
+require_once "$DASH/applets/SystemResources/index.php";
+foreach (array('Applet_HardDrives', 'Applet_SystemResources') as $cls)
+    check("$cls: no server-side graphic endpoint", !method_exists($cls, 'handleJSON_graphic'));
+$GLOBALS['graphDrawn'] = array();
+if (!function_exists('get_key_settings')) { function get_key_settings($db, $k) { return '1'; } }
+$sm = new FakeSmarty();
+$r = json_decode((new Applet_HardDrives())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+check('HardDrives: content renders with the gauge data', $r['status'] == 'success' && $r['html'] == 'fetched:harddrives.tpl'
+    && isset($sm->vars['part']) && is_array($sm->vars['part']), json_encode($r));
+foreach ($sm->vars['part'] as $p)
+    check("HardDrives: gauge value of {$p['punto_montaje']} is a percentage", is_float($p['porcentaje_usado'])
+        && $p['porcentaje_usado'] >= 0 && $p['porcentaje_usado'] <= 100, json_encode($p));
+$tpl = file_get_contents("$DASH/applets/HardDrives/tpl/harddrives.tpl");
+check('HardDrives: template draws the gauge in the browser, no graph image', strpos($tpl, 'new JustGage(') !== FALSE
+    && strpos($tpl, 'graphic') === FALSE);
+// Gauge data endpoint polled by SystemResources/js/javascript.js
+$_SESSION['dashboard']['cpusample'] = array_fill(0, 7, '0');
+$r = json_decode((new Applet_SystemResources())->handleJSON_updateStatus(new FakeSmarty(), 'dashboard', array()), TRUE);
+$keys = is_array($r) && isset($r['status']) && is_array($r['status']) ? array_keys($r['status']) : array();
+sort($keys);
+check('SystemResources: updateStatus returns the gauge fractions', $keys == array('cpugauge', 'memgauge', 'swapgauge'), json_encode($r));
+foreach ($keys as $k)
+    check("SystemResources: $k fraction in [0,1]", is_numeric($r['status'][$k]) && $r['status'][$k] >= 0 && $r['status'][$k] <= 1,
+        json_encode($r['status']));
+$js = file_get_contents("$DASH/applets/SystemResources/js/javascript.js");
+check('SystemResources: gauges drawn and refreshed in the browser', strpos($js, 'new JustGage(') !== FALSE
+    && strpos($js, "action:\t\t'updateStatus'") !== FALSE, '');
+check('no graph drawn server side', count($GLOBALS['graphDrawn']) == 0);
 $ca = file_get_contents("$DASH/applets/CommunicationActivity/index.php");
 check('CommunicationActivity: paloSantoTrunk (issabel-reports) is optional',
     preg_match('/if \(is_file\("\{\$arrConf\[\'basePath\'\]\}\/libs\/paloSantoTrunk\.class\.php"\)\)/', $ca)

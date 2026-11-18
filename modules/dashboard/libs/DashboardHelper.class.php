@@ -30,45 +30,6 @@ class DashboardHelper
      * tests. */
     public static $unitDirs = array('/etc/systemd/system', '/usr/lib/systemd/system');
 
-    /* Framework graph library; it loads JpGraph, which EL10 does not ship
-     * (php-jpgraph only exists in the el8 repository). */
-    const GRAPH_LIB = 'libs/paloSantoGraphImage.lib.php';
-    const GRAPH_UNAVAILABLE = 'Graph support (JpGraph) not installed';
-
-    /**
-     * Whether the framework graph library and JpGraph are both on the include
-     * path, so that loadGraphSupport() can require them without a fatal error.
-     */
-    public static function graphSupportAvailable()
-    {
-        return stream_resolve_include_path('jpgraph/jpgraph.php') !== FALSE
-            && stream_resolve_include_path(self::GRAPH_LIB) !== FALSE;
-    }
-
-    /**
-     * Load the graph library when JpGraph is installed.
-     *
-     * @return bool TRUE when displayGraphResult() can be used.
-     */
-    public static function loadGraphSupport()
-    {
-        if (!self::graphSupportAvailable()) return FALSE;
-        require_once self::GRAPH_LIB;
-        return function_exists('displayGraphResult');
-    }
-
-    /**
-     * Response of a graph endpoint when JpGraph is not installed.
-     */
-    public static function graphUnavailableResponse()
-    {
-        if (!headers_sent()) header('Content-Type: application/json');
-        return json_encode(array(
-            'status'    =>  'error',
-            'message'   =>  self::GRAPH_UNAVAILABLE,
-        ));
-    }
-
     /**
      * Run a command given as an argv array, without a shell.
      *

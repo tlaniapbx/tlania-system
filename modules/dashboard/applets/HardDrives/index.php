@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-// The graph library (JpGraph) is loaded on demand: EL10 does not ship it.
+// The gauges are drawn in the browser (JustGage, themes/default/js).
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_HardDrives
@@ -185,41 +185,6 @@ class Applet_HardDrives
         $json = new Services_JSON();
         Header('Content-Type: application/json');
         return $json->encode($respuesta);
-    }
-    
-    function handleJSON_graphic($smarty, $module_name, $appletlist)
-    {
-        $value = isset($_REQUEST['percent']) ? $_REQUEST['percent'] : NULL;
-        if (!is_numeric($value)) return;
-        if (!DashboardHelper::loadGraphSupport())
-            return DashboardHelper::graphUnavailableResponse();
-        
-        $result = array();
-        $result['ATTRIBUTES'] = array(
-            'TITLE'=>'',
-            'TYPE'=>'plot3d2',
-            'SIZE'=>"220,100",
-            'POS_LEYEND' => "0.06,0.3",
-            "COLOR" => "#fafafa",
-            "SIZE_PIE" => "50",
-            "MARGIN_COLOR" => "#fafafa"
-        );
-        $result['MESSAGES'] = array(
-            'ERROR'=>'Error',
-            'NOTHING_SHOW'=>'Nada que mostrar'
-        );
-
-        $arrTemp = array();
-        for($i=1; $i<=2; $i++){
-            $data = array();
-            $data['VALUES'] = ($i==1) ? array('VALUE'=>$value) : array('VALUE'=>100-$value);
-            $data['STYLE'] = array('COLOR'=> ($i==1) ? '#3184d5' : '#6e407e','LEYEND'=> ($i==1) ? 'Used' : 'Free');
-            $arrTemp["DAT_$i"] = $data;
-        }
-
-        $result['DATA'] = $arrTemp;
-
-        displayGraphResult($result);
     }
 
     private function _getFastGraphics()

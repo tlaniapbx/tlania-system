@@ -37,8 +37,9 @@ junto con los forks `framework`, `firstboot`, `config_helpers`, `issabelPBX` y `
   apaga NTP y, si falla, lo deja como estaba.
 - **Servicios y paquetes:** systemctl y dnf en lugar de service, chkconfig y yum.
 - **Opcionales:** IMAP para PHP (`php-pecl-imap` de Remi), DAHDI, fax, agenda, correo,
-  JpGraph y SimplePie no existen en EL10 o no están portados: el panel y los respaldos siguen
-  funcionando y avisan lo que falta.
+  y SimplePie no existen en EL10 o no están portados: el panel y los respaldos siguen
+  funcionando y avisan lo que falta. El panel ya no usa JpGraph: los indicadores se dibujan
+  en el navegador (JustGage y flot) y se quitó el código JpGraph que había quedado sin uso.
 
 **Seguridad (helpers que corren como root):**
 

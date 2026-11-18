@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 9
+Release: 10
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Tue Nov 17 2026 Issabel modernization <noreply@localhost> - 5.0.0-10
+- dashboard: remove the dead JpGraph code (DashboardHelper graph helpers,
+  action=graphic); the gauges are JustGage and the graph is flot, in the
+  browser.
+
 * Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-9
 - Email restore: Cyrus spool restored 0600/0700, delayed-delete mailboxes
   expunged before the restore (cyr_expire -D 0), per-account quota repair

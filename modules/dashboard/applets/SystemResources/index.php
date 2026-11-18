@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php, Thu 13 May 2021 06:13:41 PM EDT, nicolas@issabel.com
 */
-// The graph library (JpGraph) is loaded on demand: EL10 does not ship it.
+// The gauges are drawn in the browser (JustGage, themes/default/js).
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_SystemResources
@@ -270,26 +270,6 @@ class Applet_SystemResources
         if (count($aa) <= 0) return 0;
         $a = implode('', $aa); $b = implode('', $bb);
         return (int)$b - (int)$a;
-    }
-
-    function handleJSON_graphic($smarty, $module_name, $appletlist)
-    {
-        $value = isset($_REQUEST['percent']) ? $_REQUEST['percent'] : NULL;
-        if (!is_numeric($value)) return;
-        if (!DashboardHelper::loadGraphSupport())
-            return DashboardHelper::graphUnavailableResponse();
-
-        $size = '140,140';
-
-        $result = array();
-        $result['ATTRIBUTES'] = array('TYPE'=>'gauge','SIZE'=>$size);  // bar => gauge
-        $result['MESSAGES'] = array('ERROR'=>'Error','NOTHING_SHOW'=>'Nada que mostrar');
-
-        $temp = array();
-        $temp['DAT_1'] = array('VALUES'=>array("value"=>$value));
-        $result['DATA'] = $temp;
-
-        displayGraphResult($result);
     }
 }
 
