@@ -303,7 +303,8 @@ function automatic_backup($smarty, $module_name, $local_templates_dir, $dir_back
     //if there is data in database
     $pFTPBackup = new paloSantoFTPBackup($pDB);
     $result = $pFTPBackup->getStatusAutomaticBackupById($id);
-    if(isset($result) && $result != "")
+    // an empty array means there is no row yet (array() != "" is TRUE)
+    if(is_array($result) && count($result) > 0)
         $pFTPBackup->updateStatus($id,$time);
     else
         $pFTPBackup->insertStatus($id,$time);
@@ -445,7 +446,7 @@ function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
     $pDB = new paloDB($arrConf['dsn_conn_database']);
     $smarty->assign("module", $module_name);
     $filename = isset($_REQUEST['filename']) ? (string)$_REQUEST['filename'] : '';
-    if(isset($_POST["submit_decrypt"])) {
+    if(isset($_POST["submit_decrypt"]) && is_array($_POST["submit_decrypt"])) {
         $arr = array_keys($_POST["submit_decrypt"]);
         $filename = $arr[0];
     }
@@ -504,7 +505,7 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     $arrBackupOptions = Array_Options("disabled='disabled'");
 
-    if(isset($_POST["submit_restore"])) {
+    if(isset($_POST["submit_restore"]) && is_array($_POST["submit_restore"])) {
         $arr = array_keys($_POST["submit_restore"]);
         $archivo_post = $arr[0];
     } else {

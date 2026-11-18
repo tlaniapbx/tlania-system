@@ -228,7 +228,7 @@ class paloSantoFTPBackup {
         $files =  glob($dir."/{*.tar}",GLOB_BRACE);
         $names = array();
         foreach ($files as $ima)
-            $names[]=array_pop(explode("/",$ima));
+            $names[]=basename($ima);
         return $names;
     }
 
