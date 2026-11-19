@@ -568,6 +568,58 @@ if ($bLibs) {
     $IMAP_EXISTING = array();
 }
 
+/* ------------------------------------------------------------------------ */
+/* Admin web credentials kept across a restore of acl.db (both columns)      */
+/* ------------------------------------------------------------------------ */
+function acl_db($path, $withHash, $md5, $hash = NULL)
+{
+    $db = new PDO("sqlite:$path");
+    $db->exec('CREATE TABLE acl_user (id integer primary key, name varchar(50), description varchar(180), md5_password varchar(50), extension varchar(20)'
+        .($withHash ? ', password_hash text' : '').')');
+    if ($withHash) {
+        $st = $db->prepare("INSERT INTO acl_user (id, name, md5_password, password_hash) VALUES (1, 'admin', ?, ?)");
+        $st->execute(array($md5, $hash));
+    } else {
+        $st = $db->prepare("INSERT INTO acl_user (id, name, md5_password) VALUES (1, 'admin', ?)");
+        $st->execute(array($md5));
+    }
+    $db->exec("INSERT INTO acl_user (id, name, md5_password) VALUES (2, 'bob', 'bobmd5')");
+}
+$live = "$SCRATCH/acl-live.db";
+$liveHash = 'pbkdf2_sha256$600000$00112233445566778899aabbccddeeff$'.str_repeat('ab', 32);
+acl_db($live, TRUE, '', $liveHash);
+$cred = be_admin_credentials_read($live);
+check($cred === array('md5_password' => '', 'password_hash' => $liveHash), 'current admin credentials read (both columns)', var_export($cred, TRUE));
+
+// restored acl.db from an old backup: no password_hash column, old MD5 for admin
+$restored = "$SCRATCH/acl-restored.db";
+acl_db($restored, FALSE, md5('old'));
+$ok = run_quiet(function () use ($restored, $cred) { return be_admin_credentials_write('t/acl', $restored, $cred); });
+$db = new PDO("sqlite:$restored");
+$row = $db->query("SELECT md5_password, password_hash FROM acl_user WHERE name = 'admin'")->fetch(PDO::FETCH_ASSOC);
+$bob = $db->query("SELECT md5_password FROM acl_user WHERE name = 'bob'")->fetchColumn();
+$db = NULL;
+check($ok === TRUE && $row === array('md5_password' => '', 'password_hash' => $liveHash),
+    'restore keeps the current admin credentials, adding the password_hash column to an old acl.db', var_export($row, TRUE));
+check($bob === 'bobmd5', 'other users of the backup are left as restored');
+
+// legacy live row (no column yet): only the MD5 is carried over
+$live2 = "$SCRATCH/acl-live2.db";
+acl_db($live2, FALSE, md5('cur'));
+$cred2 = be_admin_credentials_read($live2);
+check($cred2 === array('md5_password' => md5('cur'), 'password_hash' => NULL), 'legacy live acl.db: MD5 read, no hash', var_export($cred2, TRUE));
+
+// unreadable live acl.db: the restored admin row is not overwritten (no fixed default password)
+check(be_admin_credentials_read("$SCRATCH/missing-dir/acl.db") === NULL, 'unreadable live acl.db gives no credentials');
+$restored2 = "$SCRATCH/acl-restored2.db";
+acl_db($restored2, TRUE, md5('frombackup'), NULL);
+$ok = run_quiet(function () use ($restored2) { return be_admin_credentials_write('t/acl', $restored2, NULL); });
+$db = new PDO("sqlite:$restored2");
+$m = $db->query("SELECT md5_password FROM acl_user WHERE name = 'admin'")->fetchColumn();
+$db = NULL;
+check($ok === TRUE && $m === md5('frombackup'), 'without current credentials the restored admin row is kept as is', $m);
+check(strpos($beSrc, "'issabel456'") === FALSE, 'no fixed default admin password in backupengine');
+
 if ($failures == 0) {
     rm_tree($SCRATCH);
     print "ALL PASS\n";

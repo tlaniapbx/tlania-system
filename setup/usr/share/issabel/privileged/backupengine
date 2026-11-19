@@ -76,7 +76,7 @@ define('PASSWD_PATH', '/etc/issabel.conf');
  * the asterisk-writable web tree. Without them the email components are
  * skipped with a warning (restorecheck => be_email_restore_unavailable). */
 
-$adminpwd='issabel456';
+$adminpwd = NULL;   // current admin web credentials (be_admin_credentials_read), kept across a restore
 
 $BACKUP_PLAN = array(
     'asterisk'  =>  array(
@@ -2147,15 +2147,7 @@ function action_runRestore($opt)
     }
 
     // Keep the current Issabel admin password across the restore
-    try {
-        $conn = new PDO('sqlite:/var/www/db/acl.db');
-        $sth = $conn->query("SELECT md5_password FROM acl_user WHERE name = 'admin'");
-        $sPwd = ($sth !== FALSE) ? $sth->fetchColumn() : FALSE;
-        if ($sPwd !== FALSE) $adminpwd = $sPwd;
-        $sth = NULL; $conn = NULL;
-    } catch (PDOException $e) {
-        fwrite(STDERR, "WARN: failed to read current admin password: ".$e->getMessage()."\n");
-    }
+    $adminpwd = be_admin_credentials_read('/var/www/db/acl.db');
 
     // Unpack into a private directory of the root-only work base
     global $BE_RESTORE_ROOT;
@@ -3880,12 +3872,49 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $adminpwd;
-    $passwords = load_keys();
+    return be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
+}
+
+/* Current admin web credentials of $sDb: array(md5_password, password_hash),
+ * password_hash NULL on an acl.db without that column; NULL when unreadable. */
+function be_admin_credentials_read($sDb)
+{
     try {
-        $conn = new PDO('sqlite:/var/www/db/acl.db');
+        if (!is_file($sDb)) throw new PDOException("$sDb not found");
+        $conn = new PDO('sqlite:'.$sDb);
         $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $sth = $conn->prepare('UPDATE acl_user SET md5_password = ? WHERE name = ?');
-        $sth->execute(array($adminpwd, 'admin'));
+        $bHash = FALSE;
+        foreach ($conn->query("PRAGMA table_info('acl_user')")->fetchAll(PDO::FETCH_ASSOC) as $col)
+            if ($col['name'] === 'password_hash') $bHash = TRUE;
+        $row = $conn->query('SELECT md5_password'.($bHash ? ', password_hash' : '')
+            ." FROM acl_user WHERE name = 'admin'")->fetch(PDO::FETCH_ASSOC);
+        if ($row === FALSE) return NULL;
+        return array('md5_password' => $row['md5_password'],
+            'password_hash' => $bHash ? $row['password_hash'] : NULL);
+    } catch (PDOException $e) {
+        fwrite(STDERR, "WARN: failed to read current admin password: ".$e->getMessage()."\n");
+        return NULL;
+    }
+}
+
+/* Put the admin credentials read before the restore back into the restored
+ * $sDb, adding the password_hash column when the backup predates it. Without
+ * credentials ($cred NULL) the restored admin row is kept as is. */
+function be_admin_credentials_write($sLevelTag, $sDb, $cred)
+{
+    if (!is_array($cred)) {
+        fwrite(STDERR, "WARN: $sLevelTag: current admin password unknown, the restored one is kept\n");
+        return TRUE;
+    }
+    try {
+        $conn = new PDO('sqlite:'.$sDb);
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $bHash = FALSE;
+        foreach ($conn->query("PRAGMA table_info('acl_user')")->fetchAll(PDO::FETCH_ASSOC) as $col)
+            if ($col['name'] === 'password_hash') $bHash = TRUE;
+        if (!$bHash) $conn->exec('ALTER TABLE acl_user ADD COLUMN password_hash TEXT');
+        $sth = $conn->prepare('UPDATE acl_user SET md5_password = ?, password_hash = ? WHERE name = ?');
+        $sth->execute(array($cred['md5_password'], $cred['password_hash'], 'admin'));
         $conn = NULL;
         return TRUE;
     } catch (PDOException $e) {

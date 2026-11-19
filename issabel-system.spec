@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 14
+Release: 15
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,12 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-15
+- backupengine: a restore of acl.db keeps the current admin web password in
+  both formats (md5_password and the salted password_hash, added to an older
+  acl.db); when it cannot be read the restored admin row is kept instead of
+  writing a fixed default.
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-14
 - backupengine: MariaDB accounts restore again from MariaDB >= 10.4 backups
   (the DEFINER view definitions of the mysql schema dump are not loaded).
