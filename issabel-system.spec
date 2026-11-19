@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 19
+Release: 20
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,12 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-20
+- Email backup/restore: the backup carries /etc/sasl2/sasldb2 and the
+  restore accepts accounts without a password in email.db (email_admin
+  5.0.0-12 keeps none there); older backups still recreate the SASL users
+  from email.db, whose clear copies are then removed.
+
 * Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-19
 - DHCP for phones only without a valid phone MAC prefix is refused; it
   used to leave the pool open to every client.

@@ -349,6 +349,37 @@ check((fileperms("$SCRATCH/email.db") & 0777) === 0640 && !file_exists("$SCRATCH
 /* ------------------------------------------------------------------------ */
 /* 4. prerestore_em_db: current email.db, read-only, validated              */
 /* ------------------------------------------------------------------------ */
+/* email_admin >= 5.0.0-12 keeps no mailbox password in email.db (only sasldb2):
+ * the backup carries /etc/sasl2/sasldb2 and the restore must accept accounts
+ * without a password instead of dropping them and their mailboxes. Older
+ * backups (EL8, earlier releases) still bring the password in email.db. */
+$emdb = $plan['em_db']['components'];
+$saslc = array_values(array_filter($emdb, function ($c) { return $c['type'] == 'file'; }));
+check(count($saslc) == 1 && $saslc[0]['path'] === '/etc/sasl2/sasldb2'
+    && $saslc[0]['restoreown'] === array('root', 'mail') && $saslc[0]['restoreperm'] === 0640,
+    'em_db backs up /etc/sasl2/sasldb2 (root:mail 0640)');
+make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(
+    array(1, 'nopw@example.com', '', 100),
+    array(1, 'old@example.com', '0ldPw', 100),
+), array());
+chmod("$SCRATCH/email.db", 0640);
+reset_logs();
+$IMAP_LOG = array();
+$dummy = array();
+$r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+$sasl = read_log($LOGS['saslpasswd2']);
+$imap = implode("\n", $IMAP_LOG);
+check($r === TRUE, 'restore with an account whose password is only in sasldb2 succeeds');
+check(strpos($imap, 'user/nopw@example.com') !== FALSE, 'its mailbox is created');
+check(strpos($sasl, 'nopw') === FALSE, 'no saslpasswd2 for it: the restored sasldb2 keeps its password');
+check(strpos($sasl, "[old@example.com]\nSTDIN [0ldPwx]") !== FALSE, 'an older backup password still recreates the SASL user');
+$db = new PDO("sqlite:$SCRATCH/email.db");
+check($db->query("SELECT COUNT(*) FROM accountuser WHERE username = 'nopw@example.com'")->fetchColumn() == 1,
+    'the account stays in email.db');
+check($db->query("SELECT COUNT(*) FROM accountuser WHERE password <> ''")->fetchColumn() == 0,
+    'no plaintext password copy is left in email.db after the restore');
+$db = NULL;
+
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y", 3 => 'other.net'), array(
         array(1, 'alice@example.com', 'pw', 100),
         array(3, '-rf@other.net', 'pw', 100),

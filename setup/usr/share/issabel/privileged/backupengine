@@ -262,6 +262,15 @@ $BACKUP_PLAN = array(
                     'restoreperm'   =>  0644,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
+                /* Mailbox passwords live only here (email_admin >= 5.0.0-12
+                 * keeps none in email.db); older backups lack it and bring
+                 * the password in email.db instead. */
+                array(
+                    'type'          =>  'file',
+                    'path'          =>  '/etc/sasl2/sasldb2',
+                    'restoreperm'   =>  0640,
+                    'restoreown'    =>  array('root', 'mail'),
+                ),
             ),
             'prerestore'    =>  'prerestore_em_db',
             'postrestore'   =>  'postrestore_em_db',
@@ -3196,10 +3205,11 @@ function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
             fwrite(STDERR, "ERR: $sLevelTag: invalid account ".be_email_show($a['username'])." in the restored email.db, skipped\n");
         } elseif (!email_valid_quota($sQuota)) {
             fwrite(STDERR, "ERR: $sLevelTag: invalid quota ".be_email_show($sQuota)." of {$a['username']}, skipped\n");
-        } elseif (!be_email_valid_password($a['password'])) {
+        } elseif ((string)$a['password'] !== '' && !be_email_valid_password($a['password'])) {
             fwrite(STDERR, "ERR: $sLevelTag: invalid password of {$a['username']} in the restored email.db, account skipped\n");
         } else {
-            $accounts[] = array($a['username'], $a['password'], $sQuota, $sDomain);
+            // '' : the password comes back with the restored sasldb2
+            $accounts[] = array($a['username'], (string)$a['password'], $sQuota, $sDomain);
             $accepted[$a['username']] = TRUE;
             continue;
         }
@@ -3221,7 +3231,8 @@ function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
  */
 function be_email_purge_restored($sLevelTag, array $refused)
 {
-    if (count($refused['domain']) + count($refused['accountuser']) + count($refused['virtual']) <= 0) return TRUE;
+    if (count($refused['domain']) + count($refused['accountuser']) + count($refused['virtual']) <= 0
+        && empty($refused['clear_passwords'])) return TRUE;
     $output = NULL;
     $retval = be_run(be_asterisk_argv(array(PHP_BINARY, '-d', 'display_errors=stderr', '-r',
         'define("ISSABEL_HELPER_NO_MAIN", TRUE); ob_start(); require $argv[1]; ob_end_clean();'
@@ -3263,6 +3274,10 @@ function be_email_purge_worker_main($sDb)
                 if (is_int($iRowid)) $sth->execute(array($iRowid));
             }
         }
+        // Mailbox passwords live only in sasldb2: drop the clear copies an
+        // older backup brought (after they recreated the SASL users)
+        if (!empty($refused['clear_passwords']))
+            $conn->exec("UPDATE accountuser SET password = '' WHERE password IS NOT NULL AND password <> ''");
         $conn->commit();
         $sth = $conn = NULL;
     } catch (PDOException $e) {
@@ -3293,10 +3308,15 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $cyr = be_email_imap_login($sLevelTag);
     if ($cyr === FALSE) return FALSE;
 
+    // the restored sasldb2 (if any) must be readable by Cyrus: root:mail 0640
+    be_email_fix_sasldb();
+
     // Create all the new accounts inside the domains
     foreach ($accountList as $a) {
         list($sUser, $sPassword, $sQuota) = $a;
-        if (!be_email_sasl_set($sLevelTag, $sUser, $sPassword, $bVirt)) {
+        // An older backup brings the password in email.db; a current one
+        // keeps it only in the restored sasldb2
+        if ($sPassword !== '' && !be_email_sasl_set($sLevelTag, $sUser, $sPassword, $bVirt)) {
             $bSuccess = FALSE;
             continue;
         }
@@ -3321,6 +3341,10 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
     $cyr->imap_logout();
+    // the SASL users exist now: no clear password copy stays in email.db
+    if (!be_email_purge_restored($sLevelTag, array('domain' => array(), 'accountuser' => array(),
+            'virtual' => array(), 'clear_passwords' => TRUE)))
+        $bSuccess = FALSE;
     return $bSuccess;
 }
 
