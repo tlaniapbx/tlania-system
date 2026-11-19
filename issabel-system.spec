@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 20
+Release: 21
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-21
+- Email restore: /etc/sasl2 is root-only, sasldb2 is allowlisted (the
+  restore refused it).
+
 * Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-20
 - Email backup/restore: the backup carries /etc/sasl2/sasldb2 and the
   restore accepts accounts without a password in email.db (email_admin
