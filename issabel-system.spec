@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 18
+Release: 19
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-19
+- DHCP for phones only without a valid phone MAC prefix is refused; it
+  used to leave the pool open to every client.
+
 * Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-18
 - hardware_detector (root) no longer follows symlinks in /etc/asterisk,
   which asterisk owns: files are written through a temporary file renamed

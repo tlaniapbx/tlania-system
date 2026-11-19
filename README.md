@@ -89,3 +89,4 @@ GPLv2 or Later
 Requiere `issabel-framework >= 5.0.0-11` (jQuery 3.7.1, jQuery UI 1.14.2). Se reemplazó jquery.ibutton por un interruptor on/off propio compatible con jQuery 3 y se modernizó el código jQuery de los módulos (flot, facebox y jquery-filestyle parchados).
 - Canal beta: en EL10 no hay repositorio beta de Issabel; desactivarlo ya no da error y activarlo informa que no está configurado.
 - `hardware_detector` (corre como root) ya no sigue enlaces simbólicos en `/etc/asterisk` (que es de `asterisk`): escribe con un archivo temporal que renombra encima y lee con `O_NOFOLLOW`.
+- DHCP "solo teléfonos" sin ningún prefijo MAC de teléfono válido se rechaza; antes dejaba el rango abierto a cualquier equipo.

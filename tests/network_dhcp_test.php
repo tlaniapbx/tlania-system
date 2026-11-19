@@ -333,6 +333,12 @@ if (function_exists('dc_build_kea_config')) {
         && $d['client-classes'][0]['test'] == 'substring(pkt4.mac,0,3) == 0x0004f2 or substring(pkt4.mac,0,3) == 0x001565'
         && $d['subnet4'][0]['pools'][0]['client-classes'] == array('issabel-known-phones'),
         'kea: phonesonly builds a validated MAC-prefix client class');
+    // phones only with no valid prefix must not fall back to a pool open to
+    // every client: no configuration is built (fail closed)
+    $cfg = dc_build_kea_config($settings, $iface, array(), array('zz:zz:zz', 'bad'), 'example.com', 0, $warn);
+    check(is_null($cfg), 'kea: phonesonly without a valid MAC prefix builds no configuration');
+    $cfg = dc_build_kea_config($settings, $iface, array(), array(), 'example.com', 0, $warn);
+    check(is_null($cfg) && count(preg_grep('/phone MAC prefix/', $warn)) > 0, 'kea: phonesonly with no prefixes refused with a message', json_encode($warn));
 
     // option validation
     $bad = array(

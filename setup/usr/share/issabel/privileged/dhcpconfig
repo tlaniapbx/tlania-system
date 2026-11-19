@@ -349,6 +349,7 @@ function dc_load_phone_prefixes()
  * @param string $sDomain   domain of the server hostname ('' if none)
  * @param int $iTzOffset    seconds east of UTC (DHCP option 2)
  * @param array $warnings   receives messages for skipped entries
+ * @return array|NULL       NULL when phonesonly has no valid MAC prefix
  */
 function dc_build_kea_config(array $s, array $iface, array $reservations, array $phonePrefixes,
     $sDomain, $iTzOffset, &$warnings)
@@ -398,10 +399,13 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
                 $warnings[] = 'skipped invalid phone MAC prefix: '.json_encode($p);
             }
         }
-        if (count($tests) > 0) {
-            $classes[] = array('name' => 'issabel-known-phones', 'test' => implode(' or ', $tests));
-            $pool['client-classes'] = array('issabel-known-phones');
+        if (count($tests) == 0) {
+            // fail closed: never fall back to a pool open to every client
+            $warnings[] = 'phones only: no valid phone MAC prefix (endpoint configurator), configuration refused';
+            return NULL;
         }
+        $classes[] = array('name' => 'issabel-known-phones', 'test' => implode(' or ', $tests));
+        $pool['client-classes'] = array('issabel-known-phones');
     }
 
     $subnet = array(
@@ -525,6 +529,10 @@ function dc_configure(array $s)
     $warnings = array();
     $config = dc_build_kea_config($s, $iface, $reservations, $prefixes, $sDomain, (int)date('Z'), $warnings);
     foreach ($warnings as $w) fwrite(STDERR, "WARN: $w\n");
+    if (is_null($config)) {
+        fwrite(STDERR, "ERR: DHCP for phones only needs at least one valid phone MAC prefix\n");
+        return FALSE;
+    }
     if (!dc_write_config($config)) return FALSE;
 
     // Restart the service for changes to take effect
