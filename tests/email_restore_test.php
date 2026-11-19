@@ -356,8 +356,9 @@ check((fileperms("$SCRATCH/email.db") & 0777) === 0640 && !file_exists("$SCRATCH
 $emdb = $plan['em_db']['components'];
 $saslc = array_values(array_filter($emdb, function ($c) { return $c['type'] == 'file'; }));
 check(count($saslc) == 1 && $saslc[0]['path'] === '/etc/sasl2/sasldb2'
-    && $saslc[0]['restoreown'] === array('root', 'mail') && $saslc[0]['restoreperm'] === 0640,
-    'em_db backs up /etc/sasl2/sasldb2 (root:mail 0640)');
+    && $saslc[0]['restoreown'] === array('root', 'mail') && $saslc[0]['restoreperm'] === 0640
+    && isset($saslc[0]['rootfiles']) && $saslc[0]['rootfiles'] === array('sasldb2'),
+    'em_db backs up /etc/sasl2/sasldb2 (root:mail 0640, root-only directory: allowlisted name)');
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(
     array(1, 'nopw@example.com', '', 100),
     array(1, 'old@example.com', '0ldPw', 100),

@@ -270,6 +270,8 @@ $BACKUP_PLAN = array(
                     'path'          =>  '/etc/sasl2/sasldb2',
                     'restoreperm'   =>  0640,
                     'restoreown'    =>  array('root', 'mail'),
+                    // /etc/sasl2 is root-only: restored as root, this name only
+                    'rootfiles'     =>  array('sasldb2'),
                 ),
             ),
             'prerestore'    =>  'prerestore_em_db',
