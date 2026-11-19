@@ -302,11 +302,11 @@ foreach (array(array('baseos'), array('issabel;x'), array('--setopt'), array("is
 $sb = new Sandbox('betachannel');
 $bc = $sb->helper("$PRIV/betachannel", array('/usr/bin/dnf' => $sb->stub('dnf')));
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--set-enabled', 'issabel-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-enabled', 'issabel-cinco-beta')),
     "betachannel --enable: exit 0 and dnf config-manager --set-enabled ($err)");
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--set-disabled', 'issabel-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-disabled', 'issabel-cinco-beta')),
     'betachannel --disable: dnf config-manager --set-disabled');
 $sb->reset();
 $sb->stubOutput('dnf', "============ repo: issabel-cinco-beta ============\nenabled = 1\nname = Beta\n");
@@ -321,7 +321,14 @@ $sb->stubExit('dnf', 1);
 list($rc, $out, $err) = runPhp($bc, array('--status'));
 ok($rc === 0 && trim($out) === 'disabled', 'betachannel --status: unknown repo reads as disabled');
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc !== 0, 'betachannel --enable: dnf failure is reported');
+ok($rc !== 0 && strpos($err, 'not configured') !== FALSE, 'betachannel --enable: a repository that does not exist is reported');
+/* EL10: the Issabel EL8 repositories (issabel-cinco-beta) are no longer
+ * installed; disabling a repository that does not exist is already the
+ * requested state, not an error (the GUI "save" failed on a real server). */
+$sb->reset();
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta')),
+    'betachannel --disable: missing repository is already disabled (no set call)');
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array());
 ok($rc !== 0 && $sb->calls() === array(), 'betachannel without action is rejected');

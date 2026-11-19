@@ -62,6 +62,15 @@ function runDnf(array $args) {
 }
 
 function action_enableBeta($bEnable) {
+    /* EL10 installs no Issabel repositories (the EL8 Issabel5.repo that
+     * defined the beta repository is gone): disabling a repository that does
+     * not exist is already the requested state; enabling it cannot work. */
+    list($ret) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
+    if ($ret != 0) {
+        if (!$bEnable) return TRUE;
+        fwrite(STDERR, "The Issabel beta repository (".BETA_REPO.") is not configured on this system\n");
+        return FALSE;
+    }
     list($ret, $output) = runDnf(array('-q', 'config-manager',
         $bEnable ? '--set-enabled' : '--set-disabled', BETA_REPO));
     if ($ret != 0) {
