@@ -158,14 +158,15 @@ function restore_sqlite_dbs {
     if [ -f $DATADIR/backup/acl.db ]; then
         mv $DATADIR/backup/acl.db $DATADIR/backup/acl.db.bkp
     fi
-    ADMINPWD=$(sqlite3 /var/www/db/acl.db "select md5_password from acl_user where id=1")
+    # acl.db of the backup was set aside above, so the current admin web
+    # password stays as it is. The issabelPBX admin (ampusers) keeps its own
+    # password: it used to be set to sha1(md5_password), i.e. to the hash
+    # itself, and md5_password is now '' for most users (salted password_hash).
     for i in $(ls $DATADIR/backup/*.db 2>/dev/null)
     do
         cp -bfp $i /var/www/db/
     done
     chown -R asterisk:asterisk /var/www/db
-    sqlite3 /var/www/db/acl.db "update acl_user set md5_password='$ADMINPWD' where id=1"
-    mysql -uroot asterisk -e "UPDATE ampusers SET password_sha1 = sha1('$ADMINPWD') WHERE username='admin'"
 }
 
 function restore_sounds {

@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 15
+Release: 16
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-16
+- issabel_migration.sh no longer sets the issabelPBX admin password to
+  sha1(md5_password) (the hash itself, and sha1('') now that most users keep
+  only the salted password_hash).
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-15
 - backupengine: a restore of acl.db keeps the current admin web password in
   both formats (md5_password and the salted password_hash, added to an older
