@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 17
+Release: 18
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-18
+- hardware_detector (root) no longer follows symlinks in /etc/asterisk,
+  which asterisk owns: files are written through a temporary file renamed
+  over the destination and read with O_NOFOLLOW.
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-17
 - betachannel: disabling the Issabel beta repository when it does not exist
   (EL10 installs no Issabel EL8 repositories) succeeds; enabling it reports
