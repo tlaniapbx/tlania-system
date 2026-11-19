@@ -3731,6 +3731,35 @@ function be_mysql_backup_accounts($conn, $sDb)
     return $accounts;
 }
 
+/* Copy the mysql schema dump $sIn to $sOut without the final view definitions
+ * (from a line starting "/*!50001 CREATE ALGORITHM=" to the line that ends
+ * the statement, i.e. a closing comment and a semicolon). From MariaDB 10.4 on they
+ * carry DEFINER=`mariadb.sys`, which the restore account may not use (that
+ * needs SET USER), and the accounts are read from the global_priv table, not
+ * from the `user` view. The placeholder views mysqldump writes first have no
+ * DEFINER and are kept. */
+function be_mysql_strip_definer_views($sIn, $sOut)
+{
+    $hIn = fopen($sIn, 'r');
+    if ($hIn === FALSE) return FALSE;
+    $oldUmask = umask(0077);
+    $hOut = fopen($sOut, 'w');
+    umask($oldUmask);
+    if ($hOut === FALSE) { fclose($hIn); return FALSE; }
+    $bInView = FALSE;
+    $bOk = TRUE;
+    while (($sLine = fgets($hIn)) !== FALSE) {
+        if (!$bInView && strncmp($sLine, '/*!50001 CREATE ALGORITHM=', 26) === 0) $bInView = TRUE;
+        if ($bInView) {
+            if (substr(rtrim($sLine, "\r\n"), -3) === '*/;') $bInView = FALSE;
+            continue;
+        }
+        if (fwrite($hOut, $sLine) === FALSE) { $bOk = FALSE; break; }
+    }
+    fclose($hIn);
+    return fclose($hOut) && $bOk;
+}
+
 // Restore the accounts of a backed-up `mysql` schema dump (see above)
 function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
 {
@@ -3746,7 +3775,12 @@ function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
     $bSuccess = TRUE;
     $output = NULL;
     // same unprivileged client as every other dump (see restoreComponent_mysqldb)
-    $retval = be_mysql_load_untrusted($sLevelTag, $sScratch, $sDumpPath, $output);
+    $sLoadPath = $sDumpPath.'.noviews';
+    $retval = -1;
+    if (be_mysql_strip_definer_views($sDumpPath, $sLoadPath)) {
+        $retval = be_mysql_load_untrusted($sLevelTag, $sScratch, $sLoadPath, $output);
+    }
+    @unlink($sLoadPath);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: the mysql schema of the backup could not be loaded,"
             ." MariaDB accounts not restored (the live accounts are unchanged)\n");

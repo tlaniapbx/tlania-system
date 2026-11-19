@@ -440,6 +440,35 @@ if (function_exists('be_mysql_account_plan')) {
     $my = read_log($LOGS['mysql']);
     check(preg_match('/\[--user=issabel_rst_[0-9a-f]{12}\]/', $my) === 1 && strpos($my, '[--user=root]') === FALSE,
         'the mysql schema scratch load connects with a restore account, not as root', $my);
+
+    /* MariaDB >= 10.4 dump of the mysql schema: `user` is a view whose final
+     * definition carries DEFINER=`mariadb.sys`, which the restore account may
+     * not use (SET USER). That definition is left out; the placeholder view and
+     * the tables load, and accounts are read from global_priv. */
+    $dump104 = "/*!50001 DROP VIEW IF EXISTS `user`*/;\nSET @saved_cs_client     = @@character_set_client;\n"
+        ."/*!50001 CREATE VIEW `user` AS SELECT\n 1 AS `Host`,\n  1 AS `User` */;\n"
+        ."CREATE TABLE IF NOT EXISTS `global_priv` (Host char(60), User char(80), Priv longtext);\n"
+        ."/*!50001 DROP VIEW IF EXISTS `user`*/;\n"
+        ."/*!50001 SET character_set_client      = latin1 */;\n"
+        ."/*!50001 CREATE ALGORITHM=UNDEFINED */\n"
+        ."/*!50013 DEFINER=`mariadb.sys`@`localhost` SQL SECURITY DEFINER */\n"
+        ."/*!50001 VIEW `user` AS select `global_priv`.`Host` AS `Host`,`global_priv`.`User` AS `User` from `global_priv` */;\n"
+        ."/*!50001 SET character_set_client      = @saved_cs_client */;\n"
+        ."INSERT INTO `global_priv` VALUES ('localhost','asteriskuser','{}');\n";
+    make_tar("$wd/mysql_mysql.tgz", "$SCRATCH/tarsrc-mysql3", array('mysql.sql' => $dump104));
+    reset_logs();
+    $fake = new FakePDO();
+    $GLOBALS['rootconn'] = $fake;
+    run_quiet(function () use (&$comp3, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp3, $wd); });
+    $my = read_log($LOGS['mysql']);
+    check(strpos($my, 'DEFINER=') === FALSE && strpos($my, 'CREATE ALGORITHM') === FALSE
+        && strpos($my, 'VIEW `user` AS select') === FALSE,
+        'MariaDB >= 10.4 schema dump: the DEFINER view definition is not loaded', $my);
+    check(strpos($my, "CREATE VIEW `user` AS SELECT\n 1 AS `Host`,\n  1 AS `User` */;") !== FALSE
+        && strpos($my, 'CREATE TABLE IF NOT EXISTS `global_priv`') !== FALSE
+        && strpos($my, "INSERT INTO `global_priv` VALUES ('localhost','asteriskuser','{}');") !== FALSE
+        && strpos($my, 'SET character_set_client      = @saved_cs_client') !== FALSE,
+        'MariaDB >= 10.4 schema dump: the placeholder view, tables, data and other statements are kept', $my);
 }
 $GLOBALS['rootconn'] = NULL;
 

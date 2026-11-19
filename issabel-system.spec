@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 13
+Release: 14
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-14
+- backupengine: MariaDB accounts restore again from MariaDB >= 10.4 backups
+  (the DEFINER view definitions of the mysql schema dump are not loaded).
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-13
 - backupengine: SQL dumps are restored with a throwaway MariaDB account
   limited to the target database, never as MariaDB root (a tampered dump
