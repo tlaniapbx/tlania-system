@@ -1492,10 +1492,18 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
     if (isset($options['user'])) {
         $sUser = $options['user'];
         unset($options['user']);
+        /* 'sqlaccount' (be_mysql_restore_account()) replaces MariaDB root */
+        $sSqlUser = 'root';
+        $sSqlPass = (string)$sMysqlRootPass;
+        if (isset($options['sqlaccount'])) {
+            $sSqlUser = $options['sqlaccount']['user'];
+            $sSqlPass = $options['sqlaccount']['password'];
+            unset($options['sqlaccount']);
+        }
         $env = getenv();
-        $env['MYSQL_PWD'] = (string)$sMysqlRootPass;
+        $env['MYSQL_PWD'] = $sSqlPass;
         $options['env'] = $env;
-        return be_run(be_user_argv($sUser, array_merge(array($sTool, '--user=root'), $args)),
+        return be_run(be_user_argv($sUser, array_merge(array($sTool, '--user='.$sSqlUser), $args)),
             $output, $options);
     }
 
@@ -2520,10 +2528,10 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 
     /* The dump is untrusted: the mysql client runs as an unprivileged user so
-     * that client commands in it (\! system, tee, pager...) never run as root.
-     * Root opens the dump and hands it over as stdin. */
-    $retval = be_mysql_run('mysql', array('-h', 'localhost', $backupComponent['database']),
-        $output, array('stdin' => $sSchemaPath, 'user' => be_sql_user()));
+     * that client commands in it (\! system, tee, pager...) never run as root,
+     * and connects with an account limited to this database, never as MariaDB
+     * root. Root opens the dump and hands it over as stdin. */
+    $retval = be_mysql_load_untrusted($sLevelTag, $backupComponent['database'], $sSchemaPath, $output);
     if (!is_null($sStage)) be_remove_work_tree($sStage);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to restore database from schema $sSchemaPath\n ");
@@ -3523,6 +3531,61 @@ function be_mysql_root_pdo()
     return $rootconn;
 }
 
+/* Backquoted database name for a database-level GRANT: _ and % are LIKE
+ * wildcards there ("call_center" would also match "callXcenter") */
+function be_mysql_grant_db($s)
+{
+    return be_mysql_ident(strtr($s, array('_' => '\\_', '%' => '\\%')));
+}
+
+/* Throwaway MariaDB account for loading an untrusted dump into $sDb: privileges
+ * on that database only, no GRANT OPTION and no global privileges (FILE,
+ * SUPER, CREATE USER...), so the SQL in a backup can neither create or change
+ * accounts, nor read or write files, nor reach another database. Returns
+ * array(user, password, account) or NULL; drop it with
+ * be_mysql_restore_account_drop(). */
+function be_mysql_restore_account($sLevelTag, $sDb)
+{
+    $acct = NULL;
+    try {
+        $conn = be_mysql_root_pdo();
+        $sUser = 'issabel_rst_'.bin2hex(random_bytes(6));
+        $acct = array('user' => $sUser, 'password' => bin2hex(random_bytes(24)),
+            'account' => $conn->quote($sUser)."@'localhost'");
+        $conn->exec('CREATE USER '.$acct['account'].' IDENTIFIED BY '.$conn->quote($acct['password']));
+        $conn->exec('GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES,'
+            .' CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER ON '
+            .be_mysql_grant_db($sDb).'.* TO '.$acct['account']);
+        return $acct;
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: failed to set up a MariaDB account to restore $sDb: ".$e->getMessage()."\n");
+        if (!is_null($acct)) be_mysql_restore_account_drop($sLevelTag, $acct);
+        return NULL;
+    }
+}
+
+function be_mysql_restore_account_drop($sLevelTag, array $acct)
+{
+    try {
+        be_mysql_root_pdo()->exec('DROP USER IF EXISTS '.$acct['account']);
+    } catch (PDOException $e) {
+        fwrite(STDERR, "WARN: $sLevelTag: failed to drop the restore account {$acct['user']}: ".$e->getMessage()."\n");
+    }
+}
+
+/* Load the untrusted dump $sPath into $sDb: the client runs as an unprivileged
+ * system user and connects with a be_mysql_restore_account(). Without that
+ * account nothing is loaded. Returns the client exit code (-1: not run). */
+function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
+{
+    $acct = be_mysql_restore_account($sLevelTag, $sDb);
+    if (is_null($acct)) return -1;
+    $retval = be_mysql_run('mysql', array('-h', 'localhost', $sDb), $output,
+        array('stdin' => $sPath, 'user' => be_sql_user(), 'sqlaccount' => $acct));
+    be_mysql_restore_account_drop($sLevelTag, $acct);
+    return $retval;
+}
+
 // Backquoted identifier
 function be_mysql_ident($s)
 {
@@ -3683,8 +3746,7 @@ function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
     $bSuccess = TRUE;
     $output = NULL;
     // same unprivileged client as every other dump (see restoreComponent_mysqldb)
-    $retval = be_mysql_run('mysql', array('-h', 'localhost', $sScratch), $output,
-        array('stdin' => $sDumpPath, 'user' => be_sql_user()));
+    $retval = be_mysql_load_untrusted($sLevelTag, $sScratch, $sDumpPath, $output);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: the mysql schema of the backup could not be loaded,"
             ." MariaDB accounts not restored (the live accounts are unchanged)\n");

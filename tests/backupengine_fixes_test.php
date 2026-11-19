@@ -375,7 +375,8 @@ if (function_exists('be_mysql_account_plan')) {
     $GLOBALS['rootconn'] = $fake;
     $r = run_quiet(function () use (&$comp, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp, $wd); });
     $sql = implode("\n", $fake->log);
-    check($r === FALSE && strpos($sql, 'DROP DATABASE IF EXISTS') !== FALSE && strpos($sql, 'CREATE USER') === FALSE,
+    check($r === FALSE && strpos($sql, 'DROP DATABASE IF EXISTS') !== FALSE
+        && preg_match("/CREATE USER (?!'issabel_rst_)/", $sql) === 0 && strpos($sql, 'GRANT SELECT ON') === FALSE,
         'a dump that fails to load is reported, the scratch database dropped and no account touched');
     unlink("$SCRATCH/mysql.fail");
 
@@ -386,8 +387,59 @@ if (function_exists('be_mysql_account_plan')) {
     $GLOBALS['rootconn'] = $fake;
     $comp2 = array('type' => 'mysqldb', 'database' => 'asterisk', 'backupfile' => 'asterisk_mysql.tgz');
     $r = run_quiet(function () use (&$comp2, $wd) { return restoreComponent_mysqldb('as_db', $comp2, $wd); });
-    check($r === TRUE && strpos(read_log($LOGS['mysql']), '[asterisk]') !== FALSE && count($fake->log) == 0,
-        'other databases are restored directly as before');
+    $my = read_log($LOGS['mysql']);
+    $sql = implode("\n", $fake->log);
+    check($r === TRUE && strpos($my, '[asterisk]') !== FALSE, 'other databases are restored directly as before');
+
+    /* Untrusted dumps are loaded with a throwaway MariaDB account limited to the
+     * target database, never as MariaDB root: GRANT, CREATE USER, FILE or
+     * another database in the dump fail. */
+    $acct = preg_match("/CREATE USER '(issabel_rst_[0-9a-f]{12})'@'localhost' IDENTIFIED BY '[0-9a-f]{48}'/", $sql, $m) ? $m[1] : NULL;
+    check(!is_null($acct), 'a throwaway restore account is created', $sql);
+    check(!is_null($acct) && preg_match("/GRANT ([A-Z ,]+) ON `asterisk`\.\* TO '$acct'@'localhost'$/m", $sql, $g) === 1
+        && stripos($g[1], 'ALL') === FALSE && stripos($g[1], 'FILE') === FALSE && stripos($g[1], 'SUPER') === FALSE
+        && stripos($sql, 'GRANT OPTION') === FALSE && strpos($sql, '*.*') === FALSE,
+        'it may only touch the restored database (no global privileges, no GRANT OPTION)', $sql);
+    check(!is_null($acct) && strpos($my, "[--user=$acct]") !== FALSE && strpos($my, '[--user=root]') === FALSE,
+        'the mysql client connects with that account, not as root', $my);
+    check(!is_null($acct) && strpos($sql, "DROP USER IF EXISTS '$acct'@'localhost'") !== FALSE
+        && strrpos($sql, 'DROP USER') > strrpos($sql, 'GRANT'), 'the account is dropped after the restore');
+
+    // the account is dropped when the dump fails too
+    touch("$SCRATCH/mysql.fail");
+    $fake = new FakePDO();
+    $GLOBALS['rootconn'] = $fake;
+    $r = run_quiet(function () use (&$comp2, $wd) { return restoreComponent_mysqldb('as_db', $comp2, $wd); });
+    $sql = implode("\n", $fake->log);
+    check($r === FALSE && preg_match("/DROP USER IF EXISTS 'issabel_rst_[0-9a-f]{12}'@'localhost'/", $sql) === 1,
+        'a failed restore still drops the restore account', $sql);
+    unlink("$SCRATCH/mysql.fail");
+
+    // no restore account (MariaDB refuses it): nothing is loaded as root
+    reset_logs();
+    $fake = new FakePDO();
+    $fake->failOn = '/^GRANT /';
+    $GLOBALS['rootconn'] = $fake;
+    $r = run_quiet(function () use (&$comp2, $wd) { return restoreComponent_mysqldb('as_db', $comp2, $wd); });
+    $sql = implode("\n", $fake->log);
+    check($r === FALSE && trim(read_log($LOGS['mysql'])) === ''
+        && preg_match("/DROP USER IF EXISTS 'issabel_rst_/", $sql) === 1,
+        'when the restore account cannot be set up the dump is not loaded at all', read_log($LOGS['mysql']));
+
+    // GRANT on a database name escapes the LIKE wildcards _ and %
+    check(be_mysql_grant_db('call_center') === '`call\\_center`' && be_mysql_grant_db('a%b') === '`a\\%b`',
+        'database-level grants escape _ and % (no grant on look-alike databases)', be_mysql_grant_db('call_center'));
+
+    // the mysql scratch load uses a restore account too
+    make_tar("$wd/mysql_mysql.tgz", "$SCRATCH/tarsrc-mysql2", array('mysql.sql' => "SELECT 1;\n"));
+    reset_logs();
+    $fake = new FakePDO();
+    $GLOBALS['rootconn'] = $fake;
+    $comp3 = array('type' => 'mysqldb', 'database' => 'mysql', 'backupfile' => 'mysql_mysql.tgz');
+    run_quiet(function () use (&$comp3, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp3, $wd); });
+    $my = read_log($LOGS['mysql']);
+    check(preg_match('/\[--user=issabel_rst_[0-9a-f]{12}\]/', $my) === 1 && strpos($my, '[--user=root]') === FALSE,
+        'the mysql schema scratch load connects with a restore account, not as root', $my);
 }
 $GLOBALS['rootconn'] = NULL;
 

@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 12
+Release: 13
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-13
+- backupengine: SQL dumps are restored with a throwaway MariaDB account
+  limited to the target database, never as MariaDB root (a tampered dump
+  can no longer create accounts, grant privileges or reach other databases).
+
 * Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-12
 - jQuery 3: betachannel switch replaces jquery.ibutton; flot, facebox,
   jquery-filestyle and the dashboard applets patched for jQuery 3; module JS

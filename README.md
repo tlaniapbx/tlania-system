@@ -52,6 +52,9 @@ junto con los forks `framework`, `firstboot`, `config_helpers`, `issabelPBX` y `
   enlaces), lo extrae en un directorio privado de root y lo instala archivo por archivo con
   el dueño de cada árbol. El restore del correo queda deshabilitado hasta portar
   `email_admin`.
+- Los volcados SQL de un respaldo se cargan con una cuenta temporal de MariaDB que solo
+  tiene permisos sobre la base que se restaura (nunca como root): un volcado alterado no
+  puede crear cuentas, dar permisos, escribir archivos ni tocar otras bases.
 - Un nombre de respaldo subido nunca llega a un shell: se guarda como
   `issabelbackup-<fecha>-up.tar`.
 

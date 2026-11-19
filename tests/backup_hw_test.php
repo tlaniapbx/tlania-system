@@ -18,6 +18,14 @@ $REPO = dirname(__DIR__);
 $PRIV = "$REPO/setup/usr/share/issabel/privileged";
 $failures = 0;
 
+/* MariaDB root connection stub: logs the statements (restore account setup) */
+class MiniRootPDO
+{
+    public $log = array();
+    public function quote($s) { return "'".addslashes($s)."'"; }
+    public function setAttribute($a, $v) { return TRUE; }
+    public function exec($sql) { $this->log[] = $sql; return 0; }
+}
 function check($bCondition, $sLabel)
 {
     global $failures;
@@ -289,13 +297,16 @@ check(is_file("$work/asterisk.sql") && strpos(file_get_contents("$work/asterisk.
     'schema dump is written to the working directory');
 
 @unlink($argLog); @unlink($cnfLog);
+$GLOBALS['rootconn'] = new MiniRootPDO();
 $ok = function_exists('restoreComponent_mysqldb') ? restoreComponent_mysqldb('test/asterisk', $comp, $work) : FALSE;
 $log = is_file($argLog) ? file_get_contents($argLog) : '';
 check($ok === TRUE, 'restoreComponent_mysqldb succeeds against the stub mysql');
 $rlog = is_file("$argLog.runuser") ? file_get_contents("$argLog.runuser") : '';
 check($log !== '' && strpos($log.$rlog, 'S3cr') === FALSE, 'mysql argv never contains the MariaDB root password');
-check(strpos($rlog, "RUNUSER -u $ME -- mysql --user=root") !== FALSE,
-    'mysql restores the untrusted dump as the unprivileged user (password through MYSQL_PWD)');
+check(preg_match("/RUNUSER -u $ME -- mysql --user=issabel_rst_[0-9a-f]{12} /", $rlog) === 1
+    && strpos($rlog, '--user=root') === FALSE,
+    'mysql restores the untrusted dump as the unprivileged user with the throwaway restore account');
+$GLOBALS['rootconn'] = NULL;
 check(is_file("$argLog.stdin") && file_get_contents("$argLog.stdin") === file_get_contents("$work/asterisk.sql"),
     'mysql reads the dump on stdin');
 check(!file_exists("$work/asterisk.sqle"), 'schema fix-up does not leave a sed backup file behind');

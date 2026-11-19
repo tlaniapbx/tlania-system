@@ -25,6 +25,14 @@ $REPO = dirname(__DIR__);
 $ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
 $failures = 0;
 
+/* MariaDB root connection stub: logs the statements (restore account setup) */
+class MiniRootPDO
+{
+    public $log = array();
+    public function quote($s) { return "'".addslashes($s)."'"; }
+    public function setAttribute($a, $v) { return TRUE; }
+    public function exec($sql) { $this->log[] = $sql; return 0; }
+}
 function check($bCondition, $sLabel)
 {
     global $failures;
@@ -346,13 +354,19 @@ reset_live();
 @unlink($runuserLog);
 make_backup("$outDir/db.tar", array('db_comp'), array('asterisk_mysql.tgz' => tgz(array(
     array('asterisk.sql', 'f', "\\! touch $outside/sql-pwned\nCREATE TABLE t (a int);\n")))));
+$GLOBALS['rootconn'] = new MiniRootPDO();
 $r = run_restore('db.tar', 'db_comp');
+$rootSql = implode("\n", $GLOBALS['rootconn']->log);
+$GLOBALS['rootconn'] = NULL;
 $log = is_file($runuserLog) ? file_get_contents($runuserLog) : '';
 $mlog = is_file($mysqlLog) ? file_get_contents($mysqlLog) : '';
-check($r === TRUE && strpos($log, "RUNUSER -u $ME -- mysql --user=root -h localhost asterisk") !== FALSE,
-    'mysql client for restored dumps runs as the unprivileged user');
-check(strpos($log, 'R00t') === FALSE && strpos($mlog, 'R00t pa$$') !== FALSE && strpos($mlog, 'ARGV --user=root -h') !== FALSE,
-    'MariaDB password reaches the client through MYSQL_PWD, not argv');
+$acct = preg_match("/RUNUSER -u $ME -- mysql --user=(issabel_rst_[0-9a-f]{12}) -h localhost asterisk/", $log, $m) ? $m[1] : NULL;
+check($r === TRUE && !is_null($acct),
+    'mysql client for restored dumps runs as the unprivileged user with the throwaway restore account');
+$pw = preg_match("/CREATE USER '$acct'@'localhost' IDENTIFIED BY '([0-9a-f]{48})'/", $rootSql, $m) ? $m[1] : NULL;
+check(!is_null($pw) && strpos($log, $pw) === FALSE && strpos($mlog, "PWD $pw") !== FALSE
+    && strpos($mlog, 'R00t') === FALSE && strpos($mlog, '--user=root') === FALSE,
+    'the restore account password reaches the client through MYSQL_PWD, not argv; MariaDB root is never used');
 check(is_file("$mysqlLog.stdin") && strpos(file_get_contents("$mysqlLog.stdin"), 'CREATE TABLE t') !== FALSE,
     'mysql reads the restored dump on stdin');
 @unlink("$mysqlLog.stdin");
