@@ -28,7 +28,7 @@ MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
     exit 1
 }
 trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
-MYSQLPWD=$(sed -n 's/^mysqlrootpwd=//p' /etc/issabel.conf | head -n 1)
+MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/issabel.conf | head -n 1)
 MYSQL_DEFAULTS=()
 if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
     # the option file syntax cannot hold both quote characters

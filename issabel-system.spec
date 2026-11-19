@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 22
+Release: 23
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-23
+- ping: "Invalid host" translated.
+- Migration scripts read mysqlrootpwd with spaces around "=".
+
 * Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-22
 - Email restore: the restored sasldb2 gets root:mail 0640 before the Cyrus
   admin logs in (every IMAP login failed with a root:root sasldb2).

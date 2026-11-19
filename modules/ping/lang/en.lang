@@ -22,6 +22,7 @@ global $arrLangModule;
 $arrLangModule=array(
 "Ping"=> "Ping",
 "Trace"=> "Trace",
-"Results"=> "Results"
+"Results"=> "Results",
+"Invalid host"=> "Invalid host",
 );
 ?>

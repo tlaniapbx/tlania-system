@@ -126,6 +126,13 @@ else
 fi
 
 echo "----"
+# ping: its "Invalid host" message is translated
+check "ping: es.lang translates Invalid host" grep -q '"Invalid host"=> "Host inválido"' "$REPO/modules/ping/lang/es.lang"
+# migration scripts read mysqlrootpwd with spaces around "=" (hand-edited issabel.conf)
+for m in issabel_migration.sh issabel_migration_fpbx.sh; do
+    check "$m: mysqlrootpwd read with optional spaces around =" sh -c "printf 'mysqlrootpwd = s3 cr3t\n' | sed -n \"\$(grep -o \"s/^\\[\\[:space:\\]\\]\\*mysqlrootpwd[^']*//p\" '$REPO/setup/usr/sbin/$m' | head -1)\" | grep -qx 's3 cr3t'"
+done
+
 if [[ $fails -gt 0 ]]; then
     echo "$fails check(s) failed"
     exit 1
