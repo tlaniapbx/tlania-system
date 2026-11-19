@@ -371,6 +371,10 @@ $r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
 $sasl = read_log($LOGS['saslpasswd2']);
 $imap = implode("\n", $IMAP_LOG);
 check($r === TRUE, 'restore with an account whose password is only in sasldb2 succeeds');
+$prSrc = substr($beSrc, strpos($beSrc, 'function postrestore_em_db('));
+check(strpos($prSrc, 'be_email_fix_sasldb();') !== FALSE
+    && strpos($prSrc, 'be_email_fix_sasldb();') < strpos($prSrc, 'be_email_imap_login('),
+    'restored sasldb2 made readable by Cyrus (root:mail) before the admin IMAP login');
 check(strpos($imap, 'user/nopw@example.com') !== FALSE, 'its mailbox is created');
 check(strpos($sasl, 'nopw') === FALSE, 'no saslpasswd2 for it: the restored sasldb2 keeps its password');
 check(strpos($sasl, "[old@example.com]\nSTDIN [0ldPwx]") !== FALSE, 'an older backup password still recreates the SASL user');
