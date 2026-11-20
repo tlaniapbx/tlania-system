@@ -20,9 +20,9 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# Runs as root (issabel-helper migration). The MariaDB root password never
-# goes on a command line: mysql/mysqldump read it from a 0600 option file in a
-# private directory under /run (root-only tmpfs) that is removed on exit.
+# Se ejecuta como root (issabel-helper migration). La contraseña de root de MariaDB nunca
+# va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
+# directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
 MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
     echo "Error: cannot create a private directory in /run"
     exit 1
@@ -31,7 +31,7 @@ trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
 MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/issabel.conf | head -n 1)
 MYSQL_DEFAULTS=()
 if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
-    # the option file syntax cannot hold both quote characters
+    # la sintaxis del archivo de opciones no puede contener ambos tipos de comillas
     export MYSQL_PWD=$MYSQLPWD
 else
     if [[ $MYSQLPWD == *\"* ]]; then _q="'"; else _q='"'; fi
@@ -44,7 +44,7 @@ unset MYSQLPWD _q
 mysql() { command mysql "${MYSQL_DEFAULTS[@]}" "$@"; }
 mysqldump() { command mysqldump "${MYSQL_DEFAULTS[@]}" "$@"; }
 
-# Run a command as the asterisk user, argv only
+# Ejecutar un comando como el usuario asterisk, solo con argv
 as_asterisk() { setsid -w runuser -u asterisk -- "$@"; }
 
 DATADIR=$(mktemp -d "/var/spool/issabel_migration.$(date +%s).XXXXXX") || {
@@ -68,7 +68,7 @@ function print_usage {
 
 function parse_args {
         #PARSED_OPTIONS=$(getopt -n "$0"  -o dhb: --long "dadhi,help,backup-file:"  -- "$@")
-        #Bad arguments, something has gone wrong with the getopt command.
+        #Argumentos incorrectos, algo ha ido mal con el comando getopt.
         if [ $? -ne 0 ];
         then
                 echo ERROR getting args

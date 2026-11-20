@@ -37,7 +37,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -82,7 +82,7 @@ function showApplets_Admin($module_name)
     $smarty->assign("checkall", _tr("Check All"));
     $smarty->assign("icon", "modules/$module_name/images/system_dashboard_applet_admin.png");
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -120,7 +120,7 @@ function getAction()
         return "report"; //cancel
 }
 
-/* Applet ids checked in the form (chkdau_<id> fields), in form order */
+/* Ids de applets comprobados en el formulario (campos chkdau_<id>), en el orden del formulario */
 function applet_admin_selected_ids($post)
 {
     $ids = array();

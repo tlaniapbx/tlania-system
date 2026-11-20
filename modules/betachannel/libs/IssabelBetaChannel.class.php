@@ -29,7 +29,7 @@ class IssabelBetaChannel {
         $this->arrConf = $arrConf;
     }
 
-    /* TRUE when the helper switched the beta repository */
+    /* TRUE cuando el helper cambió el repositorio beta */
     function updateBetaChannelStatus($status_beta_channel) {
         //Actualizar el estado del repositorio beta
         $output = $retval = NULL;
@@ -41,7 +41,7 @@ class IssabelBetaChannel {
         return ($retval === 0);
     }
 
-    /* 'enabled' or 'disabled' */
+    /* 'enabled' o 'disabled' */
     function isEnabledBetaChannel() {
         $output = $retval = NULL;
         exec('/usr/bin/issabel-helper betachannel --status', $output, $retval);

@@ -31,7 +31,7 @@ try {
     $spans = $sth->fetchAll(PDO::FETCH_ASSOC);
     
     foreach ($spans as $span) {
-        // span_num comes from a database the web user can write
+        // span_num proviene de una base de datos en la que puede escribir el usuario web
         $sArchivo = '/etc/wanpipe/wanpipe'.(int)$span['span_num'].'.conf';
         if (file_exists($sArchivo)) {
             $input = file($sArchivo);
@@ -54,7 +54,7 @@ try {
                 }
                 file_put_contents($sArchivo, $output);
             } elseif ($span['wanpipe_force_media'] == 'T1') {
-                // Leave defaults from wanpipe                        
+                // Dejar los valores por defecto de wanpipe                        
             }
         }
     }

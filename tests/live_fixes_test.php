@@ -1,16 +1,16 @@
 <?php
 /*
- * Regression tests for the failures of the EL10 live run (odd/tasks
- * system-el10.md, L7): uploaded backups restorable and deletable from the
- * GUI, backup_restore configuration loaded by restore.php, automatic backup
- * turned off without leaving an empty cron file, optional components (DAHDI,
- * faxes, tftpboot, FOP, IMAP spool) skipped on backup and restore, and the
- * restore working tree removed on every exit path.
+ * Pruebas de regresión de los fallos de la ejecución en vivo de EL10 (odd/tasks
+ * system-el10.md, L7): backups subidos restaurables y eliminables desde la
+ * GUI, configuración de backup_restore cargada por restore.php, backup automático
+ * desactivado sin dejar un archivo cron vacío, componentes opcionales (DAHDI,
+ * faxes, tftpboot, FOP, spool IMAP) omitidos al respaldar y restaurar, y el
+ * árbol de trabajo de la restauración eliminado en todas las rutas de salida.
  *
- * Run: php tests/live_fixes_test.php
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory and is
- * removed at the end.
+ * Ejecutar: php tests/live_fixes_test.php
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema y se
+ * elimina al final.
  */
 
 error_reporting(E_ALL);
@@ -46,17 +46,17 @@ function rm_tree($d)
     rmdir($d);
 }
 
-// error_exit() of the helper throws here so that an aborted run can be observed
+// error_exit() del helper lanza una excepción aquí para poder observar una ejecución abortada
 class ExitException extends Exception {}
 function error_exit($sMsg, $errorcode = 1)
 {
     throw new ExitException($sMsg);
 }
 
-// Every PHP warning/deprecation raised by code under test is a failure.
+// Toda advertencia/obsolescencia de PHP lanzada por el código bajo prueba es un fallo.
 $phpErrors = array();
 set_error_handler(function ($no, $str, $file, $line) use (&$phpErrors) {
-    if (!(error_reporting() & $no)) return TRUE;    // @-silenced
+    if (!(error_reporting() & $no)) return TRUE;    // silenciado con @
     $phpErrors[] = "$str at $file:$line";
     return TRUE;
 });
@@ -66,7 +66,7 @@ mkdir($SCRATCH, 0700);
 print "scratch: $SCRATCH\n";
 
 /* ------------------------------------------------------------------------ */
-/* 1. backup_restore: upload naming, delete validator, iframe, config         */
+/* 1. backup_restore: nombres de subidas, validador de eliminación, iframe, configuración         */
 /* ------------------------------------------------------------------------ */
 require_once "$BR/libs/backupFiles.lib.php";
 $ts = mktime(1, 2, 3, 4, 5, 2026);
@@ -87,7 +87,7 @@ if ($hasUploadName) {
         'encrypted cloud backup upload keeps its name');
     check(backup_restore_upload_target_name('other.tgz', $ts) === FALSE, 'unknown .tgz upload is refused');
     check(backup_restore_upload_target_name('evil.php', $ts) === FALSE, 'non-backup upload is still refused');
-    // Names the GUI restore form accepts
+    // Nombres que acepta el formulario de restauración de la GUI
     $restoreRegex = '/(^issabel|^cloud)backup-\d{14}-\w{2}\.tar$/';
     check(preg_match($restoreRegex, backup_restore_upload_target_name('x.tar', $ts)) === 1,
         'generated upload name passes the restore form validation');
@@ -108,7 +108,7 @@ check(strpos($indexSrc, '$_SERVER[\'HTTP_HOST\']."/modules/backup_restore/restor
 check(strpos(file_get_contents("$BR/themes/default/migration.tpl"), "src=\"{\$frame_url|escape:'html'}\"") !== FALSE,
     'migration iframe src attribute is quoted and HTML-escaped');
 
-// restore.php includes the configuration without the framework $arrConf
+// restore.php incluye la configuración sin el $arrConf del framework
 $cfgCheck = "$SCRATCH/cfgcheck.php";
 file_put_contents($cfgCheck, "<?php\nerror_reporting(E_ALL);\ninclude ".var_export("$BR/configs/default.conf.php", TRUE).";\n"
     ."echo \$arrConfModule['dsn_conn_database'];\n");
@@ -130,7 +130,7 @@ $ME = posix_getpwuid(posix_geteuid())['name'];
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 
-/* --autobackup: off removes the cron file instead of leaving it empty */
+/* --autobackup: off elimina el archivo cron en lugar de dejarlo vacío */
 mkdir("$SCRATCH/cron.d");
 $cron = "$SCRATCH/cron.d/automatic_backup.cron";
 $GLOBALS['BE_AUTOBACKUP_CRON'] = $cron;
@@ -143,7 +143,7 @@ $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array(
 check($r === TRUE && !file_exists($cron), 'autobackup off without a cron file succeeds');
 check(glob("$SCRATCH/cron.d/*") === array(), 'autobackup leaves no temporary file behind');
 
-/* Optional components: the real plan entries, relocated below $live */
+/* Componentes opcionales: las entradas reales del plan, reubicadas bajo $live */
 $live = "$SCRATCH/live";
 mkdir("$live/etc/asterisk", 0755, TRUE);
 file_put_contents("$live/etc/asterisk/extensions.conf", "[default]\n");
@@ -194,8 +194,8 @@ check(in_array('backup/etc.asterisk.tgz', $list), 'present component is still in
 check(!preg_grep('/etc\.dahdi|faxes|tftpboot|fw_fop/', $list), 'absent optional components add no tarball');
 check(count(glob("$SCRATCH/workbase/backup.*")) == 0, 'backup working tree is removed');
 
-/* Restore: optional targets absent on this system are skipped; the restore
- * goes on with the rest. */
+/* Restauración: los destinos opcionales ausentes en este sistema se omiten; la restauración
+ * continúa con el resto. */
 $xml = '<?xml version="1.0"?><raiz><options id="grp">';
 foreach (array_keys($GLOBALS['BACKUP_PLAN']['grp']) as $o) $xml .= "<option>$o</option>";
 $xml .= '</options></raiz>';
@@ -212,7 +212,7 @@ exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage
 exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/var.www.faxes.tgz").' faxes');
 exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/tftpboot.tgz").' tftpboot');
 exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/fw_fop.tgz").' fw_fop/op.cfg');
-// etc.asterisk.tgz is left out: only optional parts are in this backup
+// etc.asterisk.tgz se deja fuera: solo hay partes opcionales en este backup
 exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010102-ab.tar").' backup');
 $GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = 'no';
 $r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010102-ab.tar'),
@@ -222,7 +222,7 @@ check(!file_exists("$live/etc/dahdi") && !file_exists("$live/var/www/faxes") && 
     && !file_exists("$live/var/www/html/admin/modules/fw_fop"), 'absent optional targets are not created by the restore');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed');
 
-/* Restore refusing one component (email) goes on with the others */
+/* La restauración que rechaza un componente (email) continúa con los demás */
 $GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = NULL;
 $GLOBALS['BACKUP_PLAN']['grp']['mail_comp'] = array('desc' => 'email', 'restorerefused' => 'email restore is disabled for safety',
     'components' => array());
@@ -257,7 +257,7 @@ $r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-
 check(is_string($r) && strpos($r, 'missing a_options.xml') !== FALSE && count(glob("$SCRATCH/workbase/restore.*")) == 0,
     'restore without a manifest aborts and removes its working tree');
 
-/* The real plan marks the optional components */
+/* El plan real marca los componentes opcionales */
 foreach (array(array('asterisk', 'as_dahdi', 0), array('fax', 'fx_pdf', 0), array('endpoint', 'ep_config_files', 0),
         array('otros', 'fop_config', 0), array('email', 'em_mailbox', 0)) as $o) {
     $c = $realPlan[$o[0]][$o[1]]['components'][$o[2]];
@@ -266,8 +266,8 @@ foreach (array(array('asterisk', 'as_dahdi', 0), array('fax', 'fx_pdf', 0), arra
 }
 
 restore_error_handler();
-// Messages from the helper's own commands (rpm, amportal) are expected on a
-// development host; PHP warnings from code under test are not.
+// Los mensajes de los comandos propios del helper (rpm, amportal) son esperables en un
+// host de desarrollo; las advertencias de PHP del código bajo prueba no.
 $phpErrors = array_values(array_filter($phpErrors, function ($e) { return strpos($e, 'tests/live_fixes_test.php') === FALSE; }));
 check(count($phpErrors) == 0, 'no PHP warnings from code under test: '.implode(' | ', $phpErrors));
 

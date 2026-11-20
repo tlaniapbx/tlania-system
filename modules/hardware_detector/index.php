@@ -43,7 +43,7 @@ function _moduleContent(&$smarty, $module_name)
 
     require_once "modules/$module_name/libs/PaloSantoHardwareDetection.class.php";
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -244,7 +244,7 @@ function viewFormConfEchoCardParam($smarty, $module_name, $local_templates_dir, 
     $card_id       = str_replace("confSPAN","",$card_id);
     $arrPortsEcho  = $pconfEcho->getEchoCancellerByIdCard($card_id);
 
-    //begin, Form data persistence to errors and other events.
+    //inicio, persistencia de los datos del formulario ante errores y otros eventos.
     $_DATA  = $_POST;
     $id     = getParameter("id");
     $card_id = str_replace("confSPAN","",$card_id);
@@ -388,7 +388,7 @@ function saveNewConfEchoCard($smarty, $module_name, $local_templates_dir, &$pDB,
         $num = $value['num_port'];
         if (!isset($arrEchoPort["typeecho_".$num])) continue;
         $type_echo_selected = $arrEchoPort["typeecho_".$num]; // despues
-        // Only plain canceller names: dahdiconfig writes them into system.conf
+        // Solo nombres simples de cancelador: dahdiconfig los escribe en system.conf
         if (!preg_match('/^[A-Za-z0-9_]{1,32}$/', $type_echo_selected)) continue;
         $pconfEcho->updateEchoCancellerCard($id_card, $num, $type_echo_selected);
     }

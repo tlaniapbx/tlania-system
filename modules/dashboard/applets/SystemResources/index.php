@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php, Thu 13 May 2021 06:13:41 PM EDT, nicolas@issabel.com
 */
-// The gauges are drawn in the browser (JustGage, themes/default/js).
+// Los medidores se dibujan en el navegador (JustGage, themes/default/js).
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_SystemResources

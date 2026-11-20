@@ -151,7 +151,7 @@ class Applet_ProcessesStatus
                 } else {
                     $flag = 0;
                     $sServicio = $_REQUEST['process'];
-                    // Unit name comes from the fixed list above, never from the request
+                    // El nombre de la unidad proviene de la lista fija de arriba, nunca de la petición
                     $sUnit = $this->_unitForService($sServicio);
                     if (($sAccion == 'off') || ($sAccion == 'on')) {
                         DashboardHelper::runCommand(array('/usr/bin/issabel-helper',
@@ -165,8 +165,8 @@ class Applet_ProcessesStatus
                         else
                             $flag = 1;
                     }
-                    /* generic-cloexec (framework) runs systemctl <action> <unit>
-                     * with extra descriptors closed; sudoers allows /sbin/service. */
+                    /* generic-cloexec (framework) ejecuta systemctl <acción> <unidad>
+                     * con descriptores adicionales cerrados; sudoers permite /sbin/service. */
                     if ($flag != 1)
                         DashboardHelper::runCommand(array('sudo', '-n', '-u', 'root',
                             '/sbin/service', 'generic-cloexec', $sUnit, $sAccion));
@@ -179,8 +179,8 @@ class Applet_ProcessesStatus
         return $json->encode($respuesta);
     }
 
-    /* Services shown in the applet: name => (unit candidates, label, optional).
-     * Optional services are listed only when their unit is installed (D6). */
+    /* Servicios mostrados en el applet: nombre => (unidades candidatas, etiqueta, opcional).
+     * Los servicios opcionales se listan solo cuando su unidad está instalada (D6). */
     private static $_serviceList = array(
         'Asterisk'  =>  array(array('asterisk'),            'Telephony Service',         FALSE),
         'OpenFire'  =>  array(array('openfire'),            'Instant Messaging Service', TRUE),
@@ -192,7 +192,7 @@ class Applet_ProcessesStatus
         'Dialer'    =>  array(array('issabeldialer'),       'Call Center CE',            TRUE),
     );
 
-    /* Installed unit for a service key, or the first candidate name. */
+    /* Unidad instalada para una clave de servicio, o el nombre del primer candidato. */
     private function _unitForService($sServicio)
     {
         $candidates = self::$_serviceList[$sServicio][0];
@@ -208,7 +208,7 @@ class Applet_ProcessesStatus
             if (is_null($unit) && $info[2]) continue;
             $installed[$key] = $unit;
         }
-        // Only one instant messaging server is shown
+        // Solo se muestra un servidor de mensajería instantánea
         if (isset($installed['OpenFire'])) unset($installed['Prosody']);
 
         $units = array_values(array_filter($installed, 'is_string'));

@@ -146,7 +146,7 @@ class paloSantoFTPBackup {
      */
     function enviarArchivoFTP($sNombreArchivo)
     {
-        // plain backup file names only: the name becomes a local path
+        // solo nombres simples de archivos de backup: el nombre pasa a ser una ruta local
         if (!is_string($sNombreArchivo) || basename($sNombreArchivo) !== $sNombreArchivo
             || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz|tar\.aes256)$/', $sNombreArchivo)) {
             $this->errMsg = _tr('Invalid backup filename');
@@ -172,7 +172,7 @@ class paloSantoFTPBackup {
      */
     function recibirArchivoFTP($sNombreArchivo)
     {
-        // plain backup file names only: the name becomes a local path
+        // solo nombres simples de archivos de backup: el nombre pasa a ser una ruta local
         if (!is_string($sNombreArchivo) || basename($sNombreArchivo) !== $sNombreArchivo
             || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz|tar\.aes256)$/', $sNombreArchivo)) {
             $this->errMsg = _tr('Invalid backup filename');
@@ -271,7 +271,7 @@ class paloSantoFTPBackup {
         return true;
     }
     
-    // Run an issabel-helper command given as argv (no shell); returns exit code
+    // Ejecuta un comando de issabel-helper dado como argv (sin shell); devuelve el código de salida
     private function _runHelper(array $command, &$output)
     {
         $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),

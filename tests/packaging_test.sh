@@ -1,6 +1,6 @@
 #!/bin/bash
-# Static packaging checks for issabel-system on EL10 (AlmaLinux 10, dnf, systemd).
-# Usage: bash tests/packaging_test.sh   (from anywhere; exits 1 on any FAIL)
+# Comprobaciones estáticas de empaquetado de issabel-system en EL10 (AlmaLinux 10, dnf, systemd).
+# Uso: bash tests/packaging_test.sh   (desde cualquier lugar; termina con 1 ante cualquier FAIL)
 set -u
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -11,18 +11,18 @@ PRIV=$REPO/setup/usr/share/issabel/privileged
 fails=0
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
-# check "description" command...: PASS when the command succeeds
+# check "descripción" comando...: PASS cuando el comando tiene éxito
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d"; fi; }
-# refute "description" command...: PASS when the command fails (pattern absent)
+# refute "descripción" comando...: PASS cuando el comando falla (patrón ausente)
 refute() { local d=$1; shift; if "$@" >/dev/null 2>&1; then fail "$d"; else pass "$d"; fi; }
 
-# Spec without %changelog (history may mention removed things).
+# Spec sin %changelog (el historial puede mencionar cosas eliminadas).
 BODY=$(mktemp)
 trap 'rm -f "$BODY"' EXIT
 sed '/^%changelog/,$d' "$SPEC" > "$BODY"
-# %files section only.
+# Solo la sección %files.
 FILES=$(sed -n '/^%files/,/^%changelog/p' "$SPEC")
-# %post section only.
+# Solo la sección %post.
 POST=$(sed -n '/^%post$/,/^%\(preun\|postun\|files\|clean\)/p' "$SPEC")
 DEPRE='^(Requires|Recommends|Suggests)(\([a-z,]+\))?:[[:space:]]*'
 
@@ -32,8 +32,8 @@ refute "spec: no file requires on /bin, /sbin, /usr/bin or /usr/sbin paths" \
 for pkg in yum dhcp dhcp-server chkconfig net-tools dahdi wanpipe openfire hylafax; do
     refute "spec: no Requires on $pkg" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
-# no weak deps either on el8-only packages: dnf pulls their el8 builds,
-# whose SHA1 key EL10 rejects
+# tampoco dependencias débiles de paquetes solo de el8: dnf trae sus builds de el8,
+# cuya clave SHA1 EL10 rechaza
 for pkg in dahdi dahdi-tools wanpipe openfire hylafax issabel-fax issabel-agenda php-simplepie; do
     refute "spec: no Requires/Recommends on el8-only $pkg" \
         grep -Eq "^(Requires|Recommends)(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
@@ -48,7 +48,7 @@ for pkg in postfix php-pecl-imap cyrus-imapd issabel-email_admin; do
 done
 refute "spec: no php-imap (not on EL10)" grep -Eq "${DEPRE}php-imap([[:space:]]|$)" "$BODY"
 
-# --- spec: SysV, service, chown, /tmp ---
+# --- spec: SysV, servicio, chown, /tmp ---
 refute "spec: no /etc/init.d" grep -q 'init\.d' "$BODY"
 refute "spec: no chkconfig" grep -q 'chkconfig' "$BODY"
 refute "spec: no 'service' command" grep -Eq '(^|[;&|`[:space:]])(/sbin/)?service[[:space:]]+[a-z]' "$BODY"
@@ -90,7 +90,7 @@ refute "installer: no /tmp paths" grep -q '/tmp' "$INSTALLER"
 check "installer: refuses to run as root" grep -q 'posix_geteuid' "$INSTALLER"
 check "installer: php -l" php -l "$INSTALLER"
 
-# --- privileged helpers of this unit ---
+# --- helpers privilegiados de esta unidad ---
 for h in dateconfig rchkconfig ryum repoconfig betachannel; do
     check "$h: php -l" php -l -d error_reporting=E_ALL "$PRIV/$h"
     refute "$h: no shell-string execution" \
@@ -105,7 +105,7 @@ refute "ryum: no yum binary" grep -q '/usr/bin/yum' "$PRIV/ryum"
 check "ryum: uses dnf" grep -q '/usr/bin/dnf' "$PRIV/ryum"
 check "betachannel: uses dnf4 config-manager --set-enabled" grep -q -- '--set-enabled' "$PRIV/betachannel"
 
-# --- modules of this unit ---
+# --- módulos de esta unidad ---
 MOD=$REPO/modules
 refute "shutdown: no at/echo pipeline" grep -Eq '\| *at now' "$MOD/shutdown/index.php"
 refute "time_config: no strftime" grep -q 'strftime' "$MOD/time_config/index.php"
@@ -118,7 +118,7 @@ refute "spec: no bare Requires on mariadb (conflicts with mariadb11.8)" \
     grep -Eq '^Requires:[[:space:]]*mariadb([[:space:]]|$)' "$BODY"
 check "spec: owns /var/lib/issabel" grep -Eq '^%dir %attr\(0755, root, root\) /var/lib/issabel$' <<<"$FILES"
 
-# --- optional RPM tooling ---
+# --- herramientas RPM opcionales ---
 if command -v rpmspec >/dev/null 2>&1; then
     check "rpmspec -P parses the spec" rpmspec -P "$SPEC"
 else
@@ -126,9 +126,9 @@ else
 fi
 
 echo "----"
-# ping: its "Invalid host" message is translated
+# ping: su mensaje "Invalid host" está traducido
 check "ping: es.lang translates Invalid host" grep -q '"Invalid host"=> "Host inválido"' "$REPO/modules/ping/lang/es.lang"
-# migration scripts read mysqlrootpwd with spaces around "=" (hand-edited issabel.conf)
+# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (issabel.conf editado a mano)
 for m in issabel_migration.sh issabel_migration_fpbx.sh; do
     check "$m: mysqlrootpwd read with optional spaces around =" sh -c "printf 'mysqlrootpwd = s3 cr3t\n' | sed -n \"\$(grep -o \"s/^\\[\\[:space:\\]\\]\\*mysqlrootpwd[^']*//p\" '$REPO/setup/usr/sbin/$m' | head -1)\" | grep -qx 's3 cr3t'"
 done

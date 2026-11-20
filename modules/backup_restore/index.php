@@ -45,7 +45,7 @@ function _moduleContent(&$smarty, $module_name)
     //conexion resource
     $pDB = new paloDB($arrConf['dsn_conn_database']);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -183,7 +183,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
                     $decrypt=1;
                 }
 
-                // Get the backup issabelPBX version
+                // Obtener la versión de issabelPBX del backup
                 $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
                 if ($xml !== FALSE && isset($xml->program)) {
                     $issabelPBX_backup_version = '';
@@ -213,14 +213,14 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
                 $fecha = substr($data,-8,2)."/".substr($data,-10,2)."/".substr($data,0,4)." ".substr($data,-6,2).":".substr($data,-4,2 ).":".substr($data,-2,2);
                 $id    = $arrMatchFile[1]."-".$arrMatchFile[2];
             }
-            // If FPBX backup
+            // Si es backup de FPBX
             if(preg_match("/\w*\d{4}\d{2}\d{2}-\d{2}\d{2}\d{2}-\.*/",$nombre_archivo)){ //20170627-125546-1498578946-13.0.192.9-1829244042.tgz
                 $arrMatchFile = preg_split("/-/",$nombre_archivo);
                 $data  = $arrMatchFile[0].$arrMatchFile[1];
                 $fecha = substr($data,-8,2)."/".substr($data,-10,2)."/".substr($data,0,4)." ".substr($data,-6,2).":".substr($data,-4,2 ).":".substr($data,-2,2);
                 $id    = $arrMatchFile[1]."-".$arrMatchFile[2];
             }
-            // If Cloud Backup
+            // Si es Cloud Backup
             if(preg_match("/\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}.*.aes256/",$nombre_archivo)){ //20200505214940.tar.aes256
                 $arrMatchFile = explode(".",$nombre_archivo);
                 $data  = $arrMatchFile[0];
@@ -300,10 +300,10 @@ function automatic_backup($smarty, $module_name, $local_templates_dir, $dir_back
        $time = getParameter("deltime");
     }
 
-    //if there is data in database
+    //si hay datos en la base de datos
     $pFTPBackup = new paloSantoFTPBackup($pDB);
     $result = $pFTPBackup->getStatusAutomaticBackupById($id);
-    // an empty array means there is no row yet (array() != "" is TRUE)
+    // un arreglo vacío significa que todavía no hay ninguna fila (array() != "" es TRUE)
     if(is_array($result) && count($result) > 0)
         $pFTPBackup->updateStatus($id,$time);
     else
@@ -433,8 +433,8 @@ function migrate_form($smarty, $local_templates_dir, $path_backup, $module_name)
         Header("Location: ?menu=$module_name");
         return NULL;
     }
-    // same-origin relative URL (no Host header), name URL-encoded; the
-    // template HTML-escapes the attribute
+    // URL relativa del mismo origen (sin cabecera Host), nombre codificado como URL; la
+    // plantilla escapa como HTML el atributo
     $frame_url = "/modules/backup_restore/restore.php?filename=".rawurlencode($filename);
     $smarty->assign("frame_url", $frame_url);
     return $smarty->fetch("$local_templates_dir/migration.tpl");
@@ -470,8 +470,8 @@ function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
                 $fileout  = basename($filename, ".tar.aes256");
                 $fileout  = $backup_dir."/cloudbackup-".$fileout."-de.tar";
 
-                /* The passphrase goes through stdin, never through argv where
-                 * any local user could read it with ps. */
+                /* La frase de contraseña pasa por stdin, nunca por argv, donde
+                 * cualquier usuario local podría leerla con ps. */
                 $proc = proc_open(
                     array('/usr/bin/openssl', 'aes-256-cbc', '-d', '-in', $filename,
                         '-out', $fileout, '-pass', 'stdin'),
@@ -800,13 +800,13 @@ function getVersionPrograms_SYSTEM()
     exec("rpm -q --queryformat '%{name} %{version} %{release}\\n' ".implode(' ', $packageList),
         $output, $retval);
 
-    // Add all existing packages to report
+    // Añadir al reporte todos los paquetes existentes
     $arrPro = array();
     foreach ($output as $s) {
         $fields = explode(' ', trim($s));
         if (count($fields) == 3 && in_array($fields[0], $packageList)) {
 
-            // This is needed for compatibility with previous backup implementation
+            // Esto es necesario por compatibilidad con la implementación de backup anterior
             $sPackageName = $fields[0];
             if ($sPackageName == 'issabelPBX') $sPackageName = 'issabelpbx';
 
@@ -819,11 +819,11 @@ function getVersionPrograms_SYSTEM()
         }
     }
 
-    /* Any remaining values in $packageList are missing packages. The missing
-     * package is marked with 'Package not installed' as attribute value for
-     * compatibility with the previous backup implementation. */
+    /* Cualquier valor restante en $packageList son paquetes ausentes. El paquete
+     * ausente se marca con 'Package not installed' como valor del atributo por
+     * compatibilidad con la implementación de backup anterior. */
     foreach ($packageList as $sPackage) {
-        // The string is deliberately not translated
+        // La cadena deliberadamente no se traduce
         $arrPro[$sPackage] = array(
             'version'   =>  'Package not installed',
             'release'   =>  'Package not installed',
@@ -835,7 +835,7 @@ function getVersionPrograms_SYSTEM()
 
 function getVersionPrograms_XML($path_file_backup)
 {
-    // Output program versions to stdout
+    // Enviar las versiones de los programas a stdout
     $sVersions = backup_restore_tar_member($path_file_backup, 'backup/versions.xml');
     if ($sVersions === '') return NULL;
     $xmlDoc = new DOMDocument();
@@ -939,7 +939,7 @@ function saveNewFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
 
     $oForm = new paloForm($smarty, createFieldForm());
     if(!$oForm->validateForm($_POST)){
-        // Validation basic, not empty and VALIDATION_TYPE
+        // Validación básica, no vacío y VALIDATION_TYPE
         $smarty->assign("mb_title", _tr('Validation Error'));
         $arrErrores = $oForm->arrErroresValidacion;
         $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br/>";
@@ -1118,9 +1118,9 @@ function upload_backup_file($smarty, $dir_backup) {
             return;
         }
 
-        // never store the upload under the raw client-supplied name; plain
-        // .tar uploads get the issabelbackup-<YmdHis>-up.tar naming that the
-        // restore and delete actions accept
+        // nunca guardar la subida con el nombre bruto proporcionado por el cliente; las subidas
+        // .tar simples reciben el nombre issabelbackup-<YmdHis>-up.tar que aceptan las
+        // acciones de restaurar y eliminar
         $sName = backup_restore_upload_target_name($_FILES['upload_backup_file']['name']);
         if ($sName === FALSE) {
             $smarty->assign("mb_message",_tr("Invalid backup filename"));

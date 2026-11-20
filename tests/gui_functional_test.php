@@ -1,19 +1,19 @@
 <?php
 /*
- * Regression tests for the backup_restore defects found by the functional
- * GUI run on AlmaLinux 10 / PHP 8.5 (docker/tests/gui_functional_a.sh):
- *  - the FTP backup form raised "Only variables should be passed by
+ * Pruebas de regresión de los defectos de backup_restore encontrados por la ejecución
+ * funcional de la GUI en AlmaLinux 10 / PHP 8.5 (docker/tests/gui_functional_a.sh):
+ *  - el formulario de backup FTP lanzaba "Only variables should be passed by
  *    reference" (array_pop(explode()) in paloSantoFTPBackup::obtainFiles);
- *  - the automatic backup frequency was never stored: with no row in
- *    automatic_backup the module ran an UPDATE (array() != "" is TRUE), so the
- *    cron file was written but the page kept showing "Disabled";
- *  - a submit_decrypt / submit_restore field that is not an array (the form
- *    sends submit_decrypt[<file>]) ended in a fatal TypeError (HTTP 500).
+ *  - la frecuencia del backup automático nunca se almacenaba: sin ninguna fila en
+ *    automatic_backup el módulo ejecutaba un UPDATE (array() != "" es TRUE), de modo que el
+ *    archivo cron se escribía pero la página seguía mostrando "Disabled";
+ *  - un campo submit_decrypt / submit_restore que no es un arreglo (el formulario
+ *    envía submit_decrypt[<file>]) terminaba en un TypeError fatal (HTTP 500).
  *
- * Run: php tests/gui_functional_test.php
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch files
- * live in a private directory under the system temporary directory and are
- * removed at the end.
+ * Ejecutar: php tests/gui_functional_test.php
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. Los archivos temporales
+ * viven en un directorio privado bajo el directorio temporal del sistema y se
+ * eliminan al final.
  */
 
 error_reporting(E_ALL);
@@ -35,7 +35,7 @@ function check($bCondition, $sLabel)
     if (!$bCondition) $failures++;
 }
 
-/* Minimal paloDB stand-in: remembers the statements and answers SELECTs */
+/* Sustituto mínimo de paloDB: recuerda las sentencias y responde los SELECT */
 class FakeDB
 {
     public $errMsg = '';
@@ -45,7 +45,7 @@ class FakeDB
     {
         if (preg_match('/WHERE id=(\d+)/', $sql, $m) && isset($this->rows[$m[1]]))
             return array('status' => $this->rows[$m[1]]);
-        return array();         // paloDB: empty array when there is no row
+        return array();         // paloDB: arreglo vacío cuando no hay fila
     }
     function genQuery($sql, $params = array())
     {
@@ -58,7 +58,7 @@ class FakeDB
 
 require_once "$BR/libs/paloSantoFTPBackup.class.php";
 
-/* 1. obtainFiles(): local .tar names without PHP notices */
+/* 1. obtainFiles(): nombres .tar locales sin avisos de PHP */
 $SCRATCH = sys_get_temp_dir().'/issabel-gui-functional-test.'.bin2hex(random_bytes(6));
 mkdir($SCRATCH, 0700);
 foreach (array('issabelbackup-20260101010101-ab.tar', 'other.txt') as $f) touch("$SCRATCH/$f");
@@ -71,9 +71,9 @@ check(count($phpErrors) == 0, 'obtainFiles: no PHP notices'.(count($phpErrors) ?
 foreach (scandir($SCRATCH) as $f) if ($f != '.' && $f != '..') unlink("$SCRATCH/$f");
 rmdir($SCRATCH);
 
-/* 2. automatic backup status: first save inserts, later saves update.
- * automatic_backup() itself also renders the page, so the decision it takes
- * is replayed here with the same lines of index.php. */
+/* 2. estado del backup automático: el primer guardado inserta, los siguientes actualizan.
+ * automatic_backup() también renderiza la página, por lo que la decisión que toma
+ * se repite aquí con las mismas líneas de index.php. */
 $src = file_get_contents("$BR/index.php");
 $ok = preg_match('/function automatic_backup\(.*?\n    \$result = \$pFTPBackup->getStatusAutomaticBackupById\(\$id\);\n(.*?)\n        \$pFTPBackup->insertStatus\(\$id,\$time\);/s', $src, $m);
 check($ok === 1, 'automatic_backup: status update/insert block found');

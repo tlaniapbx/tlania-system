@@ -1,19 +1,19 @@
 <?php
 /*
- * Restore safety tests for the backupengine privileged helper (deferred fix
+ * Pruebas de seguridad de la restauración del helper privilegiado backupengine (corrección diferida
  * "backupengine --restore as root", spec S6).
  *
- * Crafted backups (path traversal, absolute members, symlink/hardlink/device
- * members, setuid modes, symlinks planted in the live tree) must be refused
- * or neutralised without writing outside the restore targets, and a normal
- * backup must still restore. runuser/setsid are stubbed to run the command as
- * the current user and log their argv.
+ * Los backups manipulados (recorrido de rutas, miembros absolutos, miembros de enlace simbólico/enlace duro/dispositivo,
+ * modos setuid, enlaces simbólicos plantados en el árbol activo) deben rechazarse
+ * o neutralizarse sin escribir fuera de los destinos de la restauración, y un backup
+ * normal debe seguir restaurándose. runuser/setsid se simulan para ejecutar el comando como
+ * el usuario actual y registrar su argv.
  *
- * Run: php tests/restore_safety_test.php
- * Optional: BACKUPENGINE=/path/to/backupengine to test another copy.
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory; it is
- * removed on success and kept (path printed) on failure.
+ * Ejecutar: php tests/restore_safety_test.php
+ * Opcional: BACKUPENGINE=/path/to/backupengine para probar otra copia.
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema; se
+ * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
  */
 
 error_reporting(E_ALL);
@@ -25,7 +25,7 @@ $REPO = dirname(__DIR__);
 $ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
 $failures = 0;
 
-/* MariaDB root connection stub: logs the statements (restore account setup) */
+/* Stub de la conexión root de MariaDB: registra las sentencias (preparación de la cuenta de restauración) */
 class MiniRootPDO
 {
     public $log = array();
@@ -67,14 +67,14 @@ function rm_tree($d)
     rmdir($d);
 }
 
-// error_exit() of the helper throws here so that a refused restore can be observed
+// error_exit() del helper lanza una excepción aquí para poder observar una restauración rechazada
 class ExitException extends Exception {}
 function error_exit($sMsg, $errorcode = 1)
 {
     throw new ExitException($sMsg);
 }
 
-/* ---- minimal tar writer able to produce hostile archives ---------------- */
+/* ---- escritor de tar mínimo capaz de producir archivos hostiles ---------------- */
 function tar_header($sName, $sType, $iSize, $iMode, $sLink = '')
 {
     $h = str_pad($sName, 100, "\0")
@@ -94,7 +94,7 @@ function tar_pad($s)
     return $s.str_repeat("\0", (512 - strlen($s) % 512) % 512);
 }
 
-/* $entries: list of array(name, type, data, mode, link); type f d l h c */
+/* $entries: lista de array(name, type, data, mode, link); type f d l h c */
 function tar_build(array $entries)
 {
     $map = array('f' => '0', 'd' => '5', 'l' => '2', 'h' => '1', 'c' => '3');
@@ -121,8 +121,8 @@ function tgz(array $entries)
     return gzencode(tar_build($entries));
 }
 
-/* Outer backup tarball with a_options.xml listing $options and $files
- * (name => bytes) below backup/. $extra are raw outer entries. */
+/* Tarball de backup externo con a_options.xml que lista $options y $files
+ * (name => bytes) bajo backup/. $extra son entradas externas sin procesar. */
 function make_backup($sPath, array $options, array $files, array $extra = array())
 {
     $xml = '<?xml version="1.0"?><raiz><options id="grp">';
@@ -157,7 +157,7 @@ $SCRATCH = make_scratch();
 print "scratch: $SCRATCH\n";
 $ME = posix_getpwuid(posix_geteuid())['name'];
 
-// runuser/setsid stubs: log argv, run the command as the current user
+// stubs de runuser/setsid: registran argv, ejecutan el comando como el usuario actual
 $stubDir = "$SCRATCH/stubs";
 mkdir($stubDir);
 $runuserLog = "$SCRATCH/runuser.log";
@@ -208,7 +208,7 @@ $GLOBALS['BACKUP_PLAN'] = array('grp' => array(
         'database' => 'asterisk', 'backupfile' => 'asterisk_mysql.tgz'))),
     'root_comp' => array('desc' => 'root-only', 'components' => array(array('type' => 'dir',
         'parentdir' => '/usr', 'dirname' => 'issabel-restore-test-missing', 'backupfile' => 'root.tgz'))),
-    // private tree (the Cyrus spool): 0600 files / 0700 directories
+    // árbol privado (el spool de Cyrus): archivos 0600 / directorios 0700
     'priv_comp' => array('desc' => 'private', 'components' => array(array('type' => 'dir',
         'parentdir' => "$live/spool", 'dirname' => 'imap', 'backupfile' => 'imap.tgz', 'private' => TRUE))),
     'mail_comp' => array('desc' => 'email', 'restorerefused' => 'email restore is disabled for safety',
@@ -232,7 +232,7 @@ function reset_live()
 }
 
 /* ------------------------------------------------------------------------ */
-/* 1. A normal backup restores as before                                    */
+/* 1. Un backup normal se restaura como antes                                    */
 /* ------------------------------------------------------------------------ */
 reset_live();
 make_backup("$outDir/good.tar", array('dir_comp', 'keep_comp', 'glob_comp', 'file_comp'), array(
@@ -269,7 +269,7 @@ check(strpos($log, "RUNUSER -u $ME -- ".PHP_BINARY) !== FALSE, 'live trees are w
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed afterwards');
 
 /* ------------------------------------------------------------------------ */
-/* 2. Hostile inner members                                                 */
+/* 2. Miembros internos hostiles                                                 */
 /* ------------------------------------------------------------------------ */
 $hostile = array(
     'path traversal member' => array(array('conf/', 'd'), array('conf/ok', 'f', "x"),
@@ -290,7 +290,7 @@ foreach ($hostile as $sLabel => $entries) {
         "$sLabel: nothing written outside the target");
 }
 
-// symlink, hardlink and setuid members are neutralised
+// los miembros de enlace simbólico, enlace duro y setuid se neutralizan
 reset_live();
 make_backup("$outDir/links.tar", array('dir_comp'), array('conf.tgz' => tgz(array(
     array('conf/', 'd'), array('conf/link', 'l', '', 0777, $outside),
@@ -307,7 +307,7 @@ check(is_file("$live/etc/conf/suid") && mode_of("$live/etc/conf/suid") == 0755, 
 check(is_dir("$live/etc/conf/sticky") && mode_of("$live/etc/conf/sticky") == 0775, 'sticky and world-write bits are dropped from directories');
 
 /* ------------------------------------------------------------------------ */
-/* 3. Symlinks planted in the live tree                                     */
+/* 3. Enlaces simbólicos plantados en el árbol activo                                     */
 /* ------------------------------------------------------------------------ */
 reset_live();
 unlink("$live/web/fw_fop/op.cfg");
@@ -326,7 +326,7 @@ check(!is_link("$live/web/fw_fop/op.cfg") && @file_get_contents("$live/web/fw_fo
 check(!is_link("$live/lib/astdb.sqlite3") && @file_get_contents("$live/lib/astdb.sqlite3") === 'SQLITE-DATA',
     'astdb is restored without following a planted symlink');
 
-// a planted symlinked directory inside the target is refused, not followed
+// un directorio enlazado simbólicamente plantado dentro del destino se rechaza, no se sigue
 reset_live();
 rm_tree("$live/web/fw_fop");
 symlink($outside, "$live/web/fw_fop");
@@ -336,7 +336,7 @@ $r = run_restore('planteddir.tar', 'glob_comp');
 check($r === FALSE && !file_exists("$outside/op.cfg"), 'planted symlinked subdirectory is not written through');
 
 /* ------------------------------------------------------------------------ */
-/* 4. Outer archive, databases, ownership, refused components               */
+/* 4. Archivo externo, bases de datos, propiedad, componentes rechazados               */
 /* ------------------------------------------------------------------------ */
 reset_live();
 make_backup("$outDir/outer.tar", array('dir_comp'), array('conf.tgz' => tgz(array(array('conf/a', 'f', 'x')))),
@@ -349,7 +349,7 @@ make_backup("$outDir/outer2.tar", array('dir_comp'), array(), array(array('backu
 $r = run_restore('outer2.tar', 'dir_comp');
 check(!is_link("$SCRATCH/workbase/evil"), 'outer symlink member is not extracted');
 
-// mysql dump: only the schema file, client runs unprivileged
+// volcado de mysql: solo el archivo de esquema, el cliente se ejecuta sin privilegios
 reset_live();
 @unlink($runuserLog);
 make_backup("$outDir/db.tar", array('db_comp'), array('asterisk_mysql.tgz' => tgz(array(
@@ -395,7 +395,7 @@ if (function_exists('be_restore_writer')) {
     ob_end_clean();
     check(is_array($w) && $w['user'] === NULL && $w['allow'] === array('x'),
         'root-only target with an allowlist is written by root');
-    // root install path honours the allowlist
+    // la ruta de instalación como root respeta la lista de permitidos
     $stage = "$SCRATCH/rootstage"; mkdir($stage);
     file_put_contents("$stage/system.conf", "span\n");
     file_put_contents("$stage/evil.sh", "x\n");
@@ -410,7 +410,7 @@ if (function_exists('be_restore_writer')) {
     check(FALSE, 'backupengine exposes be_restore_writer()');
 }
 /* ------------------------------------------------------------------------ */
-/* Private trees (Es1): the Cyrus spool keeps 0600 files / 0700 dirs        */
+/* Árboles privados (Es1): el spool de Cyrus conserva archivos 0600 / directorios 0700        */
 /* ------------------------------------------------------------------------ */
 reset_live();
 rm_tree("$live/spool");
@@ -418,7 +418,7 @@ mkdir("$live/spool", 0755);
 make_backup("$outDir/priv.tar", array('priv_comp', 'dir_comp'), array(
     'imap.tgz' => tgz(array(array('imap/', 'd', '', 0755),
         array('imap/uuid/', 'd', '', 0775),
-        array('imap/uuid/4/7/abc/cyrus.header', 'f', "hdr\n", 0644),   // parents not in the archive
+        array('imap/uuid/4/7/abc/cyrus.header', 'f', "hdr\n", 0644),   // los padres no están en el archivo
         array('imap/uuid/4/7/abc/1.', 'f', "msg\n", 0664),
         array('imap/stage./', 'd', '', 0755),
         array('imap/tool', 'f', "x\n", 0755))),

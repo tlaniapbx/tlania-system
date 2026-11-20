@@ -20,20 +20,20 @@
 */
 
 /*
- * Shared helpers for the dashboard applets: argv-only command execution
- * (never through a shell), systemd unit queries, audit log parsing, date
- * formatting without strftime() and parsing of Asterisk CLI output.
+ * Ayudantes compartidos de los applets del dashboard: ejecución de comandos solo con argv
+ * (nunca mediante shell), consultas de unidades systemd, análisis del log de auditoría, formato
+ * de fechas sin strftime() y análisis de la salida de la CLI de Asterisk.
  */
 class DashboardHelper
 {
-    /* Directories searched for installed systemd unit files. Overridable for
-     * tests. */
+    /* Directorios donde se buscan archivos de unidad systemd instalados. Se puede sobrescribir en
+     * los tests. */
     public static $unitDirs = array('/etc/systemd/system', '/usr/lib/systemd/system');
 
     /**
-     * Run a command given as an argv array, without a shell.
+     * Ejecuta un comando dado como arreglo argv, sin shell.
      *
-     * @return int|false Exit status, or FALSE if the command could not start.
+     * @return int|false Estado de salida, o FALSE si el comando no pudo iniciarse.
      */
     public static function runCommand(array $argv, &$stdout = NULL, &$stderr = NULL)
     {
@@ -55,9 +55,9 @@ class DashboardHelper
     }
 
     /**
-     * Report whether a systemd unit file for any of the names is installed.
+     * Informa si hay instalado un archivo de unidad systemd para alguno de los nombres.
      *
-     * @return string|NULL First installed unit name, or NULL.
+     * @return string|NULL Nombre de la primera unidad instalada, o NULL.
      */
     public static function findUnit(array $names)
     {
@@ -76,8 +76,8 @@ class DashboardHelper
     }
 
     /**
-     * Query systemctl (is-active or is-enabled) for a list of units in one
-     * call. Returns unit => state; units missing from the output map to
+     * Consulta systemctl (is-active o is-enabled) para una lista de unidades en una sola
+     * llamada. Devuelve unidad => estado; las unidades ausentes de la salida se asignan a
      * 'unknown'.
      */
     public static function systemctlQuery($verb, array $units)
@@ -100,9 +100,9 @@ class DashboardHelper
     }
 
     /**
-     * Find the previous successful web login in the audit logs, equivalent to
-     * the second-to-last "Web Interface login successful" line (the last one
-     * is usually the current session).
+     * Encuentra el login web exitoso anterior en los logs de auditoría, equivalente a
+     * la penúltima línea "Web Interface login successful" (la última
+     * suele ser la sesión actual).
      *
      * @return array|NULL array('date' => 'Nov 15 10:00:00', 'ip' => '...')
      */
@@ -113,7 +113,7 @@ class DashboardHelper
             if (substr($f, -3) == '.gz' || !is_file($f) || !is_readable($f)) continue;
             $existing[$f] = filemtime($f);
         }
-        asort($existing);   // oldest first, as `ls -rt`
+        asort($existing);   // el más antiguo primero, como `ls -rt`
 
         $last = array();
         foreach (array_keys($existing) as $f) {
@@ -134,7 +134,7 @@ class DashboardHelper
     }
 
     /**
-     * Locale-aware date and time, replacing strftime('%c').
+     * Fecha y hora según la configuración regional, en sustitución de strftime('%c').
      */
     public static function formatDateTime($timestamp, $lang)
     {
@@ -160,9 +160,9 @@ class DashboardHelper
     }
 
     /**
-     * Interfaces counted in the network traffic gauge: every physical-looking
-     * interface (eth*, en*, wl*, bond*, mv-*...), never loopback or container
-     * plumbing.
+     * Interfaces contadas en el medidor de tráfico de red: toda interfaz de aspecto físico
+     * (eth*, en*, wl*, bond*, mv-*...), nunca loopback ni infraestructura de
+     * contenedores.
      */
     public static function isTrafficInterface($name)
     {

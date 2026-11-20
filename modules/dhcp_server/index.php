@@ -39,7 +39,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -456,7 +456,7 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     if($ip_dns2!="...") $val->validar("DNS 2",  $ip_dns2,"ip");
     if($ip_wins!="...") $val->validar("WINS",  $ip_wins,"ip");
     if($ip_next!="...") $val->validar("NEXT",  $ip_next,"ip"); 
-    //filename paramenter is not in the form
+    //el parámetro filename no está en el formulario
     $in_filename = '';
     if($ip_next!="..."){
         $in_filename = "syslinux/pxelinux.0";

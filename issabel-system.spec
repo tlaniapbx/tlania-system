@@ -19,17 +19,17 @@ Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
 Obsoletes: elastix-system
 
-# PHP pages and the privileged helpers (#!/usr/bin/php, pcntl_exec)
+# Páginas PHP y los helpers privilegiados (#!/usr/bin/php, pcntl_exec)
 Requires: php-cli
 Requires: php-pdo
 Requires: php-pear
-# Dashboard TelephonyHardware applet (SoapClient)
+# Applet TelephonyHardware del dashboard (SoapClient)
 Requires: php-soap
-# Emails and System applets: ext-imap is not built for EL10 (no php-imap);
-# Remi ships it as php-pecl-imap. The applets degrade without it.
+# Applets Emails y System: ext-imap no se compila para EL10 (no hay php-imap);
+# Remi lo distribuye como php-pecl-imap. Los applets se degradan sin él.
 Recommends: php-pecl-imap
-# Dashboard News applet: no SimplePie package for EL10 (only the el8 issabel
-# repository, whose SHA1 key EL10 rejects); the applet degrades without it.
+# Applet News del dashboard: no hay paquete SimplePie para EL10 (solo el repositorio
+# el8 de issabel, cuya clave SHA1 EL10 rechaza); el applet se degrada sin él.
 Suggests: php-simplepie
 
 # commands: date stat du rm chown df tar
@@ -52,17 +52,17 @@ Requires: procps-ng
 Requires: util-linux
 # commands: ip
 Requires: iproute
-# network configuration: nmcli (no ifcfg/network-scripts on EL10)
+# configuración de red: nmcli (sin ifcfg/network-scripts en EL10)
 Requires: NetworkManager
-# DHCP server: Kea DHCPv4 (ISC dhcpd is not available on EL10)
+# Servidor DHCP: Kea DHCPv4 (ISC dhcpd no está disponible en EL10)
 Requires: kea
-# ping/tracepath for the ping module
+# ping/tracepath para el módulo ping
 Requires: iputils
-# backupengine and the migration scripts
+# backupengine y los scripts de migración
 Requires: findutils sed gawk php-process
-# restorecon after rewriting /etc/hosts and postfix main.cf (optional)
+# restorecon tras reescribir /etc/hosts y main.cf de postfix (opcional)
 Recommends: policycoreutils
-# NTP client: chronyc
+# Cliente NTP: chronyc
 Requires: chrony
 # commands: at, atq
 Requires: at
@@ -70,22 +70,22 @@ Requires: at
 Requires: hdparm
 # commands: lshw
 Requires: lshw
-# commands: mysqldump mysql (mariadb-any: provided by both the EL10 mariadb
-# 10.11 client and mariadb11.8, so either server stack can be installed)
+# commands: mysqldump mysql (mariadb-any: lo proveen tanto el cliente mariadb
+# 10.11 de EL10 como mariadb11.8, por lo que puede instalarse cualquiera de los dos stacks)
 Requires: mariadb-any
-# commands: saslpasswd2 (backup/restore of the mail accounts)
+# commands: saslpasswd2 (respaldo/restauración de las cuentas de correo)
 Requires: cyrus-sasl
 
-# Mail: netconfig and backups use postfix and cyrus-imapd when present; the
-# email backup/restore needs the root-owned libraries of issabel-email_admin
-# (skipped with a warning when it is not installed).
+# Correo: netconfig y los respaldos usan postfix y cyrus-imapd cuando están presentes;
+# el respaldo/restauración de email necesita las bibliotecas propiedad de root de issabel-email_admin
+# (se omite con una advertencia cuando no está instalado).
 Recommends: postfix
 Recommends: cyrus-imapd
 Recommends: issabel-email_admin
 
-# DAHDI, wanpipe, mISDN, openfire and hylafax have no EL10 packages: the
-# hardware detector and the lists of services degrade without them, so they are
-# not dependencies (not even weak ones: dnf would pull their el8 builds).
+# DAHDI, wanpipe, mISDN, openfire y hylafax no tienen paquetes para EL10: el
+# detector de hardware y las listas de servicios se degradan sin ellos, por lo que no
+# son dependencias (ni siquiera débiles: dnf traería sus builds el8).
 
 %description
 Issabel System Module
@@ -96,19 +96,19 @@ Issabel System Module
 %install
 rm -rf %{buildroot}
 
-# Files provided by all Issabel modules
+# Archivos provistos por todos los módulos de Issabel
 mkdir -p %{buildroot}/var/www/html/libs/
 mkdir -p %{buildroot}/var/www/backup
 rm -rf modules/userlist/
 mv modules/ %{buildroot}/var/www/html/
 
 install -m 0644 setup/paloSantoNetwork.class.php %{buildroot}/var/www/html/libs/
-# automatic_backup.php is no longer installed in the asterisk-writable
-# /var/www/backup: cron runs the root-owned backupengine --automatic
+# automatic_backup.php ya no se instala en /var/www/backup escribible por
+# asterisk: cron ejecuta el backupengine --automatic propiedad de root
 install -d -m 0700 %{buildroot}/var/lib/issabel/backupengine
 rm -f setup/paloSantoNetwork.class.php setup/automatic_backup.php
 
-# Privileged helpers (run as root through issabel-helper, which requires
+# Helpers privilegiados (se ejecutan como root mediante issabel-helper, que requiere
 # 0755 root:root)
 install -d %{buildroot}/usr/share/issabel/privileged/
 install -m 0755 setup/usr/share/issabel/privileged/* %{buildroot}/usr/share/issabel/privileged/
@@ -118,8 +118,8 @@ install -d %{buildroot}/usr/sbin/
 install -m 0755 setup/usr/sbin/* %{buildroot}/usr/sbin/
 rm -rf setup/usr
 
-# The following folder should contain all the data that is required by the installer,
-# that cannot be handled by RPM.
+# La siguiente carpeta debe contener todos los datos que requiere el instalador,
+# que no pueden ser manejados por RPM.
 install -d %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
 mv setup/ menu.xml %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
 
@@ -135,16 +135,16 @@ pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
 preversion=$(cat "$pathModule/preversion_%{modname}.info" 2>/dev/null)
 rm -f "$pathModule/preversion_%{modname}.info"
 
-# Add module to Issabel menus.
+# Agregar el módulo a los menús de Issabel.
 issabel-menumerge "$pathModule/menu.xml"
 
 if [ $1 -eq 1 ]; then #install
-    # The installer database
+    # La base de datos del instalador
     issabel-dbprocess "install" "$pathModule/setup/db"
 
-    # DAHDI is optional (no EL10 package). When dahdi-tools is installed and
-    # has no genconf_parameters yet, select oslec as default echo canceller.
-    # An existing file is the administrator's (or dahdi-tools') and is kept.
+    # DAHDI es opcional (sin paquete para EL10). Cuando dahdi-tools está instalado y
+    # aún no tiene genconf_parameters, seleccionar oslec como cancelador de eco por defecto.
+    # Un archivo existente es del administrador (o de dahdi-tools) y se conserva.
     if [ -d /etc/dahdi ] && [ ! -e /etc/dahdi/genconf_parameters ]; then
         printf '%%s\n' "echo_can oslec" "bri_sig_style bri" \
             "context_lines from-pstn" "context_phones default" > /etc/dahdi/genconf_parameters
@@ -153,16 +153,16 @@ elif [ $1 -eq 2 ]; then #update
     issabel-dbprocess "update" "$pathModule/setup/db" "$preversion"
 fi
 
-# Automatic backups used to run /var/www/backup/automatic_backup.php as root
-# from cron, a file the asterisk user can replace: point existing entries at
-# the root-owned helper (same schedule)
+# Los respaldos automáticos solían ejecutar /var/www/backup/automatic_backup.php como root
+# desde cron, un archivo que el usuario asterisk puede reemplazar: apuntar las entradas existentes
+# al helper propiedad de root (mismo horario)
 if [ -f /etc/cron.d/automatic_backup.cron ] && grep -q '/var/www/backup/automatic_backup.php' /etc/cron.d/automatic_backup.cron; then
     sed -i 's#root[[:space:]].*/var/www/backup/automatic_backup\.php.*$#root /usr/share/issabel/privileged/backupengine --automatic#' /etc/cron.d/automatic_backup.cron
 fi
 rm -f /var/www/backup/automatic_backup.php
 
-# setup/installer.php has no steps left (menus and databases are handled
-# above), so the RPM does not run it.
+# setup/installer.php ya no tiene pasos (los menús y las bases de datos se manejan
+# arriba), por lo que el RPM no lo ejecuta.
 
 %preun
 pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"

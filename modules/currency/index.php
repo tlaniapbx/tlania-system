@@ -38,7 +38,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -87,7 +87,7 @@ function saveCurrency($smarty, $module_name, $local_templates_dir, $pDB, $arrCon
 {
     $curr = getParameter("currency");
     $oPalo = new paloSantoCurrency($pDB);
-    // Only the currencies offered in the form are stored
+    // Solo se almacenan las monedas ofrecidas en el formulario
     if (!is_string($curr) || !array_key_exists($curr, getCurrencys())) {
         $bandera = false;
         $oPalo->errMsg = _tr("Invalid currency");

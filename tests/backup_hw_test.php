@@ -1,12 +1,12 @@
 <?php
 /*
- * Tests for the backup/restore, migration, cron cleanup and hardware
- * detection helpers of the Issabel system module (task Y3, specs S4 S6).
+ * Pruebas de los helpers de backup/restauración, migración, limpieza de cron y detección de
+ * hardware del módulo system de Issabel (tarea Y3, specs S4 S6).
  *
- * Run: php tests/backup_hw_test.php
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory; it is
- * removed on success and kept (path printed) on failure.
+ * Ejecutar: php tests/backup_hw_test.php
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema; se
+ * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
  */
 
 error_reporting(E_ALL);
@@ -18,7 +18,7 @@ $REPO = dirname(__DIR__);
 $PRIV = "$REPO/setup/usr/share/issabel/privileged";
 $failures = 0;
 
-/* MariaDB root connection stub: logs the statements (restore account setup) */
+/* Stub de la conexión root de MariaDB: registra las sentencias (preparación de la cuenta de restauración) */
 class MiniRootPDO
 {
     public $log = array();
@@ -59,7 +59,7 @@ function rm_tree($d)
     rmdir($d);
 }
 
-/* Run a command given as argv (no shell). Returns [exitcode, stdout, stderr]. */
+/* Ejecuta un comando dado como argv (sin shell). Devuelve [exitcode, stdout, stderr]. */
 function run_argv(array $argv, $env = NULL, $cwd = NULL)
 {
     $p = proc_open($argv, array(0 => array('file', '/dev/null', 'r'),
@@ -71,7 +71,7 @@ function run_argv(array $argv, $env = NULL, $cwd = NULL)
     return array(proc_close($p), $out, $err);
 }
 
-/* Return TRUE when the PHP file contains a shell-execution backtick operator. */
+/* Devuelve TRUE cuando el archivo PHP contiene el operador de ejecución de shell con acento grave. */
 function has_backticks($sFile)
 {
     foreach (token_get_all(file_get_contents($sFile)) as $t) {
@@ -80,7 +80,7 @@ function has_backticks($sFile)
     return FALSE;
 }
 
-/* Include a helper script without running its main code; swallow the shebang. */
+/* Incluye un script helper sin ejecutar su código principal; descarta el shebang. */
 function include_helper($sFile)
 {
     ob_start();
@@ -95,7 +95,7 @@ $HOSTILE_NAMES = array('a b.tar', '--checkpoint-action=exec=x.tar', '../x.tar', 
     'x.tar$(id)', "x\n.tar", '.hidden.tar', 'x.php', '');
 
 /* ------------------------------------------------------------------------ */
-/* migration helper: backup name validation and argv construction           */
+/* helper de migración: validación del nombre del backup y construcción de argv           */
 /* ------------------------------------------------------------------------ */
 $backupDir = "$SCRATCH/backup";
 mkdir($backupDir);
@@ -134,7 +134,7 @@ check(strpos(file_get_contents("$PRIV/migration"), 'passthru(') === FALSE,
     'migration no longer runs a shell command string');
 
 /* ------------------------------------------------------------------------ */
-/* backup_restore module: names, upload sanitising, tar without a shell     */
+/* módulo backup_restore: nombres, saneado de subidas, tar sin shell     */
 /* ------------------------------------------------------------------------ */
 $BRLIB = "$REPO/modules/backup_restore/libs/backupFiles.lib.php";
 check(is_file($BRLIB), 'backup_restore ships libs/backupFiles.lib.php');
@@ -156,7 +156,7 @@ if (is_file($BRLIB)) {
     check(backup_restore_resolve($backupDir, 'issabelbackup-20240101010101-ab.tar') === realpath("$backupDir/issabelbackup-20240101010101-ab.tar"),
         'backup_restore resolves a valid existing backup');
 
-    // tar member extraction never goes through a shell
+    // la extracción de miembros de tar nunca pasa por una shell
     $tarSrc = "$SCRATCH/tarsrc";
     mkdir("$tarSrc/backup", 0755, TRUE);
     file_put_contents("$tarSrc/backup/versions.xml", '<versions><program id="issabelpbx" ver="2.11.0" rel="1"/></versions>');
@@ -223,7 +223,7 @@ check($rc == 0 && strpos(file_get_contents("$cronDir/rm_backups"), '-mtime +3') 
     && is_file("$cronDir/rm_recordings"), 'create_rm_crons still handles several kinds in one call');
 
 /* ------------------------------------------------------------------------ */
-/* backupengine: MariaDB password off argv, names, no backticks             */
+/* backupengine: contraseña de MariaDB fuera de argv, nombres, sin acentos graves             */
 /* ------------------------------------------------------------------------ */
 $stubDir = "$SCRATCH/stubs";
 mkdir($stubDir);
@@ -261,7 +261,7 @@ foreach (array('mysqldump', 'mysql') as $c) {
     file_put_contents("$stubDir/$c", $stub);
     chmod("$stubDir/$c", 0755);
 }
-// runuser/setsid stubs: run the command as the current user (restore workers, mysql client)
+// stubs de runuser/setsid: ejecutan el comando como el usuario actual (workers de restauración, cliente mysql)
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf 'RUNUSER %s\\n' \"\$*\" >> \"\$STUB_ARGLOG.runuser\"\n"
     ."while [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\nexec \"\$@\"\n");
 file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
@@ -311,7 +311,7 @@ check(is_file("$argLog.stdin") && file_get_contents("$argLog.stdin") === file_ge
     'mysql reads the dump on stdin');
 check(!file_exists("$work/asterisk.sqle"), 'schema fix-up does not leave a sed backup file behind');
 
-// A password with both quote characters cannot go into an option file: MYSQL_PWD
+// Una contraseña con ambos tipos de comillas no cabe en un archivo de opciones: MYSQL_PWD
 @unlink($argLog);
 $GLOBALS['sMysqlRootPass'] = 'both\'"quotes';
 $output = NULL;
@@ -323,7 +323,7 @@ if (function_exists('be_mysql_option_value')) {
     check(be_mysql_option_value('a\\b') === '"a\\\\b"', 'backslashes are doubled in the option file value');
 }
 
-// Backup/restore round trip of a 'dir' and a pathlist component, without a shell
+// Ida y vuelta de backup/restauración de un componente 'dir' y de uno pathlist, sin shell
 $GLOBALS['sMysqlRootPass'] = 'S3cr"et pa$$ #x';
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $srcParent = "$SCRATCH/src";
@@ -369,8 +369,8 @@ $safety = glob("$SCRATCH/workbase/safety/*.tgz");
 check(count($safety) == 1, 'restore keeps the safety copy in the root-only work base');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed afterwards');
 symlink($tarball, "$outDir/link.tar");
-/* The CLI only accepts /var/www/backup as --tmpdir: this wrapper runs the
- * helper's main with the scratch backup directory allowed instead. */
+/* La CLI solo acepta /var/www/backup como --tmpdir: este envoltorio ejecuta el
+ * main del helper permitiendo en su lugar el directorio de backups temporal. */
 $cli = array(PHP_BINARY, '-r', 'define("ISSABEL_HELPER_NO_MAIN", TRUE); require $argv[1];'
     .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); exit(be_main(array_merge(array($argv[1]), array_slice($argv, 3))));',
     '--', "$PRIV/backupengine", $outDir);
@@ -410,7 +410,7 @@ if (function_exists('be_asterisk_argv')) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* dahdiconfig / hardware_detector: absent DAHDI degrades cleanly           */
+/* dahdiconfig / hardware_detector: la ausencia de DAHDI degrada con limpieza           */
 /* ------------------------------------------------------------------------ */
 if (!is_dir('/proc/dahdi')) {
     list($rc, $out, $err) = run_argv(array(PHP_BINARY, '-d', 'error_reporting=E_ALL', "$PRIV/dahdiconfig", '--refresh'));
@@ -447,7 +447,7 @@ $hd = new PaloSantoHardwareDetection();
 check($hd->errMsg === '', 'PaloSantoHardwareDetection constructor initialises errMsg');
 
 /* ------------------------------------------------------------------------ */
-/* setup/automatic_backup.php and switch_wanpipe_media                      */
+/* setup/automatic_backup.php y switch_wanpipe_media                      */
 /* ------------------------------------------------------------------------ */
 $abSrc = file_get_contents("$REPO/setup/automatic_backup.php");
 check(strpos($abSrc, 'system(') === FALSE && strpos($abSrc, '--automatic') !== FALSE,

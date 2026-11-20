@@ -20,9 +20,9 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# Runs as root (issabel-helper migration). The MariaDB root password never
-# goes on a command line: mysql/mysqldump read it from a 0600 option file in a
-# private directory under /run (root-only tmpfs) that is removed on exit.
+# Se ejecuta como root (issabel-helper migration). La contraseña de root de MariaDB nunca
+# va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
+# directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
 MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
     echo "Error: cannot create a private directory in /run"
     exit 1
@@ -31,7 +31,7 @@ trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
 MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/issabel.conf | head -n 1)
 MYSQL_DEFAULTS=()
 if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
-    # the option file syntax cannot hold both quote characters
+    # la sintaxis del archivo de opciones no puede contener ambos tipos de comillas
     export MYSQL_PWD=$MYSQLPWD
 else
     if [[ $MYSQLPWD == *\"* ]]; then _q="'"; else _q='"'; fi
@@ -44,7 +44,7 @@ unset MYSQLPWD _q
 mysql() { command mysql "${MYSQL_DEFAULTS[@]}" "$@"; }
 mysqldump() { command mysqldump "${MYSQL_DEFAULTS[@]}" "$@"; }
 
-# Run a command as the asterisk user, argv only
+# Ejecutar un comando como el usuario asterisk, solo con argv
 as_asterisk() { setsid -w runuser -u asterisk -- "$@"; }
 
 DATADIR=$(mktemp -d "/var/spool/issabel_migration.$(date +%s).XXXXXX") || {
@@ -63,8 +63,8 @@ MYLANG=$(sqlite3 /var/www/db/settings.db "select value from settings where key='
 CURDIR=$(pwd)
 LANGFILE="$CURDIR/lang/$MYLANG.lang"
 
-# Translate a message. The language file is web content, so it is loaded by
-# PHP running as asterisk, and the message is passed as an argument.
+# Traducir un mensaje. El archivo de idioma es contenido web, por lo que lo carga
+# PHP ejecutándose como asterisk, y el mensaje se pasa como argumento.
 print () {
     as_asterisk php -r 'if (is_file($argv[1])) include $argv[1]; echo isset($arrLangModule[$argv[2]]) ? $arrLangModule[$argv[2]] : $argv[2];' -- "$LANGFILE" "$1"
 }
@@ -158,10 +158,10 @@ function restore_sqlite_dbs {
     if [ -f $DATADIR/backup/acl.db ]; then
         mv $DATADIR/backup/acl.db $DATADIR/backup/acl.db.bkp
     fi
-    # acl.db of the backup was set aside above, so the current admin web
-    # password stays as it is. The issabelPBX admin (ampusers) keeps its own
-    # password: it used to be set to sha1(md5_password), i.e. to the hash
-    # itself, and md5_password is now '' for most users (salted password_hash).
+    # el acl.db del backup se apartó antes, por lo que la contraseña web actual
+    # del administrador se mantiene tal cual. El administrador de issabelPBX (ampusers) conserva su propia
+    # contraseña: antes se establecía como sha1(md5_password), es decir, como el
+    # propio hash, y md5_password ahora es '' para la mayoría de usuarios (password_hash con sal).
     for i in $(ls $DATADIR/backup/*.db 2>/dev/null)
     do
         cp -bfp $i /var/www/db/
@@ -284,7 +284,7 @@ function check_versions {
 
 function parse_args {
     #PARSED_OPTIONS=$(getopt -n "$0"  -o dhb: --long "dadhi,help,backup-file:"  -- "$@")
-    #Bad arguments, something has gone wrong with the getopt command.
+    #Argumentos incorrectos, algo ha ido mal con el comando getopt.
     if [ $? -ne 0 ];
     then
         print 'ERROR getting args'
@@ -438,7 +438,7 @@ else
     echo
 fi
 
-#insert new modules from menu.db
+#insertar nuevos módulos desde menu.db
 update_acl
 
 print "Restoring Asterisk sound files..."
@@ -520,7 +520,7 @@ else
 fi
 #update issabel.conf
 AMIPWD=$(echo "select value from issabelpbx_settings where keyword = 'AMPMGRPASS' limit 1" | mysql -s -N -uroot asterisk)
-# AMIPWD comes from the restored database: never let it reach sed or a shell
+# AMIPWD proviene de la base de datos restaurada: nunca dejar que llegue a sed ni a una shell
 if [ -n "$AMIPWD" ] && [[ $AMIPWD != *$'\n'* ]]; then
     ISSABEL_CONF_TMP=$(mktemp /etc/.issabel.conf.XXXXXX) \
     && AMIPWD=$AMIPWD awk '/^amiadminpwd=/ { print "amiadminpwd=" ENVIRON["AMIPWD"]; next } { print }' \

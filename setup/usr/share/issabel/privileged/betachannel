@@ -22,14 +22,14 @@
 */
 
 /*
- * Issabel beta repository switch. Runs as root through issabel-helper.
+ * Conmutador del repositorio beta de Issabel. Se ejecuta como root mediante issabel-helper.
  *
- *  --enable | --disable   dnf config-manager --set-enabled|--set-disabled
- *  --status               prints "enabled" or "disabled"
+ * --enable | --disable   dnf config-manager --set-enabled|--set-disabled
+ * --status               imprime "enabled" o "disabled"
  *
- * EL10 ships dnf 4 (dnf-plugins-core config-manager): --set-enabled,
- * --set-disabled and --dump are its syntax (dnf 5 would need
- * "config-manager setopt REPO.enabled=1" instead).
+ * EL10 incluye dnf 4 (dnf-plugins-core config-manager): --set-enabled,
+ * --set-disabled y --dump son su sintaxis (dnf 5 necesitaría en su lugar
+ * "config-manager setopt REPO.enabled=1").
  */
 define('DNF', '/usr/bin/dnf');
 define('BETA_REPO', 'issabel-cinco-beta');
@@ -51,7 +51,7 @@ function error_exit($sMsg, $errorcode = 1) {
     exit($errorcode);
 }
 
-// Run dnf with argv only; returns array(exit status, stdout)
+// Ejecutar dnf solo con argv; devuelve array(estado de salida, stdout)
 function runDnf(array $args) {
     $p = proc_open(array_merge(array(DNF), $args),
         array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
@@ -62,9 +62,9 @@ function runDnf(array $args) {
 }
 
 function action_enableBeta($bEnable) {
-    /* EL10 installs no Issabel repositories (the EL8 Issabel5.repo that
-     * defined the beta repository is gone): disabling a repository that does
-     * not exist is already the requested state; enabling it cannot work. */
+    /* EL10 no instala repositorios de Issabel (el Issabel5.repo de EL8 que
+     * definía el repositorio beta ya no existe): deshabilitar un repositorio que
+     * no existe ya es el estado solicitado; habilitarlo no puede funcionar. */
     list($ret) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
     if ($ret != 0) {
         if (!$bEnable) return TRUE;

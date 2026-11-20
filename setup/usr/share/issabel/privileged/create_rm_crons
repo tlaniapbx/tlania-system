@@ -16,11 +16,11 @@
 # | limitations under the License.                                       |
 # +----------------------------------------------------------------------+
 
-# Writes /etc/cron.daily/rm_<kind> jobs that delete old recordings, backups
-# or faxes. Runs as root through issabel-helper, so every argument is
-# validated: the kind must be one of the known options and the number of days
-# a plain integer (0 removes the job). The generated job runs find as the
-# asterisk user (the trees belong to asterisk) with every path quoted.
+# Escribe trabajos /etc/cron.daily/rm_<kind> que eliminan grabaciones, backups
+# o faxes antiguos. Se ejecuta como root mediante issabel-helper, por lo que cada argumento se
+# valida: el tipo debe ser una de las opciones conocidas y el número de días
+# un entero simple (0 elimina el trabajo). El trabajo generado ejecuta find como el usuario
+# asterisk (los árboles pertenecen a asterisk) con cada ruta entre comillas.
 
 CRON_DIR=/etc/cron.daily
 MAX_DAYS=36500
@@ -30,13 +30,13 @@ print_usage() {
     echo "DAYS is a whole number of days; 0 removes the cleanup job." >&2
 }
 
-# $1: days value to validate
+# $1: valor de días a validar
 valid_days() {
     [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$((10#$1))" -le "$MAX_DAYS" ]
 }
 
-# $1: job name $2: directory $3: days $4: file name pattern
-# $2 and $4 are fixed by this script and contain no single quotes.
+# $1: nombre del trabajo $2: directorio $3: días $4: patrón de nombre de archivo
+# $2 y $4 los fija este script y no contienen comillas simples.
 create_cron() {
     local job="$CRON_DIR/$1" days=$((10#$3)) tmp
     if [ "$days" -ge 1 ]; then

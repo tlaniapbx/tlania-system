@@ -39,8 +39,8 @@ class Applet_System
 
         global $arrConf;
 
-        /* ext-imap left PHP core in 8.4; php-pecl-imap is optional (D5). The
-         * mail server (email_admin/cyrus) may not be installed either (D7). */
+        /* ext-imap salió del núcleo de PHP en 8.4; php-pecl-imap es opcional (D5). El
+         * servidor de correo (email_admin/cyrus) tampoco tiene por qué estar instalado (D7). */
         if (!function_exists('imap_open')) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('IMAP support not installed');
@@ -126,7 +126,7 @@ class Applet_System
     {
         global $arrConf;
 
-        // email_admin (cyrus) may not be installed (D7)
+        // email_admin (cyrus) puede no estar instalado (D7)
         $sDBFile = "{$arrConf['issabel_dbdir']}/email.db";
         if (!file_exists($sDBFile)) return FALSE;
         $pDB = new paloDB("sqlite3:///$sDBFile");

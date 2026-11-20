@@ -35,12 +35,12 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConf;
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
 
-    // Dictionary names for UCS Micro VLAN interfaces
+    // Nombres de diccionario para las interfaces VLAN UCS Micro
     $vlan_dictionary = array();
     $vlan_dictionary['eth0.100']='WAN';
     $vlan_dictionary['eth0.200']='LAN';
@@ -147,7 +147,7 @@ function _moduleContent(&$smarty, $module_name)
             $arrNetConf['dns_ip_2'] = trim((string)($_POST['dns2'] ?? ''));
             $arrNetConf['gateway_ip'] = trim((string)($_POST['gateway'] ?? ''));
             $arrNetConf['gateway_dev'] = (string)($_POST['gateway_dev'] ?? '');
-            // Only devices offered in the form are accepted
+            // Solo se aceptan los dispositivos ofrecidos en el formulario
             if (!isset($nics[$arrNetConf['gateway_dev']])) $arrNetConf['gateway_dev'] = '';
             if(!$pNet->escribir_configuracion_red_sistema($arrNetConf)) {
                 $smarty->assign("mb_title", _tr("ERROR"));

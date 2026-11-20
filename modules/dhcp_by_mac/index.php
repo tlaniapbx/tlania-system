@@ -38,7 +38,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
 
@@ -78,8 +78,8 @@ function _moduleContent(&$smarty, $module_name)
 function reportDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$pDB, $arrConf)
 {
     $pDHCP_Configuration = new paloSantoDHCP_Configuration($pDB);
-    // NULL (no filter yet) or an array from the request must not reach the
-    // array offsets and the SQL below
+    // NULL (todavía sin filtro) o un arreglo de la petición no debe llegar a los
+    // índices del arreglo ni al SQL de más abajo
     $filter_field = getParameter("filter_field");
     $filter_value = getParameter("filter_value");
     if (!is_string($filter_field)) $filter_field = '';
@@ -200,7 +200,7 @@ function viewFormDHCP_Configuration($smarty, $module_name, $local_templates_dir,
     $arrFormDHCP_Configuration = createFieldForm();
     $oForm = new paloForm($smarty,$arrFormDHCP_Configuration);
     
-    //begin, Form data persistence to errors and other events.
+    //inicio, persistencia de los datos del formulario ante errores y otros eventos.
     $_DATA  = $_POST;
     $action = getParameter("action");
     $id     = getParameter("id");
@@ -212,8 +212,8 @@ function viewFormDHCP_Configuration($smarty, $module_name, $local_templates_dir,
         $oForm->setEditMode();
     }
 
-    //end, Form data persistence to errors and other events.
-    if($action=="view_dhcpconf" || $edit=="true"){ // the action is to view or view_edit.
+    //fin, persistencia de los datos del formulario ante errores y otros eventos.
+    if($action=="view_dhcpconf" || $edit=="true"){ // la acción es ver o ver_editar.
         $dataDhcpConfig = $pDHCP_Configuration->leerInfoIPFija($id);
         if(is_array($dataDhcpConfig) && count($dataDhcpConfig)>0)
             $_DATA = $dataDhcpConfig;
@@ -270,7 +270,7 @@ function saveDHCP_Configuration($smarty, $module_name, $local_templates_dir, &$p
     }else {
         $arrDhcpPost = array();
         $hostname = getParameter("hostname");
-        // "first second" becomes first-second (underscore is not valid in a host name)
+        // "first second" pasa a ser first-second (el guion bajo no es válido en un nombre de host)
         if(preg_match("/^([a-zA-Z0-9]+)[[:space:]]+([a-zA-Z0-9]+)$/", (string)$hostname, $arrReg))
             $arrDhcpPost['hostname'] = $arrReg[1]."-".$arrReg[2];
         else $arrDhcpPost['hostname'] = (string)$hostname;

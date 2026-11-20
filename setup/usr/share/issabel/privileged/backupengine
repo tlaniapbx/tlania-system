@@ -26,57 +26,57 @@
 */
 require_once 'Console/Getopt.php';
 
-/* The following is the master read-only data structure that defines what is to
- * be backed up or restored, and in which way the backup/restore is implemented.
- * The tree structure (the first two levels anyway) uses keys compatible with
- * the old backup programs. The keys in the first two levels are used to build
- * the file a_options.xml which should remain compatible with old backup
- * implementations. Each of the subelements labeled 'components' are a list of
- * elements that should be backed up. The meaning of the element fields are:
+/* Lo siguiente es la estructura de datos maestra de solo lectura que define qué se
+ * respalda o restaura y de qué manera se implementa el backup/restore.
+ * La estructura de árbol (al menos los dos primeros niveles) usa claves compatibles con
+ * los antiguos programas de backup. Las claves de los dos primeros niveles se usan para construir
+ * el archivo a_options.xml, que debe seguir siendo compatible con las implementaciones
+ * antiguas de backup. Cada uno de los subelementos etiquetados 'components' es una lista de
+ * elementos que deben respaldarse. El significado de los campos del elemento es:
  *
- * - type:  The kind of element to backup. Always present.
+ * - type:  El tipo de elemento a respaldar. Siempre presente.
  *
- * The remaining fields vary per type as follows:
+ * Los campos restantes varían según el tipo así:
  *
- * - bundle: An element that recursively contains other elements:
- *      - components: subelements that should be processed as backup
- *      - backupdir:  temporary directory that accumulates output files of each
- *        component
- *      - backupfile: name of tarball that packages the local backupdir
- * - file: Simple file copy:
- *      - path: absolute path of file to copy
- *      - restoreown: if present, user and password ownership to restore
- *      - restoreperm: if present, file permission mode to restore
- * - sqlitedb: Simple file copy, of a sqlite database file:
- *      - path: absolute path of file to copy
- * - dir: Create tarball out of a directory tree:
- *      - parentdir: directory containing the target directory
- *      - dirname: if present, single directory to pack in tarball
- *      - pathlist: if present, list of wildcard path specifications to pack
- *      - backupfile: name of tarball that packages the directory
- *      Either dirname or pathlist must be present.
- *      - restoreown: if present, user and password ownership to restore
- * - mysqldb: Dump of a mysql database:
- *      - database: name of mysql database to dump or restore
- *      - backupfile: if not NULL, name of tarball to generate
+ * - bundle: Un elemento que contiene recursivamente otros elementos:
+ *      - components: subelementos que deben procesarse como backup
+ *      - backupdir:  directorio temporal que acumula los archivos de salida de cada
+ *        componente
+ *      - backupfile: nombre del tarball que empaqueta el backupdir local
+ * - file: Copia simple de archivo:
+ *      - path: ruta absoluta del archivo a copiar
+ *      - restoreown: si está presente, propietario y grupo a restaurar
+ *      - restoreperm: si está presente, modo de permisos del archivo a restaurar
+ * - sqlitedb: Copia simple de archivo, de un archivo de base de datos sqlite:
+ *      - path: ruta absoluta del archivo a copiar
+ * - dir: Crear un tarball a partir de un árbol de directorios:
+ *      - parentdir: directorio que contiene el directorio objetivo
+ *      - dirname: si está presente, único directorio a empaquetar en el tarball
+ *      - pathlist: si está presente, lista de especificaciones de rutas con comodines a empaquetar
+ *      - backupfile: nombre del tarball que empaqueta el directorio
+ *      Debe estar presente dirname o pathlist.
+ *      - restoreown: si está presente, propietario y grupo a restaurar
+ * - mysqldb: Volcado de una base de datos mysql:
+ *      - database: nombre de la base de datos mysql a volcar o restaurar
+ *      - backupfile: si no es NULL, nombre del tarball a generar
  *
- * The difference between 'file' and 'sqlitedb' does not matter for ordinary
- * tarball backup but can be used to optimize differences with repository-based
- * backup.
+ * La diferencia entre 'file' y 'sqlitedb' no importa para el backup ordinario en
+ * tarball pero puede usarse para optimizar las diferencias con un backup
+ * basado en repositorio.
  *
- * Additionally each second-level may contain 'prerestore' and 'postrestore'
- * keys that specify function names to run before and after the restore
- * operation to fix up configurations.
+ * Además, cada segundo nivel puede contener las claves 'prerestore' y 'postrestore'
+ * que especifican nombres de funciones a ejecutar antes y después de la operación de
+ * restauración para ajustar las configuraciones.
  */
 define('DEFAULT_BACKUP_DIR', '/var/www/backup');
 define('PASSWD_PATH', '/etc/issabel.conf');
-/* The email restore (em_db, em_mailbox) needs issabel-email_admin: its
- * root-owned libraries in /usr/share/issabel/libs/email (cyradm.php,
- * emailValidate.php, emailHelper.php) are loaded by absolute path, never from
- * the asterisk-writable web tree. Without them the email components are
- * skipped with a warning (restorecheck => be_email_restore_unavailable). */
+/* La restauración del correo (em_db, em_mailbox) necesita issabel-email_admin: sus
+ * bibliotecas propiedad de root en /usr/share/issabel/libs/email (cyradm.php,
+ * emailValidate.php, emailHelper.php) se cargan por ruta absoluta, nunca desde
+ * el árbol web escribible por asterisk. Sin ellas los componentes de correo se
+ * omiten con una advertencia (restorecheck => be_email_restore_unavailable). */
 
-$adminpwd = NULL;   // current admin web credentials (be_admin_credentials_read), kept across a restore
+$adminpwd = NULL;   // credenciales web actuales del administrador (be_admin_credentials_read), conservadas durante una restauración
 
 $BACKUP_PLAN = array(
     'asterisk'  =>  array(
@@ -199,17 +199,17 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/etc',
                     'dirname'       =>  'dahdi',
                     'backupfile'    =>  'etc.dahdi.tgz',
-                    /* Optional on EL10 (package not installed): skipped with a
-                     * warning on backup and restore when absent. */
+                    /* Opcional en EL10 (paquete no instalado): se omite con una
+                     * advertencia al respaldar y restaurar cuando está ausente. */
                     'mustExist'     =>  'no',
                     'optional'      =>  TRUE,
 
-                    /* Previous backup implementation changed ownership to
-                     * asterisk:asterisk before backup and this change got
-                     * embedded into the tarball. */
+                    /* La implementación de backup anterior cambiaba el propietario a
+                     * asterisk:asterisk antes del backup y ese cambio quedaba
+                     * incrustado en el tarball. */
                     'restoreown'    =>  array('root', 'root'),
-                    /* /etc/dahdi is root-only: restore writes it as root,
-                     * and only these file names. */
+                    /* /etc/dahdi es solo de root: la restauración lo escribe como root,
+                     * y solo estos nombres de archivo. */
                     'rootfiles'     =>  array('system.conf', 'genconf_parameters',
                         'init.conf', 'modules', 'assigned-spans.conf', 'span-types.conf'),
                 ),
@@ -223,8 +223,8 @@ $BACKUP_PLAN = array(
                 array(
                     'type'          =>  'sqlitedb',
                     'path'          =>  '/var/www/db/fax.db',
-                    /* This particular file is updated by hylafax under user
-                     * uucp, therefore needs to be world writable. */
+                    /* Hylafax actualiza este archivo en particular con el usuario
+                     * uucp, por lo que necesita permiso de escritura para todos. */
                     'restoreperm'   =>  0666,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
@@ -239,8 +239,8 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/var/www',
                     'dirname'       =>  'faxes',
                     'backupfile'    =>  'var.www.faxes.tgz',
-                    /* Optional on EL10 (package not installed): skipped with a
-                     * warning on backup and restore when absent. */
+                    /* Opcional en EL10 (paquete no instalado): se omite con una
+                     * advertencia al respaldar y restaurar cuando está ausente. */
                     'mustExist'     =>  'no',
                     'optional'      =>  TRUE,
                 ),
@@ -262,15 +262,15 @@ $BACKUP_PLAN = array(
                     'restoreperm'   =>  0644,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
-                /* Mailbox passwords live only here (email_admin >= 5.0.0-12
-                 * keeps none in email.db); older backups lack it and bring
-                 * the password in email.db instead. */
+                /* Las contraseñas de buzón viven solo aquí (email_admin >= 5.0.0-12
+                 * no guarda ninguna en email.db); los backups antiguos no la incluyen y traen
+                 * la contraseña en email.db en su lugar. */
                 array(
                     'type'          =>  'file',
                     'path'          =>  '/etc/sasl2/sasldb2',
                     'restoreperm'   =>  0640,
                     'restoreown'    =>  array('root', 'mail'),
-                    // /etc/sasl2 is root-only: restored as root, this name only
+                    // /etc/sasl2 es solo de root: se restaura como root, solo este nombre
                     'rootfiles'     =>  array('sasldb2'),
                 ),
             ),
@@ -286,17 +286,17 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/var/spool',
                     'dirname'       =>  'imap',
                     'backupfile'    =>  'var.spool.imap.tgz',
-                    /* Optional on EL10 (package not installed): skipped with a
-                     * warning on backup and restore when absent. */
+                    /* Opcional en EL10 (paquete no instalado): se omite con una
+                     * advertencia al respaldar y restaurar cuando está ausente. */
                     'mustExist'     =>  'no',
                     'optional'      =>  TRUE,
-                    /* Previous backup implementation changed ownership to
-                     * asterisk:asterisk before backup and this change got
-                     * embedded into the tarball. */
+                    /* La implementación de backup anterior cambiaba el propietario a
+                     * asterisk:asterisk antes del backup y ese cambio quedaba
+                     * incrustado en el tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
-                    // /var/spool/imap is cyrus:mail 0700: written as cyrus
+                    // /var/spool/imap es cyrus:mail 0700: se escribe como cyrus
                     'restoreusers'  =>  array('cyrus'),
-                    // Cyrus creates 0700 directories and 0600 files
+                    // Cyrus crea directorios 0700 y archivos 0600
                     'private'       =>  TRUE,
                 ),
                 array(
@@ -308,9 +308,9 @@ $BACKUP_PLAN = array(
                      * de que al momento de realizar el backup o el restore no se encuentre
                      * el directorio listado.*/
                     'mustExist'      =>  'no',
-                    /* Previous backup implementation changed ownership to
-                     * asterisk:asterisk before backup and this change got
-                     * embedded into the tarball. */
+                    /* La implementación de backup anterior cambiaba el propietario a
+                     * asterisk:asterisk antes del backup y ese cambio quedaba
+                     * incrustado en el tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
                     'restoreusers'  =>  array('cyrus'),
                     'private'       =>  TRUE,
@@ -325,7 +325,7 @@ $BACKUP_PLAN = array(
         'ep_db'             =>  array(
             'desc'          =>  'Database',
             'components'    =>  array(
-                // The database endpoint.db is now obsolete
+                // La base de datos endpoint.db ahora es obsoleta
                 /*
                 array(
                     'type'          =>  'sqlitedb',
@@ -347,14 +347,14 @@ $BACKUP_PLAN = array(
                     'parentdir'     =>  '/',
                     'dirname'       =>  'tftpboot',
                     'backupfile'    =>  'tftpboot.tgz',
-                    /* Optional on EL10 (package not installed): skipped with a
-                     * warning on backup and restore when absent. */
+                    /* Opcional en EL10 (paquete no instalado): se omite con una
+                     * advertencia al respaldar y restaurar cuando está ausente. */
                     'mustExist'     =>  'no',
                     'optional'      =>  TRUE,
 
-                    /* Previous backup implementation changed ownership to
-                     * asterisk:asterisk before backup and this change got
-                     * embedded into the tarball. */
+                    /* La implementación de backup anterior cambiaba el propietario a
+                     * asterisk:asterisk antes del backup y ese cambio quedaba
+                     * incrustado en el tarball. */
                     'restoreown'    =>  array('root', 'root'),
                 ),
             ),
@@ -473,15 +473,15 @@ $BACKUP_PLAN = array(
                         'fw_fop/*.txt',
                     ),
                     'backupfile'    =>  'fw_fop.tgz',
-                    /* Optional on EL10 (package not installed): skipped with a
-                     * warning on backup and restore when absent. */
+                    /* Opcional en EL10 (paquete no instalado): se omite con una
+                     * advertencia al respaldar y restaurar cuando está ausente. */
                     'mustExist'     =>  'no',
                     'optional'      =>  TRUE,
                 ),
-                /* The previous implementation attempted to backup and restore
-                 * /var/lib/asterisk/bin/retrieve_op_conf_from_mysql.pl when
-                 * the issabelPBX package version is not greater than 2.6.x . This
-                 * backup is now assumed to be obsolete. */
+                /* La implementación anterior intentaba respaldar y restaurar
+                 * /var/lib/asterisk/bin/retrieve_op_conf_from_mysql.pl cuando
+                 * la versión del paquete issabelPBX no es superior a 2.6.x . Este
+                 * backup ahora se considera obsoleto. */
             ),
         ),
     ),
@@ -531,17 +531,17 @@ $BACKUP_PLAN = array(
         ),
     ),
 );
-// Realm of the legacy (no virtdomains) SASL accounts, as in email_account
+// Realm de las cuentas SASL heredadas (sin virtdomains), como en email_account
 define('SASL_DOMAIN', 'example.com');
 
-/* Root-only locations. Working trees, safety copies and MariaDB credential
- * files never live in directories the asterisk user can write (such as
- * /var/www/backup), so a compromised asterisk account cannot redirect root
- * file operations with symlinks or renames. */
+/* Ubicaciones solo de root. Los árboles de trabajo, las copias de seguridad y los archivos de
+ * credenciales de MariaDB nunca viven en directorios donde el usuario asterisk pueda escribir (como
+ * /var/www/backup), de modo que una cuenta asterisk comprometida no pueda redirigir las
+ * operaciones de archivo de root con enlaces simbólicos o renombrados. */
 $BE_WORK_BASE = '/var/lib/issabel/backupengine';
 $BE_SECRET_BASE = '/run';
 
-// Components of the scheduled (cron) backup
+// Componentes del backup programado (cron)
 define('AUTOMATIC_BACKUP_COMPONENTS',
     'as_db,as_config_files,as_sounds,as_mohmp3,as_dahdi,email,fax,endpoint,otros,otros_new');
 
@@ -557,18 +557,18 @@ function be_main($argv)
 {
     load_default_timezone();
 
-    // Some scripts require programs in /sbin but sudo resets env
+    // Algunos scripts requieren programas en /sbin pero sudo reinicia el entorno
     putenv('PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin');
 
-    // Parse command-line options
+    // Analizar las opciones de la línea de comandos
     $opt = Console_Getopt::getopt($argv, '', array(
         'backup',       // Run a backup operation
-        'restore',      // Run a restore operation
-        'automatic',    // Run the scheduled backup (cron)
-        'autobackup=',  // Manage automatic backup via crontab
-        'tmpdir=',      // Use this temporary directory for backup/restore operation
-        'backupfile=',  // Backup file to generate (backup) or use (restore)
-        'components=',  // Comma-separated list of backup options to backup/restore
+        'restore',      // Ejecutar una operación de restauración
+        'automatic',    // Ejecutar el backup programado (cron)
+        'autobackup=',  // Gestionar el backup automático mediante crontab
+        'tmpdir=',      // Usar este directorio temporal para la operación de backup/restauración
+        'backupfile=',  // Archivo de backup a generar (backup) o a usar (restauración)
+        'components=',  // Lista separada por comas de opciones de backup a respaldar/restaurar
     ));
     if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
     validateOptions($opt);
@@ -590,17 +590,17 @@ function be_main($argv)
 }
 
 /**
- * Run a command given as an argv array, without a shell.
+ * Ejecuta un comando dado como arreglo argv, sin shell.
  *
- * @param   array   $command    argv; $command[0] is looked up in PATH
- * @param   mixed   $output     receives the stdout lines (without newlines)
- * @param   array   $options    'stdin' => path read as stdin, 'input' => string
- *                              written to stdin, 'stdout' => path stdout is
- *                              written to (then $output stays empty),
- *                              'env' => environment array,
- *                              'fd3' => stream resource passed as descriptor 3
+ * @param   array   $command    argv; $command[0] se busca en PATH
+ * @param   mixed   $output     recibe las líneas de stdout (sin saltos de línea)
+ * @param   array   $options    'stdin' => ruta leída como stdin, 'input' => cadena
+ *                              escrita en stdin, 'stdout' => ruta en la que se
+ *                              escribe stdout (entonces $output queda vacío),
+ *                              'env' => arreglo de entorno,
+ *                              'fd3' => recurso de flujo pasado como descriptor 3
  *
- * @return  int     exit status of the command (-1 if it could not start)
+ * @return  int     estado de salida del comando (-1 si no pudo iniciarse)
  */
 function be_run(array $command, &$output = NULL, array $options = array())
 {
@@ -613,7 +613,7 @@ function be_run(array $command, &$output = NULL, array $options = array())
         2 => STDERR,
     );
     if (isset($options['fd3'])) $descriptors[3] = $options['fd3'];
-    // a missing program is reported below, not as a PHP warning
+    // un programa ausente se informa más abajo, no como advertencia de PHP
     $proc = @proc_open($command, $descriptors, $pipes, NULL,
         isset($options['env']) ? $options['env'] : NULL);
     if (!is_resource($proc)) {
@@ -632,19 +632,19 @@ function be_run(array $command, &$output = NULL, array $options = array())
     return proc_close($proc);
 }
 
-// argv that runs $command as an unprivileged user, detached from any terminal
+// argv que ejecuta $command como un usuario sin privilegios, desacoplado de cualquier terminal
 function be_user_argv($sUser, array $command)
 {
     return array_merge(array('setsid', '-w', 'runuser', '-u', $sUser, '--'), $command);
 }
 
-// argv that runs $command as the asterisk user (module_admin, retrieve_conf...)
+// argv que ejecuta $command como el usuario asterisk (module_admin, retrieve_conf...)
 function be_asterisk_argv(array $command)
 {
     return be_user_argv('asterisk', $command);
 }
 
-// Write $content to $sPath as the asterisk user (for files in asterisk-owned trees)
+// Escribe $content en $sPath como el usuario asterisk (para archivos en árboles propiedad de asterisk)
 function be_asterisk_write($sPath, $content)
 {
     if (is_array($content)) $content = implode('', $content);
@@ -653,7 +653,7 @@ function be_asterisk_write($sPath, $content)
         array('input' => $content, 'stdout' => '/dev/null')) == 0;
 }
 
-// TRUE when $sName is a plain backup tarball name (no path, no shell/tar syntax)
+// TRUE cuando $sName es un nombre simple de tarball de backup (sin ruta, sin sintaxis de shell/tar)
 function be_is_valid_backup_filename($sName)
 {
     return is_string($sName) && strlen($sName) <= 255
@@ -661,9 +661,9 @@ function be_is_valid_backup_filename($sName)
 }
 
 /**
- * Return (creating it if needed) the root-only base directory for working
- * trees. Every existing component must be a directory owned by root (or the
- * running user) that is not group/other writable.
+ * Devuelve (creándolo si hace falta) el directorio base solo de root para los
+ * árboles de trabajo. Todo componente existente debe ser un directorio propiedad de root (o del
+ * usuario en ejecución) sin permiso de escritura para grupo/otros.
  */
 function be_work_base()
 {
@@ -677,7 +677,7 @@ function be_work_base()
                 error_exit("FATAL: failed to create $sPath\n");
             }
         }
-        // a sticky ancestor (such as /tmp) cannot have our entries renamed
+        // un ancestro con sticky bit (como /tmp) no puede tener sus entradas renombradas por nosotros
         $st = lstat($sPath);
         $bWritable = ($st !== FALSE) && ($st['mode'] & 0022)
             && !(($st['mode'] & 01000) && $sPath != $BE_WORK_BASE);
@@ -690,7 +690,7 @@ function be_work_base()
     return $BE_WORK_BASE;
 }
 
-// Create a fresh private (0700) directory below $sBase and return its path
+// Crea un directorio privado nuevo (0700) bajo $sBase y devuelve su ruta
 function be_private_dir($sBase, $sPrefix)
 {
     for ($i = 0; $i < 20; $i++) {
@@ -700,8 +700,8 @@ function be_private_dir($sBase, $sPrefix)
     error_exit("FATAL: failed to create a private directory in $sBase\n");
 }
 
-/* Remove a working tree when the helper exits on any path (error_exit()
- * included); a tree already removed is a no-op. */
+/* Elimina un árbol de trabajo cuando el helper termina por cualquier camino (incluido
+ * error_exit()); un árbol ya eliminado no hace nada. */
 function be_remove_on_exit($sPath)
 {
     register_shutdown_function(function () use ($sPath) {
@@ -709,7 +709,7 @@ function be_remove_on_exit($sPath)
     });
 }
 
-// rm -rf for trees inside the root-only work base only
+// rm -rf solo para árboles dentro de la base de trabajo solo de root
 function be_remove_work_tree($sPath)
 {
     global $BE_WORK_BASE;
@@ -728,35 +728,35 @@ function be_remove_work_tree($sPath)
 /* ---------------------------------------------------------------------------
  * Safe restore.
  *
- * A backup tarball is untrusted input: the asterisk user can write
- * /var/www/backup and can run this helper as root. Restore therefore:
- *  1. snapshots the outer tarball into the root-only work base and lists every
- *     tarball (outer and inner) with the PHP parser below before extracting
- *     it. Absolute names, '..', duplicates, devices, fifos and members outside
- *     the component's expected prefix refuse the whole archive; symlinks and
- *     hardlinks are skipped (never extracted).
- *  2. extracts only the validated names (explicit list, no recursion, no
- *     wildcards) with GNU tar into a fresh private staging directory, without
- *     owners, permissions, ACLs, SELinux labels or xattrs from the archive,
- *     and verifies the staging tree afterwards (regular files and directories
- *     only, no hardlinks, nothing unexpected).
- *  3. installs the staged files file by file into the component's live
- *     directory. Trees owned by (or writable by) an unprivileged user are
- *     written by a worker running as that user (temp file + rename, never
- *     following symlinks); strictly root-only trees are written by root only
- *     for an explicit allowlist of file names. Modes come from a fixed policy
- *     (0644/0664/0755/0775), never setuid/setgid/sticky from the archive.
+ * Un tarball de backup es una entrada no confiable: el usuario asterisk puede escribir en
+ * /var/www/backup y puede ejecutar este helper como root. Por ello la restauración:
+ *  1. toma una instantánea del tarball externo en la base de trabajo solo de root y lista cada
+ *     tarball (externo e internos) con el analizador PHP de abajo antes de extraerlo.
+ *     Los nombres absolutos, '..', los duplicados, los dispositivos, las fifos y los miembros fuera
+ *     del prefijo esperado del componente rechazan el archivo completo; los enlaces simbólicos y
+ *     los enlaces duros se omiten (nunca se extraen).
+ *  2. extrae solo los nombres validados (lista explícita, sin recursión, sin
+ *     comodines) con GNU tar en un directorio de preparación privado nuevo, sin
+ *     propietarios, permisos, ACL, etiquetas SELinux ni xattrs del archivo,
+ *     y después verifica el árbol de preparación (solo archivos regulares y directorios,
+ *     sin enlaces duros, nada inesperado).
+ *  3. instala los archivos preparados uno por uno en el directorio activo
+ *     del componente. Los árboles propiedad de (o escribibles por) un usuario sin privilegios los
+ *     escribe un worker que se ejecuta como ese usuario (archivo temporal + rename, sin seguir nunca
+ *     enlaces simbólicos); los árboles estrictamente solo de root los escribe solo root
+ *     para una lista de permitidos explícita de nombres de archivo. Los modos provienen de una política fija
+ *     (0644/0664/0755/0775), nunca setuid/setgid/sticky del archivo.
  * ------------------------------------------------------------------------- */
 
-// Unprivileged users a restore may write live trees as
+// Usuarios sin privilegios como los que una restauración puede escribir árboles activos
 $BE_RESTORE_USERS = array('asterisk');
-// User that runs the mysql client on restored dumps (client commands such as
-// \! or tee in a crafted dump must not run as root)
+// Usuario que ejecuta el cliente mysql sobre los volcados restaurados (comandos del cliente como
+// \! o tee en un volcado manipulado no deben ejecutarse como root)
 $BE_SQL_USER = 'asterisk';
-// Private directory of the running restore (staging directories live below)
+// Directorio privado de la restauración en ejecución (los directorios de preparación viven debajo)
 $BE_RESTORE_ROOT = NULL;
 
-// Configured restore users (defaults when this file was included from a function)
+// Usuarios de restauración configurados (valores por defecto cuando este archivo se incluyó desde una función)
 function be_restore_users()
 {
     return (isset($GLOBALS['BE_RESTORE_USERS']) && is_array($GLOBALS['BE_RESTORE_USERS']))
@@ -768,7 +768,7 @@ function be_sql_user()
     return isset($GLOBALS['BE_SQL_USER']) ? $GLOBALS['BE_SQL_USER'] : 'asterisk';
 }
 
-// TRUE for a relative path made of plain components (no '', '.', '..', NUL)
+// TRUE para una ruta relativa formada por componentes simples (sin '', '.', '..', NUL)
 function be_restore_relpath_ok($sRel)
 {
     if (!is_string($sRel) || $sRel === '' || strlen($sRel) > 4096) return FALSE;
@@ -779,8 +779,8 @@ function be_restore_relpath_ok($sRel)
     return TRUE;
 }
 
-/* Normalize a tar member name: strip leading './' and one trailing '/'.
- * Returns '.' for the archive root entry and FALSE for an unsafe name. */
+/* Normaliza un nombre de miembro de tar: quita el './' inicial y una '/' final.
+ * Devuelve '.' para la entrada raíz del archivo y FALSE para un nombre inseguro. */
 function be_tar_normalize($sRaw)
 {
     if (!is_string($sRaw) || $sRaw === '') return FALSE;
@@ -791,7 +791,7 @@ function be_tar_normalize($sRaw)
     return be_restore_relpath_ok($sName) ? $sName : FALSE;
 }
 
-// Read exactly $n bytes (less only at EOF)
+// Lee exactamente $n bytes (menos solo al llegar a EOF)
 function be_tar_read($fp, $n)
 {
     $sBuf = '';
@@ -803,7 +803,7 @@ function be_tar_read($fp, $n)
     return $sBuf;
 }
 
-// Discard $n bytes; TRUE when all of them could be read
+// Descarta $n bytes; TRUE cuando se pudieron leer todos
 function be_tar_skip($fp, $n)
 {
     while ($n > 0) {
@@ -814,12 +814,12 @@ function be_tar_skip($fp, $n)
     return TRUE;
 }
 
-// Parse a numeric tar header field (octal or GNU base-256); FALSE if invalid
+// Analiza un campo numérico de cabecera tar (octal o base-256 de GNU); FALSE si es inválido
 function be_tar_num($sField)
 {
     if ($sField === '') return 0;
     if (ord($sField[0]) & 0x80) {
-        if (ord($sField[0]) & 0x40) return FALSE;   // negative
+        if (ord($sField[0]) & 0x40) return FALSE;   // negativo
         $n = ord($sField[0]) & 0x3f;
         for ($i = 1; $i < strlen($sField); $i++) {
             if ($n > (PHP_INT_MAX >> 8)) return FALSE;
@@ -833,14 +833,14 @@ function be_tar_num($sField)
     return octdec($s);
 }
 
-// C string of a fixed-width header field
+// Cadena C de un campo de cabecera de ancho fijo
 function be_tar_cstr($sField)
 {
     $i = strpos($sField, "\0");
     return ($i === FALSE) ? $sField : substr($sField, 0, $i);
 }
 
-// Parse pax extended header records; FALSE on a malformed or unsupported one
+// Analiza los registros de cabecera extendida pax; FALSE ante uno mal formado o no admitido
 function be_tar_pax($sData)
 {
     $attrs = array();
@@ -857,7 +857,7 @@ function be_tar_pax($sData)
         $iEq = strpos($sRecord, '=');
         if ($iEq === FALSE) return FALSE;
         $sKey = substr($sRecord, 0, $iEq);
-        // GNU.* (sparse files, multivolume) changes how tar reads the data
+        // GNU.* (archivos dispersos, multivolumen) cambia la forma en que tar lee los datos
         if (strncmp($sKey, 'GNU.', 4) == 0) return FALSE;
         $attrs[$sKey] = substr($sRecord, $iEq + 1, -1);
         $iPos += $iLen;
@@ -866,12 +866,12 @@ function be_tar_pax($sData)
 }
 
 /**
- * List the members of a (possibly gzip-compressed) tar archive without
- * extracting anything.
+ * Lista los miembros de un archivo tar (posiblemente comprimido con gzip) sin
+ * extraer nada.
  *
- * @return  mixed   list of array('raw', 'type' (f|d|l|h), 'mode', 'size'), or
- *                  FALSE with $sError set for a malformed archive or a member
- *                  type that is never restored (devices, fifos, sparse...).
+ * @return  mixed   lista de array('raw', 'type' (f|d|l|h), 'mode', 'size'), o
+ *                  FALSE con $sError establecido para un archivo mal formado o un miembro de un
+ *                  tipo que nunca se restaura (dispositivos, fifos, dispersos...).
  */
 function be_tar_list($sPath, &$sError)
 {
@@ -883,7 +883,7 @@ function be_tar_list($sPath, &$sError)
     $bEnd = FALSE;
     while (TRUE) {
         $sHeader = be_tar_read($fp, 512);
-        if ($sHeader === '') break;     // EOF without end-of-archive blocks
+        if ($sHeader === '') break;     // EOF sin bloques de fin de archivo
         if (strlen($sHeader) < 512) { $sError = 'truncated header'; break; }
         if ($sHeader === str_repeat("\0", 512)) { $bEnd = TRUE; break; }
 
@@ -900,7 +900,7 @@ function be_tar_list($sPath, &$sError)
 
         $sType = $sHeader[156];
         $sName = be_tar_cstr(substr($sHeader, 0, 100));
-        // The prefix field exists only in POSIX ustar headers (GNU uses it for times)
+        // El campo de prefijo existe solo en las cabeceras POSIX ustar (GNU lo usa para las fechas)
         if (substr($sHeader, 257, 8) === "ustar\0".'00') {
             $sPrefix = be_tar_cstr(substr($sHeader, 345, 155));
             if ($sPrefix !== '') $sName = $sPrefix.'/'.$sName;
@@ -909,7 +909,7 @@ function be_tar_list($sPath, &$sError)
         $iSize = be_tar_num(substr($sHeader, 124, 12));
         if ($iMode === FALSE || $iSize === FALSE) { $sError = 'bad numeric field'; break; }
 
-        // Meta headers that describe the next member
+        // Cabeceras meta que describen el siguiente miembro
         if ($sType == 'L' || $sType == 'K' || $sType == 'x') {
             if ($iSize > 1048576) { $sError = 'oversized extended header'; break; }
             $sData = be_tar_read($fp, $iSize);
@@ -946,7 +946,7 @@ function be_tar_list($sPath, &$sError)
         case '0':
         case "\0":
             $sKind = 'f';
-            // old tars mark directories with a trailing slash on a regular entry
+            // los tar antiguos marcan los directorios con una barra final en una entrada regular
             if (substr($sName, -1) == '/') { $sError = 'regular member with a directory name'; break 2; }
             break;
         case '5': $sKind = 'd'; break;
@@ -972,16 +972,16 @@ function be_tar_list($sPath, &$sError)
 }
 
 /**
- * List, validate and extract a tarball into a fresh private staging directory.
+ * Lista, valida y extrae un tarball en un directorio de preparación privado nuevo.
  *
- * @param   string      $sLevelTag  component tag for messages
- * @param   string      $sArchive   tarball inside the root-only work base
- * @param   string      $sStage     fresh empty private directory
- * @param   callable    $allowFn    function($sName, $sType) returning TRUE for
- *                                  members the component may contain
+ * @param   string      $sLevelTag  etiqueta del componente para los mensajes
+ * @param   string      $sArchive   tarball dentro de la base de trabajo solo de root
+ * @param   string      $sStage     directorio privado vacío y nuevo
+ * @param   callable    $allowFn    función($sName, $sType) que devuelve TRUE para los
+ *                                  miembros que el componente puede contener
  *
- * @return  mixed   array normalized name => array('type' => f|d, 'mode'),
- *                  or FALSE when the archive is refused (nothing installed)
+ * @return  mixed   arreglo nombre normalizado => array('type' => f|d, 'mode'),
+ *                  o FALSE cuando se rechaza el archivo (no se instala nada)
  */
 function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
 {
@@ -996,7 +996,7 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
         return FALSE;
     }
 
-    // Disk-fill guard: member count and unpacked size against the free space
+    // Protección contra llenado de disco: número de miembros y tamaño descomprimido frente al espacio libre
     $iMaxMembers = isset($GLOBALS['BE_RESTORE_MAX_MEMBERS']) ? (int)$GLOBALS['BE_RESTORE_MAX_MEMBERS'] : 1000000;
     $iMinFree = isset($GLOBALS['BE_RESTORE_MIN_FREE']) ? (int)$GLOBALS['BE_RESTORE_MIN_FREE'] : 268435456;
     if (count($entries) > $iMaxMembers) {
@@ -1042,7 +1042,7 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
         $members[$sName] = array('type' => $entry['type'], 'mode' => $entry['mode']);
         $rawNames[] = $entry['raw'];
     }
-    // A regular file cannot also be the parent of another member
+    // Un archivo regular no puede ser también el padre de otro miembro
     foreach (array_keys($members) as $sName) {
         $sParent = dirname($sName);
         while ($sParent != '.') {
@@ -1054,7 +1054,7 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
             $sParent = dirname($sParent);
         }
     }
-    if (count($rawNames) == 0) return $members;  // an empty -T list would extract everything
+    if (count($rawNames) == 0) return $members;  // una lista -T vacía extraería todo
 
     $sList = $sStage.'.list';
     $bOk = (file_put_contents($sList, implode("\0", $rawNames)."\0") !== FALSE);
@@ -1072,7 +1072,7 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
         return FALSE;
     }
 
-    // Verify what tar actually produced
+    // Verificar lo que tar realmente produjo
     $expected = array();
     foreach ($members as $sName => $info) {
         $expected[$sName] = $info['type'];
@@ -1088,7 +1088,7 @@ function be_safe_extract($sLevelTag, $sArchive, $sStage, $allowFn)
     return $members;
 }
 
-// NULL when every staged entry is an expected regular file or directory
+// NULL cuando cada entrada preparada es un archivo regular o directorio esperado
 function be_verify_stage($sStage, $sRel, array $expected)
 {
     $sDir = ($sRel === '') ? $sStage : $sStage.'/'.$sRel;
@@ -1114,9 +1114,9 @@ function be_verify_stage($sStage, $sRel, array $expected)
     return NULL;
 }
 
-/* Copy $sSrc (a regular file, not a symlink) to $sDest through the descriptor
- * that was checked, so a rename or symlink swap after the check is harmless.
- * cp --reflink makes the copy free on XFS/btrfs. */
+/* Copia $sSrc (un archivo regular, no un enlace simbólico) a $sDest mediante el descriptor
+ * que se comprobó, de modo que un renombrado o intercambio de enlace simbólico tras la comprobación sea inofensivo.
+ * cp --reflink hace la copia gratuita en XFS/btrfs. */
 function be_snapshot_file($sSrc, $sDest)
 {
     $lst = @lstat($sSrc);
@@ -1143,7 +1143,7 @@ function be_snapshot_file($sSrc, $sDest)
     return $bOk;
 }
 
-// Fresh private staging directory of the running restore
+// Directorio de preparación privado nuevo de la restauración en ejecución
 function be_restore_stage()
 {
     global $BE_RESTORE_ROOT;
@@ -1151,9 +1151,9 @@ function be_restore_stage()
     return be_private_dir($BE_RESTORE_ROOT, 'stage');
 }
 
-/* Mode policy: never setuid/setgid/sticky; group write and exec bits only.
- * A private component (the Cyrus spool, 'private' => TRUE) keeps the modes
- * its owner creates: 0600 files and 0700 directories. */
+/* Política de modos: nunca setuid/setgid/sticky; solo bits de escritura de grupo y de ejecución.
+ * Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los modos
+ * que crea su propietario: archivos 0600 y directorios 0700. */
 function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0600;
@@ -1167,18 +1167,18 @@ function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
 }
 
 /**
- * Decide who writes the live directory $sTarget (existing, or to be created
- * in its parent).
+ * Decide quién escribe el directorio activo $sTarget (existente, o por crear
+ * en su padre).
  *
- * @return  mixed   array('user' => name or NULL for root, 'allow' => root
- *                  file allowlist or NULL, 'shared' => TRUE for a root-owned
- *                  directory writable by others), or FALSE when refused
+ * @return  mixed   array('user' => nombre o NULL para root, 'allow' => lista de permitidos
+ *                  de archivos de root o NULL, 'shared' => TRUE para un directorio
+ *                  propiedad de root escribible por otros), o FALSE cuando se rechaza
  */
 function be_restore_writer($sLevelTag, array $component, $sTarget)
 {
     $BE_RESTORE_USERS = be_restore_users();
-    // A component may name further owners of its own tree (cyrus for the
-    // IMAP spool); they never become the writer of shared root directories
+    // Un componente puede nombrar otros propietarios de su propio árbol (cyrus para el
+    // spool IMAP); nunca pasan a ser el escritor de directorios compartidos de root
     if (isset($component['restoreusers']))
         $BE_RESTORE_USERS = array_merge($BE_RESTORE_USERS, $component['restoreusers']);
 
@@ -1202,14 +1202,14 @@ function be_restore_writer($sLevelTag, array $component, $sTarget)
         return array('user' => $pw['name'], 'allow' => NULL, 'shared' => FALSE);
     }
     if ($st['mode'] & 0022) {
-        // root-owned but writable by others: write as the unprivileged user
+        // propiedad de root pero escribible por otros: escribir como el usuario sin privilegios
         return array('user' => $BE_RESTORE_USERS[0], 'allow' => NULL, 'shared' => TRUE);
     }
     if (!isset($component['rootfiles'])) {
         fwrite(STDERR, "ERR: $sLevelTag: refusing restore into root-owned $sProbe (no file allowlist)\n");
         return FALSE;
     }
-    // Every ancestor must be root-owned and not writable by others
+    // Todo ancestro debe ser propiedad de root y no escribible por otros
     for ($sPath = realpath($sProbe); ; $sPath = dirname($sPath)) {
         $a = @lstat($sPath);
         if ($a === FALSE || $a['uid'] != 0 || ($a['mode'] & 0022) || is_link($sPath)) {
@@ -1225,9 +1225,9 @@ function be_restore_writer($sLevelTag, array $component, $sTarget)
     return array('user' => NULL, 'allow' => $component['rootfiles'], 'shared' => FALSE);
 }
 
-/* ---- install core: shared by the unprivileged worker and root installs ---- */
+/* ---- núcleo de instalación: compartido por el worker sin privilegios y las instalaciones de root ---- */
 
-// Open the live base directory (created if missing); FALSE when unusable
+// Abre el directorio base activo (se crea si falta); FALSE cuando no es utilizable
 function be_install_open($sBase, $sMode, $bFallback, array &$lines, $bPrivate = FALSE)
 {
     if (!file_exists($sBase) && !is_link($sBase)) {
@@ -1240,7 +1240,7 @@ function be_install_open($sBase, $sMode, $bFallback, array &$lines, $bPrivate = 
     return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback, 'private' => $bPrivate);
 }
 
-// Remove the contents of $sDir without following symlinks or crossing mounts
+// Elimina el contenido de $sDir sin seguir enlaces simbólicos ni cruzar montajes
 function be_install_empty($sDir, $iDev, array &$lines)
 {
     $list = @scandir($sDir);
@@ -1260,7 +1260,7 @@ function be_install_empty($sDir, $iDev, array &$lines)
     }
 }
 
-// Create the directory chain $sRel below $sBase; FALSE on a non-directory or symlink
+// Crea la cadena de directorios $sRel bajo $sBase; FALSE ante un no directorio o un enlace simbólico
 function be_install_mkdirs($sBase, $sRel, $iMode)
 {
     $sCur = $sBase;
@@ -1271,7 +1271,7 @@ function be_install_mkdirs($sBase, $sRel, $iMode)
             if (!@mkdir($sNext, $iMode)) return FALSE;
             @chmod($sNext, $iMode);
         } elseif (($st['mode'] & 0170000) != 0040000) {
-            return FALSE;   // file or symlink in the way
+            return FALSE;   // un archivo o enlace simbólico en el camino
         }
         $sCur = $sNext;
     }
@@ -1284,8 +1284,8 @@ function be_install_drain($in, $iSize)
 }
 
 /**
- * Install one item below the opened base directory. File data ($iSize bytes)
- * is read from $in. Returns array(status line, stream still in sync).
+ * Instala un elemento bajo el directorio base abierto. Los datos del archivo ($iSize bytes)
+ * se leen de $in. Devuelve array(línea de estado, flujo aún sincronizado).
  */
 function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow = NULL)
 {
@@ -1304,7 +1304,7 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
 
     $iMode &= 0775;
     $sParentRel = dirname($sRel);
-    // parents missing from the archive: 0755, or 0700 in a private tree
+    // padres ausentes del archivo: 0755, o 0700 en un árbol privado
     $sParent = ($sParentRel == '.') ? $ctx['base']
         : be_install_mkdirs($ctx['base'], $sParentRel, empty($ctx['private']) ? 0755 : 0700);
     if ($sParent === FALSE || realpath($sParent) !== $sParent) {
@@ -1319,12 +1319,12 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
         return array("SKIP $sQ kept existing file", be_install_drain($in, $iSize));
     }
 
-    // Temporary file next to the target (O_EXCL: never follows a symlink)
+    // Archivo temporal junto al destino (O_EXCL: nunca sigue un enlace simbólico)
     $sTemp = $sParent.'/.issabel-restore.'.bin2hex(random_bytes(6));
     $out = @fopen($sTemp, 'xb');
     if (!$out) {
         $sTemp = NULL;
-        // directory not writable: rewrite an existing regular file we own in place
+        // directorio no escribible: reescribir en el sitio un archivo regular propio existente
         if ($ctx['fallback'] && $st !== FALSE && ($st['mode'] & 0170000) == 0100000
             && $st['uid'] == posix_geteuid()) {
             $out = @fopen($sFinal, 'cb');
@@ -1350,9 +1350,9 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
     return array("OK $sQ", TRUE);
 }
 
-/* Entry point of the unprivileged install worker (started by
- * be_install_items through runuser, never as root). Reads records
- * '{"p":rel,"t":"f|d","m":mode,"s":size}\n' followed by size bytes of data. */
+/* Punto de entrada del worker de instalación sin privilegios (iniciado por
+ * be_install_items mediante runuser, nunca como root). Lee registros
+ * '{"p":rel,"t":"f|d","m":mode,"s":size}\n' seguidos de size bytes de datos. */
 function be_install_worker_main($sBase, $sMode, $sPrivate = '')
 {
     $lines = array();
@@ -1383,27 +1383,27 @@ function be_install_worker_main($sBase, $sMode, $sPrivate = '')
         $lines[] = $sLine;
         if (!$bSync) break;
     }
-    while (!feof(STDIN) && fread(STDIN, 65536) !== FALSE);  // never leave the writer blocked
+    while (!feof(STDIN) && fread(STDIN, 65536) !== FALSE);  // nunca dejar bloqueado al escritor
     $lines[] = 'DONE';
     print implode("\n", $lines)."\n";
     return 0;
 }
 
 /**
- * Install staged items into the live directory $sTarget.
+ * Instala los elementos preparados en el directorio activo $sTarget.
  *
- * @param   array   $writer from be_restore_writer()
- * @param   string  $sMode  replace (empty the directory first), overwrite or
- *                          keep (only add missing files)
- * @param   array   $items  list of array('rel', 'type' f|d, 'mode', 'src')
- * @param   bool    $bPrivate   private tree: a missing base or parent
- *                              directory is created 0700 instead of 0755
+ * @param   array   $writer de be_restore_writer()
+ * @param   string  $sMode  replace (vaciar antes el directorio), overwrite o
+ *                          keep (solo añadir los archivos que faltan)
+ * @param   array   $items  lista de array('rel', 'type' f|d, 'mode', 'src')
+ * @param   bool    $bPrivate   árbol privado: un directorio base o padre
+ *                              ausente se crea 0700 en lugar de 0755
  */
 function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $items, $bPrivate = FALSE)
 {
     $lines = array();
     if (is_null($writer['user'])) {
-        // Root-only tree: in-process, only allowlisted names
+        // Árbol solo de root: en el mismo proceso, solo nombres de la lista de permitidos
         $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines, $bPrivate);
         if ($ctx !== FALSE) foreach ($items as $item) {
             $in = ($item['type'] == 'f') ? fopen($item['src'], 'rb') : NULL;
@@ -1426,8 +1426,8 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
         }
         foreach ($items as $item) {
             $iSize = ($item['type'] == 'f') ? filesize($item['src']) : 0;
-            // the path travels base64-encoded: file names from legacy
-            // (Latin-1) systems are not valid UTF-8 and json_encode fails
+            // la ruta viaja codificada en base64: los nombres de archivo de sistemas
+            // heredados (Latin-1) no son UTF-8 válido y json_encode falla
             $sHeader = json_encode(array('p' => base64_encode($item['rel']), 't' => $item['type'],
                 'm' => $item['mode'], 's' => $iSize))."\n";
             if (@fwrite($pipes[0], $sHeader) === FALSE) break;
@@ -1459,7 +1459,7 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
     return $bOk;
 }
 
-// Read a file as $sUser (paths in trees that user controls); FALSE on failure
+// Lee un archivo como $sUser (rutas en árboles que ese usuario controla); FALSE ante un fallo
 function be_user_read($sUser, $sPath)
 {
     $pipes = NULL;
@@ -1471,18 +1471,18 @@ function be_user_read($sUser, $sPath)
     return (proc_close($proc) == 0) ? $s : FALSE;
 }
 
-// Split file contents into lines keeping the newlines, like file()
+// Divide el contenido de un archivo en líneas conservando los saltos de línea, como file()
 function be_split_lines($s)
 {
     return preg_split('/(?<=\n)/', $s, -1, PREG_SPLIT_NO_EMPTY);
 }
 
-/* MariaDB root credentials. The password never appears on a command line: it
- * goes into a 0600 option file inside a fresh 0700 directory under /run
- * (root-only tmpfs, never written to disk), passed with
- * --defaults-extra-file and removed right after the command. A password that
- * the option file syntax cannot hold (both quote characters) goes through the
- * MYSQL_PWD environment variable instead, which only root can read. */
+/* Credenciales de root de MariaDB. La contraseña nunca aparece en una línea de comandos:
+ * va a un archivo de opciones 0600 dentro de un directorio 0700 nuevo bajo /run
+ * (tmpfs solo de root, nunca escrito en disco), se pasa con
+ * --defaults-extra-file y se elimina justo después del comando. Una contraseña que
+ * la sintaxis del archivo de opciones no puede contener (ambos tipos de comillas) pasa por la
+ * variable de entorno MYSQL_PWD, que solo root puede leer. */
 function be_mysql_option_value($sPassword)
 {
     $sQuote = (strpos($sPassword, '"') === FALSE) ? '"'
@@ -1496,14 +1496,14 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
 {
     global $sMysqlRootPass, $BE_SECRET_BASE;
 
-    /* 'user' runs the client unprivileged (restores of untrusted dumps): the
-     * root-only option file is unreadable there, so the password goes through
-     * MYSQL_PWD, which only that user and root can read (the asterisk user
-     * already reads it from /etc/issabel.conf). */
+    /* 'user' ejecuta el cliente sin privilegios (restauraciones de volcados no confiables): el
+     * archivo de opciones solo de root no es legible ahí, por lo que la contraseña pasa por
+     * MYSQL_PWD, que solo ese usuario y root pueden leer (el usuario asterisk
+     * ya la lee de /etc/issabel.conf). */
     if (isset($options['user'])) {
         $sUser = $options['user'];
         unset($options['user']);
-        /* 'sqlaccount' (be_mysql_restore_account()) replaces MariaDB root */
+        /* 'sqlaccount' (be_mysql_restore_account()) reemplaza al root de MariaDB */
         $sSqlUser = 'root';
         $sSqlPass = (string)$sMysqlRootPass;
         if (isset($options['sqlaccount'])) {
@@ -1544,7 +1544,7 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
     return $ret;
 }
 
-// Cron file of the automatic backup (overridable for tests)
+// Archivo cron del backup automático (se puede sobrescribir en los tests)
 $BE_AUTOBACKUP_CRON = '/etc/cron.d/automatic_backup.cron';
 function be_autobackup_cron_file()
 {
@@ -1552,7 +1552,7 @@ function be_autobackup_cron_file()
     return isset($BE_AUTOBACKUP_CRON) ? $BE_AUTOBACKUP_CRON : '/etc/cron.d/automatic_backup.cron';
 }
 
-// Line written to /etc/cron.d/automatic_backup.cron for each frequency
+// Línea escrita en /etc/cron.d/automatic_backup.cron para cada frecuencia
 function be_autobackup_cron($sFrequency)
 {
     $sCommand = 'root /usr/share/issabel/privileged/backupengine --automatic';
@@ -1584,11 +1584,11 @@ function load_default_timezone()
     date_default_timezone_set($sDefaultTimezone);
 }
 
-// Need custom function to load conf file, odd characters choke parse_ini_file()
+// Hace falta una función propia para cargar el archivo de conf; los caracteres extraños hacen fallar parse_ini_file()
 function load_keys()
 {
     $keys = array();
-    // overridable for tests
+    // se puede sobrescribir en los tests
     $sPath = isset($GLOBALS['BE_PASSWD_PATH']) ? $GLOBALS['BE_PASSWD_PATH'] : PASSWD_PATH;
     if (file_exists($sPath)) foreach (file($sPath) as $s) {
         $s = rtrim($s, "\r\n");
@@ -1599,23 +1599,23 @@ function load_keys()
     return $keys;
 }
 
-/* Directories --tmpdir may name: root writes the backup tarball there and
- * reads restores from it, so an asterisk-chosen directory is never accepted
- * (overridable for tests). */
+/* Directorios que --tmpdir puede nombrar: root escribe ahí el tarball de backup y
+ * lee las restauraciones desde allí, por lo que nunca se acepta un directorio elegido por asterisk
+ * (se puede sobrescribir en los tests). */
 function be_backup_dirs()
 {
     return (isset($GLOBALS['BE_BACKUP_DIRS']) && is_array($GLOBALS['BE_BACKUP_DIRS']))
         ? $GLOBALS['BE_BACKUP_DIRS'] : array(DEFAULT_BACKUP_DIR);
 }
 
-// TRUE when $sDir is literally one of be_backup_dirs() (a trailing slash allowed), not a symlink
+// TRUE cuando $sDir es literalmente uno de be_backup_dirs() (se permite una barra final), no un enlace simbólico
 function be_is_backup_dir($sDir)
 {
     $sDir = rtrim($sDir, '/');
     return in_array($sDir, be_backup_dirs(), TRUE) && !is_link($sDir) && is_dir($sDir);
 }
 
-// Parse and validate known command-line options
+// Analizar y validar las opciones conocidas de la línea de comandos
 function validateOptions($opt)
 {
     foreach ($opt[0] as $option) switch ($option[0]) {
@@ -1648,7 +1648,7 @@ function action_runAutoBackupAdmin($opt)
 {
     $sFrequency = NULL;
 
-    // Admin-specific validation of options
+    // Validación específica de administrador de las opciones
     foreach ($opt[0] as $option) switch ($option[0]) {
     case '--autobackup':
         $sFrequency = $option[1];
@@ -1659,13 +1659,13 @@ function action_runAutoBackupAdmin($opt)
     }
 
     $sCronFile = be_autobackup_cron_file();
-    // off: remove the cron file (an empty file in /etc/cron.d is noise)
+    // off: eliminar el archivo cron (un archivo vacío en /etc/cron.d es ruido)
     if ($sFrequency == 'off') {
         if (is_link($sCronFile) || file_exists($sCronFile)) return unlink($sCronFile);
         return TRUE;
     }
 
-    // Write a temporary file next to the fixed cron file, then rename it
+    // Escribir un archivo temporal junto al archivo cron fijo y luego renombrarlo
     $sTemp = $sCronFile.'.'.bin2hex(random_bytes(4)).'.tmp';
     $h = fopen($sTemp, 'x');
     if (!$h) return FALSE;
@@ -1676,18 +1676,18 @@ function action_runAutoBackupAdmin($opt)
 }
 
 /**
- * Expand and validate backup components. Returns a list of known selected
- * components, and a list of unknown components.
+ * Expande y valida los componentes del backup. Devuelve una lista de los componentes
+ * seleccionados conocidos y una lista de los desconocidos.
  *
- * @param   string  $comp   Comma-separated list of backup components to process
+ * @param   string  $comp   Lista separada por comas de los componentes de backup a procesar
  *
- * @return  mixed   array of two elements (known-selections,unknown-selections)
+ * @return  mixed   arreglo de dos elementos (selecciones-conocidas,selecciones-desconocidas)
  */
 function expandBackupComponents($comp)
 {
     global $BACKUP_PLAN;
 
-    // Expand 'all' into a list of first-level keys
+    // Expandir 'all' en una lista de claves de primer nivel
     $selection = array_unique(explode(',', $comp));
     $newSelection = array();
     $firstLevelKeys = array_keys($BACKUP_PLAN);
@@ -1700,7 +1700,7 @@ function expandBackupComponents($comp)
     }
     $selection = array_unique($newSelection);
 
-    // Expand each instance of a first-level key into a list of second-level keys
+    // Expandir cada instancia de una clave de primer nivel en una lista de claves de segundo nivel
     $newSelection = array();
     foreach ($selection as $c) {
         if (isset($BACKUP_PLAN[$c])) {
@@ -1729,7 +1729,7 @@ function action_runBackup($opt)
     $sComponentString = 'all';
     $selectedComponents = array();
 
-    // Backup-specific validation of options
+    // Validación específica del backup de las opciones
     foreach ($opt[0] as $option) switch ($option[0]) {
     case '--tmpdir':
         $sTempDir = $option[1];
@@ -1753,8 +1753,8 @@ function action_runBackup($opt)
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
 
-    /* Build the backup in a private directory of the root-only work base; the
-     * finished tarball is moved into the (asterisk-owned) backup directory. */
+    /* Construye el backup en un directorio privado de la base de trabajo solo de root; el
+     * tarball terminado se mueve al directorio de backups (propiedad de asterisk). */
     $sWorkRoot = be_private_dir(be_work_base(), 'backup');
     $sWorkingDir = $sWorkRoot.'/backup';
     if (!is_null($sBackupFile)) be_remove_on_exit($sWorkRoot);
@@ -1764,9 +1764,9 @@ function action_runBackup($opt)
     writeSelectedComponentManifest($selectedComponents, $sWorkingDir.'/a_options.xml');
     writeInstalledPackagesManifest($sWorkingDir.'/versions.xml');
 
-    /* Process each backup component. In keeping with backward compatibility,
-     * the backup process will continue even if some of the components fail to
-     * backup. */
+    /* Procesar cada componente del backup. Por compatibilidad hacia atrás,
+     * el proceso de backup continuará aunque algunos de los componentes fallen al
+     * respaldarse. */
     $bGlobalSuccess = TRUE;
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
@@ -1778,7 +1778,7 @@ function action_runBackup($opt)
     }
 
     if (!is_null($sBackupFile)) {
-        // Create tarball with final result
+        // Crear el tarball con el resultado final
         $output = NULL;
         $sPackedPath = $sWorkRoot.'/'.$sBackupFile;
         if (be_run(array('tar', '-C', $sWorkRoot, '-cf', $sPackedPath, 'backup'), $output) != 0) {
@@ -1794,15 +1794,15 @@ function action_runBackup($opt)
         return $bGlobalSuccess;
     }
 
-    // Remove working directory
+    // Eliminar el directorio de trabajo
     be_remove_work_tree($sWorkRoot);
 
     return $bGlobalSuccess;
 }
 
-/* Give the packed tarball to asterisk and move it into the backup directory.
- * rename() replaces a planted symlink instead of following it; across
- * filesystems the copy is written by the asterisk user itself. */
+/* Entrega el tarball empaquetado a asterisk y lo mueve al directorio de backups.
+ * rename() reemplaza un enlace simbólico plantado en lugar de seguirlo; entre
+ * sistemas de archivos la copia la escribe el propio usuario asterisk. */
 function be_publish_backup($sPackedPath, $sDestination)
 {
     if (!@chown($sPackedPath, 'asterisk') || !@chgrp($sPackedPath, 'asterisk')) {
@@ -1816,7 +1816,7 @@ function be_publish_backup($sPackedPath, $sDestination)
         array('stdin' => $sPackedPath)) == 0;
 }
 
-// Write manifest of selected options
+// Escribir el manifiesto de las opciones seleccionadas
 function writeSelectedComponentManifest(&$selectedComponents, $sOutputPath)
 {
     global $BACKUP_PLAN;
@@ -1836,7 +1836,7 @@ function writeSelectedComponentManifest(&$selectedComponents, $sOutputPath)
     }
 }
 
-// Write manifest of installed packages
+// Escribir el manifiesto de los paquetes instalados
 function writeInstalledPackagesManifest($sOutputPath)
 {
     $packageList = array('asterisk', 'dahdi', 'wanpipe-util', 'issabelPBX',
@@ -1847,13 +1847,13 @@ function writeInstalledPackagesManifest($sOutputPath)
     be_run(array_merge(array('rpm', '-q', '--queryformat', "%{name} %{version} %{release}\n"), $packageList),
         $output);
 
-    // Add all existing packages to XML tree
+    // Añadir todos los paquetes existentes al árbol XML
     $xml_manifest = new SimpleXMLElement('<versions />');
     foreach ($output as $s) {
         $fields = explode(' ', trim($s));
         if (count($fields) == 3 && in_array($fields[0], $packageList)) {
 
-            // This is needed for compatibility with previous backup implementation
+            // Esto es necesario por compatibilidad con la implementación de backup anterior
             $sPackageName = $fields[0];
             if ($sPackageName == 'issabelPBX') $sPackageName = 'issabelpbx';
 
@@ -1867,9 +1867,9 @@ function writeInstalledPackagesManifest($sOutputPath)
         }
     }
 
-    /* Any remaining values in $packageList are missing packages. The missing
-     * package is marked with 'Package not installed' as attribute value for
-     * compatibility with the previous backup implementation. */
+    /* Cualquier valor restante en $packageList son paquetes ausentes. El paquete
+     * ausente se marca con 'Package not installed' como valor del atributo por
+     * compatibilidad con la implementación de backup anterior. */
     foreach ($packageList as $sPackage) {
         $xml_program = $xml_manifest->addChild('program');
         $xml_program->addAttribute('id', $sPackage);
@@ -1883,11 +1883,11 @@ function writeInstalledPackagesManifest($sOutputPath)
 }
 
 /**
- * Select between each of the backup types and perform the backup.
+ * Selecciona entre cada uno de los tipos de backup y realiza el backup.
  *
- * @param   string  $sLevelTag          Informative tag for backup component name
- * @param   mixed   $backupComponent    Information on backup parameters
- * @param   string  $sWorkingDir        Working directory for backup operation
+ * @param   string  $sLevelTag          Etiqueta informativa para el nombre del componente de backup
+ * @param   mixed   $backupComponent    Información sobre los parámetros del backup
+ * @param   string  $sWorkingDir        Directorio de trabajo para la operación de backup
  */
 function backupComponent($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -1916,7 +1916,7 @@ function backupComponent_file($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $bResult = TRUE;
 
-    // If an array, backup the first one found
+    // Si es un arreglo, respaldar el primero que se encuentre
     $backuppath = NULL;
     if (is_array($backupComponent['path'])) {
         foreach ($backupComponent['path'] as $bp) {
@@ -1959,8 +1959,8 @@ function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    /* pathlist entries are wildcards relative to parentdir: expand them here
-     * (no shell) and hand tar the relative member names. */
+    /* Las entradas de pathlist son comodines relativos a parentdir: se expanden aquí
+     * (sin shell) y se entregan a tar los nombres de miembro relativos. */
     $sParent = rtrim($backupComponent['parentdir'], '/');
     $members = array();
     if (isset($backupComponent['pathlist'])) {
@@ -1994,11 +1994,11 @@ $mysqlSchemata = array();
 
 function prepareMysqlData($sLevelTag)
 {
-    // Read mysql credentials if running for the first time
+    // Leer las credenciales de mysql si se ejecuta por primera vez
     global $sMysqlRootPass;
     global $mysqlSchemata;
     if (is_null($sMysqlRootPass)) {
-        // No built-in fallback: the password must come from /etc/issabel.conf
+        // Sin alternativa integrada: la contraseña debe provenir de /etc/issabel.conf
         if (file_exists(PASSWD_PATH)) {
             foreach (file(PASSWD_PATH) as $s) {
                 $regs = NULL;
@@ -2012,7 +2012,7 @@ function prepareMysqlData($sLevelTag)
             error_exit("FATAL: $sLevelTag: failed to find MySQL root password in ".PASSWD_PATH."\n");
         }
 
-        // Read list of all schemata from database
+        // Leer la lista de todos los esquemas de la base de datos
         try {
             $conn = new PDO('mysql:host=localhost;dbname=information_schema', 'root', $sMysqlRootPass);
             $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -2031,17 +2031,17 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     global $sMysqlRootPass;
     global $mysqlSchemata;
 
-    // Load mysql password if required
+    // Cargar la contraseña de mysql si hace falta
     prepareMysqlData($sLevelTag);
 
-    // Check whether selected database exists
+    // Comprobar si la base de datos seleccionada existe
     if (!in_array($backupComponent['database'], $mysqlSchemata)) {
         fprintf(STDERR, "WARN: $sLevelTag: database ".$backupComponent['database']." not found\n");
         return TRUE;
     }
 
-    /* Due to memory constraints, the database schema will be cached in memory
-     * but the data itself will be written to a temporary file. */
+    /* Debido a limitaciones de memoria, el esquema de la base de datos se guardará en caché en memoria
+     * pero los datos en sí se escribirán en un archivo temporal. */
 
     // Schema
     $output = NULL;
@@ -2067,7 +2067,7 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    // Write schema, then data
+    // Escribir el esquema y luego los datos
     $sSchemaPath = $sWorkingDir.'/'.$backupComponent['database'].'.sql';
     $h = fopen($sSchemaPath, 'w+');
     if (!$h) error_exit("ERR: $sLevelTag: failed to open $sSchemaPath for writing\n");
@@ -2078,7 +2078,7 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     fclose($htemp); fclose($h);
     unlink($sDataPath);
 
-    // Create tarball if required
+    // Crear el tarball si hace falta
     if (isset($backupComponent['backupfile'])) {
         $output = NULL;
         $retval = be_run(array('tar', '-C', $sWorkingDir, '-czf',
@@ -2102,7 +2102,7 @@ function backupComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    // Recursively run backup subcomponents
+    // Ejecutar recursivamente los subcomponentes del backup
     $bGlobalSuccess = backupComponent($sLevelTag.'/'.$backupComponent['backupdir'], $backupComponent, $sWorkingSubdir);
 
     $bundleComponent = array(
@@ -2129,7 +2129,7 @@ function action_runRestore($opt)
     $sComponentString = 'all';
     $selectedComponents = array();
 
-    // Restore-specific validation of options
+    // Validación específica de la restauración de las opciones
     foreach ($opt[0] as $option) switch ($option[0]) {
     case '--tmpdir':
         $sTempDir = $option[1];
@@ -2157,18 +2157,18 @@ function action_runRestore($opt)
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
 
-    // Keep the current Issabel admin password across the restore
+    // Conservar la contraseña actual de administrador de Issabel durante la restauración
     $adminpwd = be_admin_credentials_read('/var/www/db/acl.db');
 
-    // Unpack into a private directory of the root-only work base
+    // Desempaquetar en un directorio privado de la base de trabajo solo de root
     global $BE_RESTORE_ROOT;
     $sWorkingDir = be_private_dir(be_work_base(), 'restore');
     $BE_RESTORE_ROOT = $sWorkingDir;
     be_remove_on_exit($sWorkingDir);
 
-    /* Snapshot the backup (owned by asterisk, who could rewrite it while it is
-     * validated) through the descriptor that was checked, then list, validate
-     * and unpack the private copy. Should create the 'backup' directory. */
+    /* Tomar una instantánea del backup (propiedad de asterisk, que podría reescribirlo mientras se
+     * valida) mediante el descriptor que se comprobó, y luego listar, validar
+     * y desempaquetar la copia privada. Debe crear el directorio 'backup'. */
     $sSnapshot = $sWorkingDir.'/backup.tar';
     $iMinFree = isset($GLOBALS['BE_RESTORE_MIN_FREE']) ? (int)$GLOBALS['BE_RESTORE_MIN_FREE'] : 268435456;
     $fFree = @disk_free_space($sWorkingDir);
@@ -2195,7 +2195,7 @@ function action_runRestore($opt)
         error_exit("FATAL: invalid tarball on $sWorkingDir - missing backup directory\n");
     }
 
-    // Load options that were specified in backup
+    // Cargar las opciones que se especificaron en el backup
     $availableOptions = array();
     if (!is_file($sUnpackedDir.'/a_options.xml')) {
         be_remove_work_tree($sWorkingDir);
@@ -2212,12 +2212,12 @@ function action_runRestore($opt)
         }
     }
 
-    // Components this restore really replaces (prerestore_em_db asks for em_mailbox)
+    // Componentes que esta restauración realmente reemplaza (prerestore_em_db pide em_mailbox)
     $GLOBALS['BE_RESTORE_SELECTION'] = array_values(array_intersect($selectedComponents, $availableOptions));
 
-    /* Process each backup component. In keeping with backward compatibility,
-     * the restore process will continue even if some of the components fail to
-     * restore. */
+    /* Procesar cada componente del backup. Por compatibilidad hacia atrás,
+     * el proceso de restauración continuará aunque algunos de los componentes fallen al
+     * restaurarse. */
     $bGlobalSuccess = TRUE;
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
@@ -2233,12 +2233,12 @@ function action_runRestore($opt)
         }
     }
 
-    // Remove working directory
+    // Eliminar el directorio de trabajo
     be_remove_work_tree($sWorkingDir);
     $BE_RESTORE_ROOT = NULL;
 
-    // Reload IssabelPBX (module_admin reload as asterisk through the root-owned
-    // amportal), manager.conf needs to be reloaded most of the time a restore occurs
+    // Recargar IssabelPBX (module_admin reload como asterisk mediante el
+    // amportal propiedad de root); manager.conf necesita recargarse casi siempre que ocurre una restauración
     $output = NULL;
     be_run(array('/usr/sbin/amportal', 'a', 'r'), $output);
 
@@ -2246,11 +2246,11 @@ function action_runRestore($opt)
 }
 
 /**
- * Select between each of the backup types and perform the backup.
+ * Selecciona entre cada uno de los tipos de backup y realiza el backup.
  *
- * @param   string  $sLevelTag          Informative tag for backup component name
- * @param   mixed   $backupComponent    Information on backup parameters
- * @param   string  $sWorkingDir        Working directory for backup operation
+ * @param   string  $sLevelTag          Etiqueta informativa para el nombre del componente de backup
+ * @param   mixed   $backupComponent    Información sobre los parámetros del backup
+ * @param   string  $sWorkingDir        Directorio de trabajo para la operación de backup
  */
 function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -2259,12 +2259,12 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
     print "INFO: restoring component $sLevelTag...\n";
 
     if (isset($backupComponent['restorerefused'])) {
-        // skipped, not failed: the rest of the backup still restores and the
-        // restore reports success (decision in system-el10 L8)
+        // omitido, no fallido: el resto del backup aún se restaura y la
+        // restauración informa éxito (decisión en system-el10 L8)
         fwrite(STDERR, "WARN: $sLevelTag: skipped, ".$backupComponent['restorerefused']."\n");
         return TRUE;
     }
-    // Components that need an optional package (email_admin): skipped the same way
+    // Los componentes que necesitan un paquete opcional (email_admin): se omiten del mismo modo
     if (isset($backupComponent['restorecheck'])) {
         $sWhy = function_exists($backupComponent['restorecheck'])
             ? $backupComponent['restorecheck']() : 'unimplemented restore check';
@@ -2274,7 +2274,7 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
 
-    // Run any custom pre-restore operation
+    // Ejecutar cualquier operación personalizada previa a la restauración
     if (isset($backupComponent['prerestore'])) {
         if (function_exists($backupComponent['prerestore'])) {
             $bResult = $backupComponent['prerestore']($sLevelTag, $backupComponent, $sWorkingDir);
@@ -2294,7 +2294,7 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
 
-    // Run any custom post-restore operation
+    // Ejecutar cualquier operación personalizada posterior a la restauración
     if (isset($backupComponent['postrestore'])) {
         if (function_exists($backupComponent['postrestore'])) {
             $bResult = $backupComponent['postrestore']($sLevelTag, $backupComponent, $sWorkingDir);
@@ -2332,9 +2332,9 @@ function restoreComponent_file($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    /* Written as the owner named by the plan (asterisk), never by root: a
-     * symlink planted at the target can only redirect the write to a file
-     * that user may write anyway. Mode comes from the plan. */
+    /* Escrito como el propietario indicado por el plan (asterisk), nunca por root: un
+     * enlace simbólico plantado en el destino solo puede redirigir la escritura a un archivo
+     * que ese usuario podría escribir de todos modos. El modo proviene del plan. */
     $sUser = isset($backupComponent['restoreown']) ? $backupComponent['restoreown'][0] : NULL;
     if (is_null($sUser) || !in_array($sUser, $BE_RESTORE_USERS, TRUE)) {
         $writer = be_restore_writer($sLevelTag, $backupComponent, dirname($backuppath));
@@ -2352,10 +2352,10 @@ function restoreComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
     return restoreComponent_dir($sLevelTag, $backupComponent, $sWorkingDir, $keep=TRUE);
 }
 
-/* TRUE when the live directory of an optional component exists: the
- * directory itself for dirname components, the directory of at least one
- * pathlist pattern otherwise. An optional package that is not installed is
- * not recreated by a restore. */
+/* TRUE cuando existe el directorio activo de un componente opcional: el
+ * propio directorio para los componentes dirname, el directorio de al menos un
+ * patrón de pathlist en caso contrario. Un paquete opcional que no está instalado no
+ * se recrea mediante una restauración. */
 function be_optional_target_present(array $component, $sTarget)
 {
     if (isset($component['dirname'])) return is_dir($sTarget);
@@ -2366,22 +2366,22 @@ function be_optional_target_present(array $component, $sTarget)
     return FALSE;
 }
 
-// TRUE for an absolute plan path without '..' components that is not '/'
+// TRUE para una ruta de plan absoluta sin componentes '..' que no es '/'
 function be_is_plan_path($sPath)
 {
     return is_string($sPath) && strpos($sPath, '/') === 0 && rtrim($sPath, '/') !== ''
         && !preg_match('#(^|/)\.\.(/|$)#', $sPath);
 }
 
-/* Restore a 'dir' component. dirname components replace the directory
- * contents (dirkeep: only add the files missing from it, as the previous
- * implementation effectively did by unpacking the safety copy last);
- * pathlist components overwrite the matching files. */
+/* Restaura un componente 'dir'. Los componentes dirname reemplazan el contenido del
+ * directorio (dirkeep: solo se añaden los archivos que faltan, como hacía
+ * efectivamente la implementación anterior al desempaquetar la copia de seguridad al final);
+ * los componentes pathlist sobrescriben los archivos coincidentes. */
 function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep=FALSE)
 {
     $sTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
     if (!file_exists($sTarball) && !is_link($sTarball)) {
-        // The tarball may be missing when the plan says mustExist = no
+        // El tarball puede faltar cuando el plan dice mustExist = no
         if (isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no') {
             fwrite(STDERR, "WARN: $sLevelTag: ".$backupComponent['backupfile']." not in the backup, skipped\n");
             return TRUE;
@@ -2427,8 +2427,8 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
 
     $writer = be_restore_writer($sLevelTag, $backupComponent, $sTarget);
     if ($writer === FALSE) return FALSE;
-    // A shared root-owned directory (e.g. /tftpboot) holds root files the
-    // unprivileged writer cannot remove: overwrite instead of replacing
+    // Un directorio compartido propiedad de root (p. ej. /tftpboot) contiene archivos de root que el
+    // escritor sin privilegios no puede eliminar: sobrescribir en lugar de reemplazar
     if ($writer['shared'] && $sMode == 'replace') $sMode = 'overwrite';
 
     $sStage = be_restore_stage();
@@ -2439,9 +2439,9 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
     }
 
     if ($sMode == 'replace' && is_dir($sTarget)) {
-        /* Keep a copy of the previous contents in case the restore is botched,
-         * in the root-only work base (overwritten by the next restore of the
-         * same directory). tar only reads the live tree here. */
+        /* Conservar una copia del contenido anterior por si la restauración sale mal,
+         * en la base de trabajo solo de root (sobrescrita por la siguiente restauración del
+         * mismo directorio). tar aquí solo lee el árbol activo. */
         $sSafetyDir = be_work_base().'/safety';
         if (!is_dir($sSafetyDir)) mkdir($sSafetyDir, 0700);
         $sSafetyCopy = $sSafetyDir.'/'.str_replace('/', '.', trim($sTarget, '/')).'.tgz';
@@ -2457,7 +2457,7 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
 
     $bPrivate = !empty($backupComponent['private']);
     $items = array();
-    ksort($members, SORT_STRING);   // parents before their contents
+    ksort($members, SORT_STRING);   // padres antes que su contenido
     foreach ($members as $sName => $info) {
         if (!is_null($sPrefix)) {
             if ($sName === $sPrefix) continue;
@@ -2479,7 +2479,7 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $sMysqlRootPass;
 
-    // Load mysql password if required
+    // Cargar la contraseña de mysql si hace falta
     prepareMysqlData($sLevelTag);
 
     $sStage = NULL;
@@ -2491,7 +2491,7 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
             fprintf(STDERR, "WARN: $sLevelTag: $sDbTarball not found, not restoring database...\n");
             return TRUE;
         }
-        // The tarball must hold exactly the schema file
+        // El tarball debe contener exactamente el archivo de esquema
         $sStage = be_restore_stage();
         $members = be_safe_extract($sLevelTag, $sDbTarball, $sStage, function ($sName, $sType) use ($sSchemaName) {
             return $sType == 'f' && $sName === $sSchemaName;
@@ -2523,17 +2523,17 @@ function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     be_run(array('sed', '-i', '-e', 's/CREATE TABLE IF NOT EXISTS IF NOT EXISTS/CREATE TABLE IF NOT EXISTS/',
         $sSchemaPath), $output);
 
-    // The system schema is never replaced: only its application accounts are restored
+    // El esquema del sistema nunca se reemplaza: solo se restauran sus cuentas de aplicación
     if ($backupComponent['database'] === 'mysql') {
         $bResult = be_restore_mysql_accounts($sLevelTag, $sSchemaPath);
         if (!is_null($sStage)) be_remove_work_tree($sStage);
         return $bResult;
     }
 
-    /* The dump is untrusted: the mysql client runs as an unprivileged user so
-     * that client commands in it (\! system, tee, pager...) never run as root,
-     * and connects with an account limited to this database, never as MariaDB
-     * root. Root opens the dump and hands it over as stdin. */
+    /* El volcado no es confiable: el cliente mysql se ejecuta como un usuario sin privilegios para que
+     * los comandos del cliente en él (\! system, tee, pager...) nunca se ejecuten como root,
+     * y se conecta con una cuenta limitada a esta base de datos, nunca como root de
+     * MariaDB. Root abre el volcado y lo entrega como stdin. */
     $retval = be_mysql_load_untrusted($sLevelTag, $backupComponent['database'], $sSchemaPath, $output);
     if (!is_null($sStage)) be_remove_work_tree($sStage);
     if ($retval != 0) {
@@ -2551,7 +2551,7 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    // Unpack bundle tarball containing files to recursively restore
+    // Desempaquetar el tarball del bundle que contiene los archivos a restaurar recursivamente
     $sStage = be_restore_stage();
     $members = be_safe_extract($sLevelTag, $sWorkingDir.'/'.$backupComponent['backupfile'], $sStage,
         function ($sName, $sType) use ($sSubdir) {
@@ -2568,22 +2568,22 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    // Recursively restore backup subcomponents
+    // Restaurar recursivamente los subcomponentes del backup
     $bOk = restoreComponent($sLevelTag.'/'.$sSubdir, $backupComponent, $sWorkingSubdir);
     be_remove_work_tree($sStage);
     return $bOk;
 }
 
-// Custom processing before restoring asterisk databases
+// Procesamiento personalizado antes de restaurar las bases de datos de asterisk
 function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    // asterisk must be stopped in order to swap out astdb.sqlite3
+    // asterisk debe detenerse para poder reemplazar astdb.sqlite3
     $output = NULL;
     be_run(array('systemctl', 'stop', 'asterisk'), $output);
     return TRUE;
 }
 
-// Custom processing after restoring asterisk databases
+// Procesamiento personalizado después de restaurar las bases de datos de asterisk
 function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $keysFromFPBX = array('AMPDBHOST', 'AMPDBUSER', 'AMPDBPASS', 'PRE_RELOAD',
@@ -2594,21 +2594,21 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 
     $output = NULL;
     if (file_exists('/usr/sbin/astdb2sqlite3') && file_exists($sWorkingDir.'/astdb')) {
-        // Backup originated from asterisk 1.8 and restored on asterisk 11
-        // as asterisk: /var/lib/asterisk is an asterisk-owned tree
+        // El backup se originó en asterisk 1.8 y se restauró en asterisk 11
+        // como asterisk: /var/lib/asterisk es un árbol propiedad de asterisk
         be_run(be_asterisk_argv(array('rm', '-f', '--', '/var/lib/asterisk/astdb.sqlite3')), $output);
         be_run(be_asterisk_argv(array('/usr/sbin/astdb2sqlite3', '/var/lib/asterisk/astdb')), $output);
     }
 
-    // remove legacy astetc files from issabelPBX that will conflict with newer versions
+    // eliminar los archivos astetc heredados de issabelPBX que entrarán en conflicto con versiones más nuevas
     if(is_dir('/var/www/html/admin/modules/framework/amp_conf/')) {
         be_run(be_asterisk_argv(array('rm', '-rf', '--', '/var/www/html/admin/modules/framework/amp_conf/')), $output);
     }
 
-    // asterisk must be restarted in order for retrieve_conf to work correctly
+    // asterisk debe reiniciarse para que retrieve_conf funcione correctamente
     be_run(array('systemctl', 'start', 'asterisk'), $output);
 
-    // Read information from /etc/amportal.conf
+    // Leer información de /etc/amportal.conf
     if (is_readable('/etc/amportal.conf')) foreach (file('/etc/amportal.conf') as $s) {
         $regs = NULL;
         if (preg_match('/^(\w+)\s*=\s*(.+)/', trim($s), $regs)) {
@@ -2622,7 +2622,7 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
         'AMPBIN'    =>  '/var/lib/asterisk/bin',
     ), $fpbxConf);
 
-    // Read information from /etc/asterisk/asterisk.conf
+    // Leer información de /etc/asterisk/asterisk.conf
     if (is_readable('/etc/asterisk/asterisk.conf')) foreach (file('/etc/asterisk/asterisk.conf') as $s) {
         $regs = NULL;
         if (preg_match('/^(\w+)\s*=>\s*(.+)/', trim($s), $regs)) {
@@ -2631,10 +2631,10 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     }
     if (!isset($astConf['astlogdir'])) $astConf['astlogdir'] = '/var/log/asterisk';
 
-    /* Simulate refreshing of configuration. Everything that comes from
-     * amportal.conf or lives in AMPBIN is writable by asterisk, so it runs as
-     * the asterisk user (argv only; PRE_RELOAD/POST_RELOAD are command lines
-     * by definition and get a shell as asterisk). */
+    /* Simular la recarga de la configuración. Todo lo que proviene de
+     * amportal.conf o vive en AMPBIN es escribible por asterisk, por lo que se ejecuta como
+     * el usuario asterisk (solo argv; PRE_RELOAD/POST_RELOAD son líneas de comandos
+     * por definición y reciben una shell como asterisk). */
     if (isset($fpbxConf['PRE_RELOAD'])) {
         be_run(be_asterisk_argv(array('/bin/sh', '-c', $fpbxConf['PRE_RELOAD'])), $output);
     }
@@ -2644,14 +2644,14 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
             $fpbxConf['AMPBIN'].'/bounce_op.sh', $astConf['astlogdir'].'/issabelpbx-bounce_op.log')), $output);
     }
     try {
-        // Reset the pending-changes flag
+        // Restablecer la bandera de cambios pendientes
         $conn = new PDO('mysql:host='.$fpbxConf['AMPDBHOST'].';dbname=asterisk',
             $fpbxConf['AMPDBUSER'], $fpbxConf['AMPDBPASS']);
         $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         $conn->query("UPDATE admin SET value = 'false' WHERE variable = 'need_reload'");
 
 
-        // Restore the admin password from /etc/issabel.conf
+        // Restaurar la contraseña de administrador desde /etc/issabel.conf
         $passwords = load_keys();
         if (isset($passwords['amiadminpwd'])) {
             $sth = $conn->prepare('UPDATE asterisk.ampusers SET password_sha1 = SHA1(?) WHERE username = ?');
@@ -2675,7 +2675,7 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
         fwrite(STDERR, "WARN: $sLevelTag: failed to reset IssabelPBX update flag!\n");
     }
 
-    // If we restore an old database for IssabelPBX, then migrate modules so DB gets updated and module enabled
+    // Si restauramos una base de datos antigua de IssabelPBX, migrar los módulos para que la BD se actualice y el módulo se habilite
     $sModuleAdmin = $fpbxConf['AMPBIN'].'/module_admin';
     $moduleList = NULL;
     be_run(be_asterisk_argv(array($sModuleAdmin, 'list')), $moduleList);
@@ -2687,7 +2687,7 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
 
-    // first install priority modules if needed
+    // primero instalar los módulos prioritarios si hace falta
     $priority_modules = array ('framework','core','recordings');
     foreach($priority_modules as $mm) {
         if(in_array($mm, $pendingModules)) {
@@ -2695,26 +2695,26 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
 
-    // then attempt to install all disabled pending upgrade modules
+    // luego intentar instalar todos los módulos deshabilitados pendientes de actualización
     foreach($pendingModules as $module) {
         if(in_array($module,$priority_modules)) { continue; }
         be_run(be_asterisk_argv(array($sModuleAdmin, 'install', $module)), $output);
     }
 
-    // Finally install all local available modules that are pending also
+    // Por último, instalar todos los módulos locales disponibles que también estén pendientes
     be_run(be_asterisk_argv(array($sModuleAdmin, 'installlocal')), $output);
 
     if (isset($fpbxConf['POST_RELOAD'])) {
         be_run(be_asterisk_argv(array('/bin/sh', '-c', $fpbxConf['POST_RELOAD'])), $output);
     }
 
-    // Finally restart everything (amportal and its engine are root-owned)
+    // Por último, reiniciar todo (amportal y su motor son propiedad de root)
     be_run(array('/usr/sbin/amportal', 'restart'), $output, array('stdout' => '/dev/null'));
 
     return TRUE;
 }
 
-// Custom processing after restoring asterisk configuration files
+// Procesamiento personalizado después de restaurar los archivos de configuración de asterisk
 function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     /* Workaround for Elastix bug #164. If backing up in 32-bit and restoring in
@@ -2729,15 +2729,15 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
         '/etc/asterisk/asterisk.conf',
         '/etc/asterisk/extensions_additional.conf') as $sFilePath) {
         if (!is_file($sFilePath)) continue;
-        // read as asterisk: root must not follow symlinks planted in /etc/asterisk
+        // leer como asterisk: root no debe seguir enlaces simbólicos plantados en /etc/asterisk
         $s = be_user_read('asterisk', $sFilePath);
         if ($s === FALSE) continue;
         $sNew = str_replace($pathList, $sModulePath, $s);
         if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
 
-    // Restore password from /etc/issabel.conf into each known location.
-    // The following list is taken from issabel-admin-passwords.
+    // Restaurar la contraseña de /etc/issabel.conf en cada ubicación conocida.
+    // La siguiente lista se toma de issabel-admin-passwords.
     $passwords = load_keys();
     if (!isset($passwords['amiadminpwd'])) {
         fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
@@ -2856,12 +2856,12 @@ function change_ami_password(&$content, $sNewPassword)
     }
 }
 
-// Custom processing after restoring fax database
+// Procesamiento personalizado después de restaurar la base de datos de fax
 function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $output = NULL;
     if (!is_executable('/usr/share/issabel/privileged/faxconfig')) {
-        // the fax module is not installed (not ported yet): nothing to refresh
+        // el módulo de fax no está instalado (todavía no portado): nada que refrescar
         fwrite(STDERR, "WARN: $sLevelTag: fax module not installed, fax configuration not refreshed\n");
         return TRUE;
     }
@@ -2875,20 +2875,20 @@ function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
 
 /* ---- email (issabel-email_admin) ----------------------------------------
  *
- * The email components use the root-owned email_admin libraries, loaded by
- * absolute path: cyradm.php (IMAP admin client), emailValidate.php (the /D
- * validators shared with the email helpers) and emailHelper.php (Cyrus admin
- * password from /etc/issabel.conf, virtdomains). email.db is asterisk-owned:
- * root only reads it (read-only connection, no journal) and every domain,
- * account, alias, quota and password from it is validated before it reaches
- * IMAP, saslpasswd2, postconf or the Cyrus tools. Postfix domains change
- * through postconf -e like email_account does (the helper verbs insert
- * email.db rows, which the restored database already holds). Cyrus tools
- * (EL10 cyrus-imapd 3.8: /usr/sbin/reconstruct, /usr/sbin/cyr_quota) run as
- * cyrus with argv.
+ * Los componentes de correo usan las bibliotecas de email_admin propiedad de root, cargadas por
+ * ruta absoluta: cyradm.php (cliente de administración IMAP), emailValidate.php (los
+ * validadores /D compartidos con los helpers de correo) y emailHelper.php (contraseña de
+ * administrador de Cyrus desde /etc/issabel.conf, virtdomains). email.db es propiedad de asterisk:
+ * root solo la lee (conexión de solo lectura, sin journal) y cada dominio,
+ * cuenta, alias, cuota y contraseña de ella se valida antes de llegar a
+ * IMAP, saslpasswd2, postconf o las herramientas de Cyrus. Los dominios de Postfix cambian
+ * mediante postconf -e como lo hace email_account (los verbos del helper insertan
+ * filas en email.db, que la base de datos restaurada ya contiene). Las herramientas de Cyrus
+ * (EL10 cyrus-imapd 3.8: /usr/sbin/reconstruct, /usr/sbin/cyr_quota) se ejecutan como
+ * cyrus con argv.
  */
 
-// Settings of the email restore (overridden by the test suite)
+// Ajustes de la restauración de correo (los sobrescribe la suite de tests)
 function be_email_cfg($sKey)
 {
     static $defaults = array(
@@ -2916,10 +2916,10 @@ function be_email_tool($sTool)
 }
 
 /**
- * Reason why the email restore cannot run, or NULL when the email_admin
- * libraries are installed: regular files (no symlinks) in a directory, all
- * owned by root (the running user in the test suite) and not writable by
- * group or others.
+ * Motivo por el que no se puede ejecutar la restauración de correo, o NULL cuando las
+ * bibliotecas de email_admin están instaladas: archivos regulares (sin enlaces simbólicos) en un directorio, todos
+ * propiedad de root (el usuario en ejecución en la suite de tests) y sin permiso de escritura para
+ * grupo ni otros.
  */
 function be_email_restore_unavailable()
 {
@@ -2940,7 +2940,7 @@ function be_email_restore_unavailable()
     return NULL;
 }
 
-// Load the email_admin libraries; FALSE (with the reason) when unavailable
+// Cargar las bibliotecas de email_admin; FALSE (con el motivo) cuando no están disponibles
 function be_email_lib($sLevelTag)
 {
     $sWhy = be_email_restore_unavailable();
@@ -2952,7 +2952,7 @@ function be_email_lib($sLevelTag)
     return TRUE;
 }
 
-// email.db opened read-only (root never writes the asterisk-owned file)
+// email.db abierta en solo lectura (root nunca escribe el archivo propiedad de asterisk)
 function be_email_db()
 {
     $iFlags = defined('Pdo\Sqlite::ATTR_OPEN_FLAGS')
@@ -2964,23 +2964,23 @@ function be_email_db()
     return $conn;
 }
 
-// A value from email.db made safe for the log (control characters escaped)
+// Un valor de email.db hecho seguro para el log (caracteres de control escapados)
 function be_email_show($s)
 {
     return json_encode(is_scalar($s) ? (string)$s : gettype($s),
         JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
-// SASL password rules of email_account (email_read_stdin_secret)
+// Reglas de contraseña SASL de email_account (email_read_stdin_secret)
 function be_email_valid_password($s)
 {
     return is_string($s) && $s !== '' && strlen($s) <= 1024 && !preg_match('/[\x00\r\n]/', $s);
 }
 
 /**
- * Validated account row: the mailbox name as stored in accountuser.username
- * (user@domain with virtual domains) and its domain. FALSE when anything is
- * invalid or the account does not belong to $sDomain.
+ * Fila de cuenta validada: el nombre del buzón tal como se almacena en accountuser.username
+ * (usuario@dominio con dominios virtuales) y su dominio. FALSE cuando algo es
+ * inválido o la cuenta no pertenece a $sDomain.
  */
 function be_email_valid_account_row($sUser, $sDomain, $bVirt)
 {
@@ -2990,16 +2990,16 @@ function be_email_valid_account_row($sUser, $sDomain, $bVirt)
     return TRUE;
 }
 
-// SASL user name of an alias (rule of email_account ea_sasl_delete)
+// Nombre de usuario SASL de un alias (regla de ea_sasl_delete de email_account)
 function be_email_valid_alias($s)
 {
     return is_string($s) && (email_valid_account($s, TRUE) || email_valid_user($s));
 }
 
 /**
- * Add and remove domains in virtual_mailbox_domains (virtdomains) or
- * mydomain2 (legacy) with postconf -e, then reload Postfix (same as
- * email_account). The domains were validated by the caller.
+ * Añade y elimina dominios en virtual_mailbox_domains (virtdomains) o
+ * mydomain2 (heredado) con postconf -e, y luego recarga Postfix (igual que
+ * email_account). Los dominios fueron validados por quien llama.
  */
 function be_email_postfix_domains($sLevelTag, array $add, array $remove, $bVirt)
 {
@@ -3023,7 +3023,7 @@ function be_email_postfix_domains($sLevelTag, array $add, array $remove, $bVirt)
     return TRUE;
 }
 
-// sasldb2 holds the account passwords: root:mail 0640 (as email_account)
+// sasldb2 guarda las contraseñas de las cuentas: root:mail 0640 (como email_account)
 function be_email_fix_sasldb()
 {
     $sDb = be_email_cfg('sasldb');
@@ -3034,7 +3034,7 @@ function be_email_fix_sasldb()
     if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
 }
 
-// saslpasswd2 -p -c [-u realm] -- NAME, password on stdin
+// saslpasswd2 -p -c [-u realm] -- NAME, contraseña por stdin
 function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 {
     $output = NULL;
@@ -3049,7 +3049,7 @@ function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
     return TRUE;
 }
 
-// Logged-in cyradm (retried while Cyrus starts), or FALSE
+// cyradm con sesión iniciada (se reintenta mientras Cyrus arranca), o FALSE
 function be_email_imap_login($sLevelTag, $iAttempts = 1)
 {
     $cfg = email_cyrus_config();
@@ -3067,18 +3067,18 @@ function be_email_imap_login($sLevelTag, $iAttempts = 1)
 }
 
 /**
- * Custom processing before restoring the email database: delete the accounts
- * (SASL users, and the mailboxes when em_mailbox is restored too) and Postfix
- * domains of the current email.db. The
- * database file itself is replaced by the restore, so it is not modified.
+ * Procesamiento personalizado antes de restaurar la base de datos de correo: eliminar las cuentas
+ * (usuarios SASL, y los buzones cuando también se restaura em_mailbox) y los dominios de Postfix
+ * del email.db actual. El
+ * archivo de base de datos en sí lo reemplaza la restauración, por lo que no se modifica.
  */
 function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     if (!be_email_lib($sLevelTag)) return FALSE;
     $bSuccess = TRUE;
     $bVirt = email_virtdomains();
-    /* The mailboxes (mail data) are only deleted when the restore replaces the
-     * spool too; em_db alone keeps them and postrestore_em_db reuses them. */
+    /* Los buzones (datos de correo) solo se eliminan cuando la restauración reemplaza también el
+     * spool; em_db por sí sola los conserva y postrestore_em_db los reutiliza. */
     $bMailboxes = isset($GLOBALS['BE_RESTORE_SELECTION']) && is_array($GLOBALS['BE_RESTORE_SELECTION'])
         && in_array('em_mailbox', $GLOBALS['BE_RESTORE_SELECTION'], TRUE);
 
@@ -3157,12 +3157,12 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 }
 
 /**
- * Validated domains and accounts of the (restored) email.db:
- * array(domains, accounts, refused) where accounts are array(username,
- * password, quota, domain) and refused lists the rowids of the refused rows
- * per table (domain, accountuser, virtual: invalid aliases and aliases of
- * refused accounts); FALSE when the database cannot be read. Refused domains
- * and accounts are reported and counted in $iRefused.
+ * Dominios y cuentas validados del email.db (restaurado):
+ * array(domains, accounts, refused) donde accounts son array(username,
+ * password, quota, domain) y refused lista los rowids de las filas rechazadas
+ * por tabla (domain, accountuser, virtual: alias inválidos y alias de
+ * cuentas rechazadas); FALSE cuando no se puede leer la base de datos. Los dominios y
+ * las cuentas rechazados se informan y se cuentan en $iRefused.
  */
 function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
 {
@@ -3178,7 +3178,7 @@ function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
             $aliasRows = $conn->query('SELECT rowid AS rid, username, alias FROM virtual ORDER BY rowid')
                 ->fetchAll(PDO::FETCH_ASSOC);
         } catch (PDOException $e) {
-            $aliasRows = array();   // email.db without aliases
+            $aliasRows = array();   // email.db sin alias
         }
         $conn = NULL;
     } catch (PDOException $e) {
@@ -3210,7 +3210,7 @@ function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
         } elseif ((string)$a['password'] !== '' && !be_email_valid_password($a['password'])) {
             fwrite(STDERR, "ERR: $sLevelTag: invalid password of {$a['username']} in the restored email.db, account skipped\n");
         } else {
-            // '' : the password comes back with the restored sasldb2
+            // '' : la contraseña vuelve con el sasldb2 restaurado
             $accounts[] = array($a['username'], (string)$a['password'], $sQuota, $sDomain);
             $accepted[$a['username']] = TRUE;
             continue;
@@ -3226,10 +3226,10 @@ function be_email_load_restored($sLevelTag, $bVirt, &$iRefused)
 }
 
 /**
- * Delete the refused rows (rowids per table, from be_email_load_restored)
- * from the restored email.db. The file belongs to asterisk in an
- * asterisk-writable directory, so root never writes it: a worker running as
- * asterisk opens it read-write (never created) and deletes by rowid.
+ * Elimina las filas rechazadas (rowids por tabla, de be_email_load_restored)
+ * del email.db restaurado. El archivo pertenece a asterisk en un
+ * directorio escribible por asterisk, por lo que root nunca lo escribe: un worker que se ejecuta como
+ * asterisk lo abre en lectura-escritura (nunca se crea) y elimina por rowid.
  */
 function be_email_purge_restored($sLevelTag, array $refused)
 {
@@ -3248,7 +3248,7 @@ function be_email_purge_restored($sLevelTag, array $refused)
     return TRUE;
 }
 
-// Worker of be_email_purge_restored (as the email.db owner, never root); rowids on stdin as JSON
+// Worker de be_email_purge_restored (como propietario de email.db, nunca root); rowids por stdin como JSON
 function be_email_purge_worker_main($sDb)
 {
     if (posix_geteuid() == 0) {
@@ -3276,8 +3276,8 @@ function be_email_purge_worker_main($sDb)
                 if (is_int($iRowid)) $sth->execute(array($iRowid));
             }
         }
-        // Mailbox passwords live only in sasldb2: drop the clear copies an
-        // older backup brought (after they recreated the SASL users)
+        // Las contraseñas de buzón viven solo en sasldb2: descartar las copias en claro que trajo un
+        // backup antiguo (después de que recrearan los usuarios SASL)
         if (!empty($refused['clear_passwords']))
             $conn->exec("UPDATE accountuser SET password = '' WHERE password IS NOT NULL AND password <> ''");
         $conn->commit();
@@ -3289,7 +3289,7 @@ function be_email_purge_worker_main($sDb)
     return 0;
 }
 
-// Custom processing after restoring email database: domains, SASL users and mailboxes
+// Procesamiento personalizado después de restaurar la base de datos de correo: dominios, usuarios SASL y buzones
 function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     if (!be_email_lib($sLevelTag)) return FALSE;
@@ -3299,26 +3299,26 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     if ($r === FALSE) return FALSE;
     list($domainList, $accountList, $refused) = $r;
     $bSuccess = ($iRefused == 0);
-    // hostile rows must not stay in the live email.db (GUI, next restore)
+    // las filas hostiles no deben permanecer en el email.db activo (GUI, siguiente restauración)
     if (!be_email_purge_restored($sLevelTag, $refused)) $bSuccess = FALSE;
 
-    // Create all of the new domains and reload postfix
+    // Crear todos los dominios nuevos y recargar postfix
     if (count($domainList) > 0 && !be_email_postfix_domains($sLevelTag, $domainList, array(), $bVirt))
         $bSuccess = FALSE;
     if (count($accountList) <= 0) return $bSuccess;
 
-    // the restored sasldb2 (if any) must be readable by Cyrus (root:mail 0640)
-    // before anyone logs in, the Cyrus admin included
+    // el sasldb2 restaurado (si existe) debe ser legible por Cyrus (root:mail 0640)
+    // antes de que alguien inicie sesión, incluido el administrador de Cyrus
     be_email_fix_sasldb();
 
     $cyr = be_email_imap_login($sLevelTag);
     if ($cyr === FALSE) return FALSE;
 
-    // Create all the new accounts inside the domains
+    // Crear todas las cuentas nuevas dentro de los dominios
     foreach ($accountList as $a) {
         list($sUser, $sPassword, $sQuota) = $a;
-        // An older backup brings the password in email.db; a current one
-        // keeps it only in the restored sasldb2
+        // Un backup antiguo trae la contraseña en email.db; uno actual
+        // la guarda solo en el sasldb2 restaurado
         if ($sPassword !== '' && !be_email_sasl_set($sLevelTag, $sUser, $sPassword, $bVirt)) {
             $bSuccess = FALSE;
             continue;
@@ -3326,8 +3326,8 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
         $sMailbox = 'user/'.$sUser;
         $bCreated = $cyr->createmb($sMailbox);
         $sCreateError = $bCreated ? '' : $cyr->getMessage();
-        // a mailbox kept by prerestore_em_db (em_db restored alone) is reused;
-        // an existing user mailbox always has ACL entries (GETACL fails otherwise)
+        // un buzón conservado por prerestore_em_db (em_db restaurada sola) se reutiliza;
+        // un buzón de usuario existente siempre tiene entradas ACL (GETACL falla en caso contrario)
         if (!$bCreated && count($cyr->getacl($sMailbox)) > 0) {
             print "INFO: $sLevelTag: existing mailbox of $sUser reused\n";
             $bCreated = TRUE;
@@ -3344,7 +3344,7 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
     $cyr->imap_logout();
-    // the SASL users exist now: no clear password copy stays in email.db
+    // los usuarios SASL ya existen: no queda ninguna copia de contraseña en claro en email.db
     if (!be_email_purge_restored($sLevelTag, array('domain' => array(), 'accountuser' => array(),
             'virtual' => array(), 'clear_passwords' => TRUE)))
         $bSuccess = FALSE;
@@ -3352,11 +3352,11 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 }
 
 /**
- * cyrus.header files of the restored spool that may be registered in
- * mailboxes.db: mailboxes stored by id (uuid/H/H/UUID, Cyrus >= 3.6) and
- * legacy hashed directories (el7/el8 Cyrus 2.4/3.0) of the default domain or
- * of a validated domain. Symlinks are not followed; paths with control
- * characters are skipped.
+ * archivos cyrus.header del spool restaurado que pueden estar registrados en
+ * mailboxes.db: buzones almacenados por id (uuid/H/H/UUID, Cyrus >= 3.6) y
+ * directorios con hash heredados (el7/el8 Cyrus 2.4/3.0) del dominio por defecto o
+ * de un dominio validado. No se siguen los enlaces simbólicos; las rutas con caracteres de
+ * control se omiten.
  */
 function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
 {
@@ -3384,12 +3384,12 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
 }
 
 /**
- * Cyrus is stopped while its spool and /var/lib/imap/domain are replaced.
- * Before that, the mailboxes kept by delayed delete (DELETED.user.*, e.g.
- * from the deletemb of prerestore_em_db) are removed for good with
- * cyr_expire -D 0: the restore replaces the whole spool, so their
- * directories would disappear and leave dangling mailboxes.db entries that
- * make cyr_quota -f fail.
+ * Cyrus se detiene mientras se reemplazan su spool y /var/lib/imap/domain.
+ * Antes de eso, los buzones conservados por borrado diferido (DELETED.user.*, p. ej.
+ * del deletemb de prerestore_em_db) se eliminan definitivamente con
+ * cyr_expire -D 0: la restauración reemplaza todo el spool, por lo que sus
+ * directorios desaparecerían y dejarían entradas colgantes en mailboxes.db que
+ * hacen fallar cyr_quota -f.
  */
 function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -3402,21 +3402,21 @@ function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 }
 
 /**
- * Custom processing after restoring email mailboxes. The restored spool may
- * come from an el7/el8 system (Cyrus 2.4/3.0, legacy hashed directories,
- * older cyrus.index versions) while EL10 cyrus-imapd 3.8 stores new mailboxes
- * by id (mailbox_legacy_dirs: no) and keeps mailboxes.db in /var/lib/imap,
- * which is not in the backup. So, with Cyrus stopped and as cyrus:
- *  1. reconstruct -P on every restored cyrus.header (re)creates the
- *     mailboxes.db records with the path where the mailbox really is (it
- *     replaces the empty mailboxes postrestore_em_db created by id);
- *  2. reconstruct -r -f -V max per account rebuilds the indexes from the
- *     message files and upgrades them to the current index version;
- * then Cyrus is started, quota and admin ACL are set again from email.db
- * (the quota database is not in the backup) and cyr_quota -f recounts usage.
- * When the global cyr_quota -f fails, it is retried per account of email.db:
- * a failure outside them (a dangling DELETED.* mailbox left by an earlier
- * delete) is only a warning.
+ * Procesamiento personalizado después de restaurar los buzones de correo. El spool restaurado puede
+ * provenir de un sistema el7/el8 (Cyrus 2.4/3.0, directorios con hash heredados,
+ * versiones de cyrus.index más antiguas) mientras que EL10 cyrus-imapd 3.8 almacena los buzones nuevos
+ * por id (mailbox_legacy_dirs: no) y mantiene mailboxes.db en /var/lib/imap,
+ * que no está en el backup. Por eso, con Cyrus detenido y como cyrus:
+ *  1. reconstruct -P sobre cada cyrus.header restaurado (re)crea los
+ *     registros de mailboxes.db con la ruta donde realmente está el buzón (reemplaza
+ *     los buzones vacíos que postrestore_em_db creó por id);
+ *  2. reconstruct -r -f -V max por cuenta reconstruye los índices a partir de los
+ *     archivos de mensajes y los actualiza a la versión de índice actual;
+ * luego se inicia Cyrus, se vuelven a establecer la cuota y el ACL de administrador desde email.db
+ * (la base de datos de cuotas no está en el backup) y cyr_quota -f recuenta el uso.
+ * Cuando el cyr_quota -f global falla, se reintenta por cada cuenta de email.db:
+ * un fallo fuera de ellas (un buzón DELETED.* colgante dejado por un borrado
+ * anterior) es solo una advertencia.
  */
 function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -3436,7 +3436,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
     }
     list($domainList, $accountList) = $r;
 
-    // 1. register the restored mailboxes
+    // 1. registrar los buzones restaurados
     $headers = be_email_spool_headers($sLevelTag, rtrim(be_email_cfg('spool'), '/'), $domainList);
     foreach (array_chunk($headers, 100) as $chunk) {
         if (be_run(be_user_argv('cyrus', array_merge(array(be_email_tool('reconstruct'), '-P'), $chunk)), $output) != 0) {
@@ -3445,7 +3445,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
         }
     }
 
-    // 2. rebuild and upgrade the indexes of every account
+    // 2. reconstruir y actualizar los índices de cada cuenta
     foreach ($accountList as $a) {
         if (be_run(be_user_argv('cyrus', array(be_email_tool('reconstruct'), '-r', '-f', '-V', 'max',
             'user/'.$a[0])), $output) != 0) {
@@ -3459,7 +3459,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
         return FALSE;
     }
 
-    // 3. quota roots and admin ACL from email.db, then recount usage
+    // 3. raíces de cuota y ACL de administrador desde email.db, y luego recontar el uso
     if (count($accountList) > 0) {
         $cyr = be_email_imap_login($sLevelTag, 10);
         if ($cyr === FALSE) return FALSE;
@@ -3488,7 +3488,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bSuccess;
 }
 
-/* Need to shut down a2b_callback_daemon if found running, then restart it. This
+/* Hay que detener a2b_callback_daemon si se encuentra en ejecución y luego reiniciarlo. Esto
    prevents database restore hanging due to "Waiting for table metadata lock".
  */
 $a2b_callback_running = FALSE;
@@ -3527,18 +3527,18 @@ function postrestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
 /* ---------------------------------------------------------------------------
  * mysql_db restore.
  *
- * The `mysql` system schema of the backup (mysqldump of el7/el8 MariaDB,
- * where mysql.user was a table, or of MariaDB >= 10.4, where it is a view on
- * global_priv) is never loaded into the live `mysql` database: replacing it
- * fails on MariaDB >= 10.4 and would replace root and the system accounts.
- * The dump goes into a scratch database; the application accounts found there
- * are recreated with CREATE USER IF NOT EXISTS / ALTER USER (same user, same
- * host, same password hash) together with their database-level grants. root,
- * system users, the anonymous user, roles, global privileges and
- * table/column/routine grants are not restored.
+ * El esquema de sistema `mysql` del backup (mysqldump de MariaDB el7/el8,
+ * donde mysql.user era una tabla, o de MariaDB >= 10.4, donde es una vista sobre
+ * global_priv) nunca se carga en la base de datos `mysql` activa: reemplazarlo
+ * falla en MariaDB >= 10.4 y reemplazaría a root y las cuentas del sistema.
+ * El volcado va a una base de datos temporal; las cuentas de aplicación que se encuentran allí
+ * se recrean con CREATE USER IF NOT EXISTS / ALTER USER (mismo usuario, mismo
+ * host, mismo hash de contraseña) junto con sus permisos a nivel de base de datos. root,
+ * los usuarios del sistema, el usuario anónimo, los roles, los privilegios globales y
+ * los permisos de tabla/columna/rutina no se restauran.
  * ------------------------------------------------------------------------- */
 
-// Root connection of the running restore (the one opened by prerestore_mysql_db)
+// Conexión de root de la restauración en ejecución (la abierta por prerestore_mysql_db)
 function be_mysql_root_pdo()
 {
     global $rootconn, $sMysqlRootPass;
@@ -3550,18 +3550,18 @@ function be_mysql_root_pdo()
     return $rootconn;
 }
 
-/* Backquoted database name for a database-level GRANT: _ and % are LIKE
- * wildcards there ("call_center" would also match "callXcenter") */
+/* Nombre de base de datos entre comillas invertidas para un GRANT a nivel de base de datos: _ y % son
+ * comodines de LIKE ahí ("call_center" también coincidiría con "callXcenter") */
 function be_mysql_grant_db($s)
 {
     return be_mysql_ident(strtr($s, array('_' => '\\_', '%' => '\\%')));
 }
 
-/* Throwaway MariaDB account for loading an untrusted dump into $sDb: privileges
- * on that database only, no GRANT OPTION and no global privileges (FILE,
- * SUPER, CREATE USER...), so the SQL in a backup can neither create or change
- * accounts, nor read or write files, nor reach another database. Returns
- * array(user, password, account) or NULL; drop it with
+/* Cuenta temporal de MariaDB para cargar un volcado no confiable en $sDb: privilegios
+ * solo sobre esa base de datos, sin GRANT OPTION ni privilegios globales (FILE,
+ * SUPER, CREATE USER...), de modo que el SQL de un backup no pueda crear ni modificar
+ * cuentas, ni leer o escribir archivos, ni alcanzar otra base de datos. Devuelve
+ * array(user, password, account) o NULL; se elimina con
  * be_mysql_restore_account_drop(). */
 function be_mysql_restore_account($sLevelTag, $sDb)
 {
@@ -3592,9 +3592,9 @@ function be_mysql_restore_account_drop($sLevelTag, array $acct)
     }
 }
 
-/* Load the untrusted dump $sPath into $sDb: the client runs as an unprivileged
- * system user and connects with a be_mysql_restore_account(). Without that
- * account nothing is loaded. Returns the client exit code (-1: not run). */
+/* Carga el volcado no confiable $sPath en $sDb: el cliente se ejecuta como un
+ * usuario de sistema sin privilegios y se conecta con una be_mysql_restore_account(). Sin esa
+ * cuenta no se carga nada. Devuelve el código de salida del cliente (-1: no se ejecutó). */
 function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
 {
     $acct = be_mysql_restore_account($sLevelTag, $sDb);
@@ -3611,13 +3611,13 @@ function be_mysql_ident($s)
     return '`'.str_replace('`', '``', $s).'`';
 }
 
-// Accounts never restored from a backup
+// Cuentas que nunca se restauran desde un backup
 function be_mysql_reserved_user($sUser)
 {
     return in_array(strtolower($sUser), array('', 'root', 'mariadb.sys', 'mysql', 'public'), TRUE);
 }
 
-// TRUE for a user, host or database name that can be restored
+// TRUE para un nombre de usuario, host o base de datos que se puede restaurar
 function be_mysql_valid_name($s, $iMax)
 {
     return is_string($s) && $s !== '' && strlen($s) <= $iMax
@@ -3625,16 +3625,16 @@ function be_mysql_valid_name($s, $iMax)
 }
 
 /**
- * Statements that recreate the accounts of a backed-up `mysql` schema.
+ * Sentencias que recrean las cuentas de un esquema `mysql` respaldado.
  *
- * @param   array       $accounts   'users': rows of the el7/el8 user table
+ * @param   array       $accounts   'users': filas de la tabla user de el7/el8
  *                                  (Host, User, Password, plugin,
- *                                  authentication_string, is_role, *_priv) or
- *                                  of global_priv (Host, User, Priv JSON);
- *                                  'db': rows of the db table
- * @param   callable    $quoteFn    string quoting of the live connection
+ *                                  authentication_string, is_role, *_priv) o
+ *                                  de global_priv (Host, User, Priv JSON);
+ *                                  'db': filas de la tabla db
+ * @param   callable    $quoteFn    entrecomillado de cadenas de la conexión activa
  *
- * @return  array   'statements' => list of SQL, 'warnings' => list of messages
+ * @return  array   'statements' => lista de SQL, 'warnings' => lista de mensajes
  */
 function be_mysql_account_plan(array $accounts, $quoteFn)
 {
@@ -3727,7 +3727,7 @@ function be_mysql_account_plan(array $accounts, $quoteFn)
     return array('statements' => $statements, 'warnings' => $warnings);
 }
 
-// Accounts (users/global_priv and db rows) found in the scratch database $sDb
+// Cuentas (filas de users/global_priv y db) encontradas en la base de datos temporal $sDb
 function be_mysql_backup_accounts($conn, $sDb)
 {
     $tables = array();
@@ -3750,13 +3750,13 @@ function be_mysql_backup_accounts($conn, $sDb)
     return $accounts;
 }
 
-/* Copy the mysql schema dump $sIn to $sOut without the final view definitions
- * (from a line starting "/*!50001 CREATE ALGORITHM=" to the line that ends
- * the statement, i.e. a closing comment and a semicolon). From MariaDB 10.4 on they
- * carry DEFINER=`mariadb.sys`, which the restore account may not use (that
- * needs SET USER), and the accounts are read from the global_priv table, not
- * from the `user` view. The placeholder views mysqldump writes first have no
- * DEFINER and are kept. */
+/* Copia el volcado de esquema mysql $sIn en $sOut sin las definiciones finales de vistas
+ * (desde una línea que empieza por "/*!50001 CREATE ALGORITHM=" hasta la línea que termina
+ * la sentencia, es decir, un comentario de cierre y un punto y coma). Desde MariaDB 10.4 llevan
+ * DEFINER=`mariadb.sys`, que la cuenta de restauración no puede usar (eso
+ * necesita SET USER), y las cuentas se leen de la tabla global_priv, no
+ * de la vista `user`. Las vistas de marcador de posición que mysqldump escribe primero no tienen
+ * DEFINER y se conservan. */
 function be_mysql_strip_definer_views($sIn, $sOut)
 {
     $hIn = fopen($sIn, 'r');
@@ -3779,7 +3779,7 @@ function be_mysql_strip_definer_views($sIn, $sOut)
     return fclose($hOut) && $bOk;
 }
 
-// Restore the accounts of a backed-up `mysql` schema dump (see above)
+// Restaurar las cuentas de un volcado de esquema `mysql` respaldado (véase arriba)
 function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
 {
     $sScratch = 'issabel_restore_mysql_'.bin2hex(random_bytes(6));
@@ -3793,7 +3793,7 @@ function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
 
     $bSuccess = TRUE;
     $output = NULL;
-    // same unprivileged client as every other dump (see restoreComponent_mysqldb)
+    // el mismo cliente sin privilegios que con cualquier otro volcado (véase restoreComponent_mysqldb)
     $sLoadPath = $sDumpPath.'.noviews';
     $retval = -1;
     if (be_mysql_strip_definer_views($sDumpPath, $sLoadPath)) {
@@ -3820,7 +3820,7 @@ function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
                 $conn->exec($sql);
                 $iDone++;
             } catch (PDOException $e) {
-                // the statement holds a password hash: report the error only
+                // la sentencia contiene un hash de contraseña: informar solo del error
                 fwrite(STDERR, "ERR: $sLevelTag: failed to restore a MariaDB account: ".$e->getMessage()."\n");
                 $bSuccess = FALSE;
             }
@@ -3837,9 +3837,9 @@ function be_restore_mysql_accounts($sLevelTag, $sDumpPath)
     return $bSuccess;
 }
 
-/* Custom processing before restoring the mysql database: open the root
- * connection used by the account restore and the post-restore (and fail early
- * when the root password in issabel.conf does not work). */
+/* Procesamiento personalizado antes de restaurar la base de datos mysql: abrir la conexión
+ * de root usada por la restauración de cuentas y la posterior a la restauración (y fallar pronto
+ * cuando la contraseña de root en issabel.conf no funciona). */
 $rootconn = NULL;
 function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -3856,13 +3856,13 @@ function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
     }
 }
 
-/* Custom processing after restoring the mysql database. The restore only
- * recreates application accounts (see be_restore_mysql_accounts), never root,
- * so the root password is left alone. A root@'%' with the root password was
- * created by older versions of this helper (they set a password for root
- * without a host, which auto-creates root@'%') and is dropped; one with another password was
- * made by an administrator and is kept. The asteriskuser password goes back
- * to the one in issabel.conf without ever creating the account. */
+/* Procesamiento personalizado después de restaurar la base de datos mysql. La restauración solo
+ * recrea cuentas de aplicación (véase be_restore_mysql_accounts), nunca root,
+ * por lo que la contraseña de root se deja como está. Un root@'%' con la contraseña de root fue
+ * creado por versiones anteriores de este helper (establecían una contraseña para root
+ * sin host, lo que crea automáticamente root@'%') y se elimina; uno con otra contraseña fue
+ * creado por un administrador y se conserva. La contraseña de asteriskuser vuelve
+ * a la de issabel.conf sin crear nunca la cuenta. */
 function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $rootconn;
@@ -3895,15 +3895,15 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bSuccess;
 }
 
-// Custom processing after restoring acl databases
+// Procesamiento personalizado después de restaurar las bases de datos acl
 function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $adminpwd;
     return be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
 }
 
-/* Current admin web credentials of $sDb: array(md5_password, password_hash),
- * password_hash NULL on an acl.db without that column; NULL when unreadable. */
+/* Credenciales web actuales del administrador de $sDb: array(md5_password, password_hash),
+ * password_hash NULL en un acl.db sin esa columna; NULL cuando no se puede leer. */
 function be_admin_credentials_read($sDb)
 {
     try {
@@ -3924,9 +3924,9 @@ function be_admin_credentials_read($sDb)
     }
 }
 
-/* Put the admin credentials read before the restore back into the restored
- * $sDb, adding the password_hash column when the backup predates it. Without
- * credentials ($cred NULL) the restored admin row is kept as is. */
+/* Vuelve a poner en la $sDb restaurada las credenciales de administrador leídas antes de la restauración,
+ * añadiendo la columna password_hash cuando el backup es anterior a ella. Sin
+ * credenciales ($cred NULL) se conserva tal cual la fila de administrador restaurada. */
 function be_admin_credentials_write($sLevelTag, $sDb, $cred)
 {
     if (!is_array($cred)) {
@@ -3950,5 +3950,5 @@ function be_admin_credentials_write($sLevelTag, $sDb, $cred)
     }
 }
 
-// Main code runs last so that every conditionally declared function exists
+// El código principal se ejecuta al final para que exista toda función declarada condicionalmente
 if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(be_main($argv));

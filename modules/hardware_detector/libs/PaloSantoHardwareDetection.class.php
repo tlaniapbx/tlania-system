@@ -35,7 +35,7 @@ class PaloSantoHardwareDetection
         $this->errMsg = '';
     }
 
-    // DAHDI is not packaged for EL10: lsdahdi is only present when it is installed
+    // DAHDI no está empaquetado para EL10: lsdahdi solo está presente cuando se instala
     function isDahdiInstalled()
     {
         return is_executable('/usr/sbin/lsdahdi');
@@ -227,7 +227,7 @@ class PaloSantoHardwareDetection
             return _tr("No telephony hardware support installed");
         }
 
-        // argv only: the options are fixed flags chosen from the form checkboxes
+        // solo argv: las opciones son banderas fijas elegidas a partir de las casillas del formulario
         $command = array('/usr/bin/issabel-helper', 'hardware_detector');
         if ($there_is_sangoma_card == "true") $command[] = '-t';
         if ($there_is_misdn_card == "true") $command[] = '-m';
@@ -269,12 +269,12 @@ class PaloSantoHardwareDetection
     function transferirSpanConfig($pDB)
     {
         $pDB->genQuery('DELETE FROM span_parameter');
-        // No DAHDI configuration (DAHDI is optional on EL10): no spans
+        // Sin configuración DAHDI (DAHDI es opcional en EL10): sin spans
         $lineas = is_readable('/etc/dahdi/system.conf') ? file('/etc/dahdi/system.conf') : FALSE;
         if (!is_array($lineas)) return;
         foreach ($lineas as $sLinea) {
-            // TODO: preserve and restore 'crc4' and 'yellow' parameters
-            // TODO: cross-check id_card with table 'card'
+            // TODO: preservar y restaurar los parámetros 'crc4' y 'yellow'
+            // TODO: cotejar id_card con la tabla 'card'
             $regs = NULL;
             if (preg_match('/^span=(\d+),(\d+),(\d+),(\w+),(\w+)/', $sLinea, $regs)) {
                 // Revisar si este span es un wanpipe

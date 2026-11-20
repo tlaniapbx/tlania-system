@@ -40,7 +40,7 @@ class Applet_TelephonyHardware
             'message'   =>  '(no message)',
         );
 
-        // DAHDI has no EL10 package yet (D6): no tools means no telephony hardware
+        // DAHDI todavía no tiene paquete para EL10 (D6): sin herramientas no hay hardware de telefonía
         $bDahdi = is_executable('/usr/sbin/dahdi_hardware');
         $smarty->assign(array(
             'LABEL_CARD_NOT_FOUND'  =>  $bDahdi ? _tr('Cards no found') : _tr('No telephony hardware detected'),

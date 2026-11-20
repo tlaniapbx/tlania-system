@@ -25,29 +25,29 @@
 */
 
 /*
- * Privileged helper (runs as root through issabel-helper/sudo) for the DHCP
- * server. EL10 edition: ISC dhcpd is not available, the server is Kea
- * DHCPv4 (kea-dhcp4.service, /etc/kea/kea-dhcp4.conf JSON, memfile leases
- * in /var/lib/kea/kea-leases4.csv).
+ * Helper privilegiado (se ejecuta como root mediante issabel-helper/sudo) para el
+ * servidor DHCP. Edición EL10: ISC dhcpd no está disponible, el servidor es Kea
+ * DHCPv4 (kea-dhcp4.service, /etc/kea/kea-dhcp4.conf JSON, concesiones memfile
+ * en /var/lib/kea/kea-leases4.csv).
  *
- * The GUI settings (range, lease time, gateway, DNS, WINS, PXE) are stored
- * in the "user-context" of the generated subnet, so --refresh can rebuild
- * the file after a fixed-IP change. A legacy /etc/dhcp/dhcpd.conf is read
- * once to seed the settings when the Kea file has none.
+ * Los ajustes de la GUI (rango, tiempo de concesión, puerta de enlace, DNS, WINS, PXE) se almacenan
+ * en el "user-context" de la subred generada, de modo que --refresh puede reconstruir
+ * el archivo tras un cambio de IP fija. Un /etc/dhcp/dhcpd.conf heredado se lee
+ * una vez para sembrar los ajustes cuando el archivo de Kea no tiene ninguno.
  *
- *  --dumpconfig            print the stored settings as JSON
- *  --dumpleases            print the Kea lease files (CSV) in load order
- *  --status                print "active" or "inactive"
+ *  --dumpconfig            imprime los ajustes almacenados como JSON
+ *  --dumpleases            imprime los archivos de concesiones de Kea (CSV) en orden de carga
+ *  --status                imprime "active" o "inactive"
  *  --config --ip-start A --ip-end B --lease-time N [--gateway G] [--dns1 D
  *           [--dns2 D]] [--wins W] [--next-server S] [--filename F] [--phonesonly]
- *  --refresh               rebuild the config with the fixed IPs of network.db
- *  --start / --stop        start+enable / stop+disable kea-dhcp4
+ *  --refresh               reconstruye la configuración con las IP fijas de network.db
+ *  --start / --stop        iniciar+habilitar / detener+deshabilitar kea-dhcp4
  */
 
 define('DC_SERVICE', 'kea-dhcp4.service');
 define('DC_LEASE_FILE', '/var/lib/kea/kea-leases4.csv');
 
-// Run main only when executed directly (the test suite includes this file).
+// Ejecutar main solo cuando se ejecuta directamente (la suite de tests incluye este archivo).
 if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) {
     exit(dc_main($_SERVER['argv']));
 }
@@ -59,23 +59,23 @@ function dc_main(array $argv)
     $opt = Console_Getopt::getopt($argv, '', array(
         'dumpconfig',   // Dump DHCP settings (JSON)
         'dumpleases',   // Dump lease files (CSV)
-        'status',       // Print service status
-        'refresh',      // Rewrite configuration from stored settings and network.db
-        'config',       // Configure DHCP options
-        'start',        // Start DHCP service and mark as autostart
-        'stop',         // Stop DHCP service and remove from autostart
+        'status',       // Imprimir el estado del servicio
+        'refresh',      // Reescribir la configuración a partir de los ajustes almacenados y network.db
+        'config',       // Configurar las opciones de DHCP
+        'start',        // Iniciar el servicio DHCP y marcarlo para arranque automático
+        'stop',         // Detener el servicio DHCP y quitarlo del arranque automático
 
-        // DHCP configuration options
-        'ip-start=',    // Start of IP range
-        'ip-end=',      // End of IP range
-        'lease-time=',  // Lease time
+        // Opciones de configuración de DHCP
+        'ip-start=',    // Inicio del rango de IP
+        'ip-end=',      // Fin del rango de IP
+        'lease-time=',  // Tiempo de concesión
         'dns1=',        // DNS 1 (optional)
         'dns2=',        // DNS 2 (optional)
         'gateway=',     // Network gateway (optional)
         'wins=',        // WINS server (optional)
-        'next-server=', // PXE Boot Server
-        'filename=',    // Filename for PXE Boot
-        'phonesonly',   // If specified, restrict DHCP to known phones only
+        'next-server=', // Servidor de arranque PXE
+        'filename=',    // Nombre de archivo para el arranque PXE
+        'phonesonly',   // Si se especifica, restringir DHCP solo a los teléfonos conocidos
     ));
     if (PEAR::isError($opt)) return dc_fail($opt->getMessage()."\n");
     $errors = dc_validate_options($opt[0]);
@@ -108,8 +108,8 @@ function dc_fail($sMsg)
     return 1;
 }
 
-// Paths of external programs and files. Overridable only by code that
-// includes this file (the test suite); never from the command line.
+// Rutas de programas y archivos externos. Solo las puede sobrescribir el código que
+// incluye este archivo (la suite de tests); nunca desde la línea de comandos.
 function dc_path($key)
 {
     static $defaults = array(
@@ -128,8 +128,8 @@ function dc_path($key)
 }
 
 /**
- * Run a program with an argv array (no shell). The first element is a key
- * of dc_path(). Returns array(exit code, stdout, stderr).
+ * Ejecuta un programa con un arreglo argv (sin shell). El primer elemento es una clave
+ * de dc_path(). Devuelve array(código de salida, stdout, stderr).
  */
 function dc_run(array $argv)
 {
@@ -167,7 +167,7 @@ function dc_is_ipv4($s)
         && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
 }
 
-// RFC 952/1123 host label (no dots, no underscore)
+// Etiqueta de host RFC 952/1123 (sin puntos, sin guion bajo)
 function dc_is_host_label($s)
 {
     return is_string($s) && preg_match('/^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/D', $s);
@@ -185,14 +185,14 @@ function dc_is_mac($s)
     return is_string($s) && preg_match('/^[[:xdigit:]]{2}(:[[:xdigit:]]{2}){5}$/D', $s);
 }
 
-// PXE boot file: relative path of safe characters, no ".." component
+// Archivo de arranque PXE: ruta relativa de caracteres seguros, sin componente ".."
 function dc_is_filename($s)
 {
     if (!is_string($s) || !preg_match('|^[A-Za-z0-9][A-Za-z0-9._+/-]{0,127}$|', $s)) return FALSE;
     return !in_array('..', explode('/', $s), TRUE);
 }
 
-// Parse and validate known command-line options. Returns error messages.
+// Analizar y validar las opciones conocidas de la línea de comandos. Devuelve mensajes de error.
 function dc_validate_options(array $options)
 {
     $errors = array();
@@ -230,7 +230,7 @@ function dc_empty_settings()
         'next_server' => NULL, 'filename' => NULL, 'phonesonly' => FALSE);
 }
 
-// Validate a settings array (from options, user-context or legacy file)
+// Validar un arreglo de ajustes (de opciones, user-context o archivo heredado)
 function dc_check_settings(array $s)
 {
     $errors = array();
@@ -245,7 +245,7 @@ function dc_check_settings(array $s)
     return $errors;
 }
 
-// Execute DHCP configuration from command-line options. TRUE on success
+// Ejecutar la configuración de DHCP a partir de las opciones de la línea de comandos. TRUE si tiene éxito
 function dc_action_configuration(array $options)
 {
     $map = array('--ip-start' => 'ip_start', '--ip-end' => 'ip_end', '--lease-time' => 'lease_time',
@@ -260,7 +260,7 @@ function dc_action_configuration(array $options)
     return dc_configure($s);
 }
 
-// IPv4 addresses of the non-loopback interfaces (`ip -j addr show`)
+// Direcciones IPv4 de las interfaces que no son loopback (`ip -j addr show`)
 function dc_list_ip_addresses()
 {
     $list = array();
@@ -296,7 +296,7 @@ function dc_in_subnet($ip, array $iface)
     return (ip2long($ip) & $mask) == ip2long($iface['network']);
 }
 
-// Fixed IPs from network.db (dhcp_by_mac module)
+// IP fijas de network.db (módulo dhcp_by_mac)
 function dc_load_reservations()
 {
     $sDb = dc_path('network_db');
@@ -315,7 +315,7 @@ function dc_load_reservations()
 // Known phone MAC prefixes (endpointconfig database)
 function dc_load_phone_prefixes()
 {
-    $sMysqlRootPass = NULL; // no built-in fallback password
+    $sMysqlRootPass = NULL; // sin contraseña alternativa integrada
     $sConf = dc_path('issabel_conf');
     if (is_readable($sConf)) foreach (file($sConf) as $s) {
         $regs = NULL;
@@ -326,7 +326,7 @@ function dc_load_phone_prefixes()
     }
     if ($sMysqlRootPass === NULL) {
         fprintf(STDERR, "WARN: no MariaDB root password in %s, phone MAC prefixes not loaded\n", $sConf);
-        return NULL; // same as a database error
+        return NULL; // igual que un error de base de datos
     }
     try {
         $conn = new PDO('mysql:host=localhost;dbname=endpointconfig', 'root', $sMysqlRootPass);
@@ -340,16 +340,16 @@ function dc_load_phone_prefixes()
 }
 
 /**
- * Build the Kea DHCPv4 configuration (as a PHP array for json_encode).
+ * Construye la configuración de Kea DHCPv4 (como arreglo PHP para json_encode).
  *
- * @param array $s          validated settings (dc_empty_settings() keys)
- * @param array $iface      interface whose subnet holds the range
- * @param array $reservations rows hostname/ipaddress/macaddress
- * @param array $phonePrefixes MAC prefixes "00:04:f2" (phonesonly)
- * @param string $sDomain   domain of the server hostname ('' if none)
- * @param int $iTzOffset    seconds east of UTC (DHCP option 2)
- * @param array $warnings   receives messages for skipped entries
- * @return array|NULL       NULL when phonesonly has no valid MAC prefix
+ * @param array $s          ajustes validados (claves de dc_empty_settings())
+ * @param array $iface      interfaz cuya subred contiene el rango
+ * @param array $reservations filas hostname/ipaddress/macaddress
+ * @param array $phonePrefixes prefijos MAC "00:04:f2" (phonesonly)
+ * @param string $sDomain   dominio del nombre de host del servidor ('' si no hay)
+ * @param int $iTzOffset    segundos al este de UTC (opción 2 de DHCP)
+ * @param array $warnings   recibe los mensajes de las entradas omitidas
+ * @return array|NULL       NULL cuando phonesonly no tiene ningún prefijo MAC válido
  */
 function dc_build_kea_config(array $s, array $iface, array $reservations, array $phonePrefixes,
     $sDomain, $iTzOffset, &$warnings)
@@ -372,7 +372,7 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
     $options[] = array('name' => 'time-offset', 'data' => (string)(int)$iTzOffset);
     $options[] = array('name' => 'ntp-servers', 'data' => $sServer);
     $options[] = array('name' => 'tftp-server-name', 'data' => $sServer);
-    // Tells Cisco phones the address of the TFTP server
+    // Indica a los teléfonos Cisco la dirección del servidor TFTP
     $options[] = array('name' => 'cisco-tftp-server', 'data' => $sServer);
 
     $hosts = array();
@@ -400,7 +400,7 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
             }
         }
         if (count($tests) == 0) {
-            // fail closed: never fall back to a pool open to every client
+            // fallar de forma cerrada: nunca recurrir a un pool abierto a todos los clientes
             $warnings[] = 'phones only: no valid phone MAC prefix (endpoint configurator), configuration refused';
             return NULL;
         }
@@ -442,8 +442,8 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
 }
 
 /**
- * Write the configuration: temporary file next to the target, checked with
- * `kea-dhcp4 -t`, then renamed over the target. TRUE on success.
+ * Escribe la configuración: archivo temporal junto al destino, comprobado con
+ * `kea-dhcp4 -t` y luego renombrado sobre el destino. TRUE si tiene éxito.
  */
 function dc_write_config(array $config)
 {
@@ -493,7 +493,7 @@ function dc_write_config(array $config)
     return TRUE;
 }
 
-// Build and install the configuration for the given settings. TRUE on success
+// Construir e instalar la configuración para los ajustes dados. TRUE si tiene éxito
 function dc_configure(array $s)
 {
     $errors = dc_check_settings($s);
@@ -502,8 +502,8 @@ function dc_configure(array $s)
         return FALSE;
     }
 
-    /* There might be multiple interfaces on the machine. The configuration
-     * is built with the subnet of the interface that contains the range */
+    /* Puede haber varias interfaces en la máquina. La configuración
+     * se construye con la subred de la interfaz que contiene el rango */
     $iface = NULL;
     foreach (dc_list_ip_addresses() as $a) {
         if (dc_in_subnet($s['ip_start'], $a) && dc_in_subnet($s['ip_end'], $a)) { $iface = $a; break; }
@@ -521,7 +521,7 @@ function dc_configure(array $s)
         if (is_null($prefixes)) return FALSE;
     }
 
-    // Domain of the server hostname
+    // Dominio del nombre de host del servidor
     $sHostname = is_readable(dc_path('hostname')) ? trim(file_get_contents(dc_path('hostname'))) : '';
     $partes = explode('.', $sHostname, 2);
     $sDomain = (count($partes) == 2) ? $partes[1] : '';
@@ -535,7 +535,7 @@ function dc_configure(array $s)
     }
     if (!dc_write_config($config)) return FALSE;
 
-    // Restart the service for changes to take effect
+    // Reiniciar el servicio para que los cambios surtan efecto
     if (dc_is_active()) {
         list($ret, , $err) = dc_run(array('systemctl', 'restart', DC_SERVICE));
         if ($ret != 0) {
@@ -547,8 +547,8 @@ function dc_configure(array $s)
 }
 
 /**
- * Parse a legacy ISC dhcpd.conf generated by older Issabel versions into
- * settings. Returns NULL when no usable range is found.
+ * Analiza un dhcpd.conf de ISC heredado generado por versiones anteriores de Issabel y lo convierte en
+ * ajustes. Devuelve NULL cuando no se encuentra un rango utilizable.
  */
 function dc_parse_legacy_dhcpd($sText)
 {
@@ -588,7 +588,7 @@ function dc_parse_legacy_dhcpd($sText)
     return $s;
 }
 
-// Settings stored in the Kea configuration, or seeded from legacy dhcpd.conf
+// Ajustes almacenados en la configuración de Kea, o sembrados desde el dhcpd.conf heredado
 function dc_read_settings()
 {
     $sPath = dc_path('kea_conf');
@@ -614,7 +614,7 @@ function dc_read_settings()
     return NULL;
 }
 
-// Dump settings as JSON for the GUI
+// Volcar los ajustes como JSON para la GUI
 function dc_action_dumpconfig()
 {
     $s = dc_read_settings();
@@ -626,7 +626,7 @@ function dc_action_dumpconfig()
     return TRUE;
 }
 
-// Dump the lease files in the order Kea loads them (.2, .1, current)
+// Volcar los archivos de concesiones en el orden en que Kea los carga (.2, .1, actual)
 function dc_action_dumpleases()
 {
     $base = dc_path('kea_lease_dir').'/'.basename(DC_LEASE_FILE);
@@ -636,26 +636,26 @@ function dc_action_dumpleases()
     return TRUE;
 }
 
-// Rebuild the configuration with the current fixed IPs. TRUE on success
+// Reconstruir la configuración con las IP fijas actuales. TRUE si tiene éxito
 function dc_action_refresh()
 {
     $s = dc_read_settings();
     if (is_null($s)) {
-        // Fixed IPs are stored in network.db and applied once DHCP is configured
+        // Las IP fijas se almacenan en network.db y se aplican una vez configurado DHCP
         fwrite(STDERR, "NOTICE: DHCP server not configured yet, nothing to refresh\n");
         return TRUE;
     }
     return dc_configure($s);
 }
 
-// Check whether DHCP is running
+// Comprobar si DHCP se está ejecutando
 function dc_is_active()
 {
     list($ret) = dc_run(array('systemctl', 'is-active', '--quiet', DC_SERVICE));
     return ($ret == 0);
 }
 
-// Starts DHCP and marks it for autostart. Returns TRUE on success.
+// Inicia DHCP y lo marca para arranque automático. Devuelve TRUE si tiene éxito.
 function dc_action_start()
 {
     if (!dc_is_active()) {
@@ -667,7 +667,7 @@ function dc_action_start()
     return TRUE;
 }
 
-// Stops DHCP and removes it from autostart. Returns TRUE on success
+// Detiene DHCP y lo quita del arranque automático. Devuelve TRUE si tiene éxito
 function dc_action_stop()
 {
     if (dc_is_active()) {

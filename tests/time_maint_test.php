@@ -1,15 +1,15 @@
 <?php
 /*
- * Tests for the time/maintenance unit of issabel-system: the privileged
- * helpers dateconfig, rchkconfig, ryum, repoconfig and betachannel, and the
- * time_config, shutdown, currency and applet_admin modules.
+ * Pruebas de la unidad de hora/mantenimiento de issabel-system: los helpers
+ * privilegiados dateconfig, rchkconfig, ryum, repoconfig y betachannel, y los
+ * módulos time_config, shutdown, currency y applet_admin.
  *
- * The helpers run as root through issabel-helper and call absolute binary
- * paths (/usr/bin/timedatectl, /usr/bin/systemctl, /usr/bin/dnf ...). Each
- * test copies the helper into a scratch directory, points those paths at a
- * stub that records its argv, and runs the copy with the PHP CLI.
+ * Los helpers se ejecutan como root mediante issabel-helper y llaman a rutas absolutas de binarios
+ * (/usr/bin/timedatectl, /usr/bin/systemctl, /usr/bin/dnf ...). Cada
+ * prueba copia el helper a un directorio temporal, apunta esas rutas a un
+ * stub que registra su argv y ejecuta la copia con el PHP CLI.
  *
- * Usage: php tests/time_maint_test.php   (exit status 1 on any FAIL)
+ * Uso: php tests/time_maint_test.php   (código de salida 1 ante cualquier FAIL)
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -41,7 +41,7 @@ function rmTree($path)
     rmdir($path);
 }
 
-/* A sandbox: stub binaries that log their argv, plus a copy of a helper. */
+/* Un sandbox: binarios stub que registran su argv, más una copia de un helper. */
 class Sandbox
 {
     public $dir;
@@ -73,7 +73,7 @@ class Sandbox
     function stubOutput($name, $out) { file_put_contents("$this->dir/bin/$name.out", $out); }
     function stubExit($name, $rc) { file_put_contents("$this->dir/bin/$name.rc", "$rc"); }
 
-    // Copy a helper replacing quoted literal paths
+    // Copiar un helper reemplazando las rutas literales entre comillas
     function helper($src, array $replace)
     {
         $code = file_get_contents($src);
@@ -101,7 +101,7 @@ class Sandbox
     function reset() { if (file_exists($this->log)) unlink($this->log); }
 }
 
-// Run a PHP script with argv; returns array(rc, stdout, stderr)
+// Ejecuta un script PHP con argv; devuelve array(rc, stdout, stderr)
 function runPhp($script, array $args)
 {
     $cmd = array_merge(array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stderr', $script), $args);
@@ -167,8 +167,8 @@ ok($calls === array(
         array('timedatectl', 'set-time', '2026-03-04 05:06:07')),
     'dateconfig --datetime: records the NTP state, set-ntp false then set-time');
 
-/* set-time fails: the previous NTP state comes back (live run: chronyd was
- * left disabled). The stub prints $NTP_STATE for "show" and fails set-time. */
+/* set-time falla: vuelve el estado previo de NTP (en la ejecución en vivo chronyd quedó
+ * deshabilitado). El stub imprime $NTP_STATE para "show" y hace fallar set-time. */
 $tdStub = "$sb->dir/bin/timedatectl";
 $tdOrig = file_get_contents($tdStub);
 file_put_contents($tdStub, "#!/bin/bash\n".
@@ -179,8 +179,8 @@ foreach (array('yes' => TRUE, 'no' => FALSE, '' => TRUE) as $state => $restore) 
     putenv("NTP_STATE=$state");
     list($rc, $out, $err) = runPhp($dc, array('--datetime', '2026-03-04 05:06:07'));
     $calls = $sb->calls();
-    // NTP already "no": set-ntp false is not called (it would disable an
-    // enabled but not running chronyd), so nothing needs restoring
+    // NTP ya "no": no se llama a set-ntp false (deshabilitaría un
+    // chronyd habilitado pero que no se está ejecutando), por lo que no hace falta restaurar nada
     $expected = array(array('timedatectl', 'show', '-p', 'NTP', '--value'));
     if ($restore) $expected[] = array('timedatectl', 'set-ntp', 'false');
     $expected[] = array('timedatectl', 'set-time', '2026-03-04 05:06:07');
@@ -322,9 +322,9 @@ list($rc, $out, $err) = runPhp($bc, array('--status'));
 ok($rc === 0 && trim($out) === 'disabled', 'betachannel --status: unknown repo reads as disabled');
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc !== 0 && strpos($err, 'not configured') !== FALSE, 'betachannel --enable: a repository that does not exist is reported');
-/* EL10: the Issabel EL8 repositories (issabel-cinco-beta) are no longer
- * installed; disabling a repository that does not exist is already the
- * requested state, not an error (the GUI "save" failed on a real server). */
+/* EL10: los repositorios EL8 de Issabel (issabel-cinco-beta) ya no están
+ * instalados; deshabilitar un repositorio que no existe ya es el
+ * estado solicitado, no un error (el "guardar" de la GUI fallaba en un servidor real). */
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
 ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta')),
@@ -334,7 +334,7 @@ list($rc, $out, $err) = runPhp($bc, array());
 ok($rc !== 0 && $sb->calls() === array(), 'betachannel without action is rejected');
 
 /* ------------------------------------------------------------------ */
-/* modules (functions only; the GUI is covered by the live run)        */
+/* módulos (solo funciones; la GUI se cubre con la ejecución en vivo)        */
 /* ------------------------------------------------------------------ */
 $stubLibs = "$SCRATCH/libs-stub";
 mkdir("$stubLibs/libs", 0700, TRUE);
@@ -343,8 +343,8 @@ foreach (array('misc.lib.php', 'paloSantoForm.class.php', 'paloSantoGrid.class.p
 }
 set_include_path($stubLibs.PATH_SEPARATOR.get_include_path());
 
-// Modules define functions with the same names (_moduleContent, getAction,
-// createFieldForm): load each one in its own PHP process.
+// Los módulos definen funciones con los mismos nombres (_moduleContent, getAction,
+// createFieldForm): cargar cada uno en su propio proceso PHP
 function runModuleCheck($code)
 {
     global $SCRATCH, $stubLibs, $REPO;

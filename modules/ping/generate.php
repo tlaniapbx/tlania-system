@@ -42,7 +42,7 @@ if (is_null($cmd)) {
     exit;
 }
 
-// argv array: no shell, fixed options, host after "--"
+// arreglo argv: sin shell, opciones fijas, host tras "--"
 $pipes = NULL;
 $proc = proc_open($cmd, array(
     0 => array('file', '/dev/null', 'r'),

@@ -1,20 +1,20 @@
 <?php
 /*
- * Tests for the EL10 network/DHCP port of the system module:
+ * Pruebas del port a EL10 de red/DHCP del módulo system:
  *  - setup/usr/share/issabel/privileged/netconfig   (nmcli/hostnamectl)
  *  - setup/usr/share/issabel/privileged/dhcpconfig  (Kea DHCPv4)
  *  - setup/paloSantoNetwork.class.php                (ip -j / nmcli readers)
- *  - modules/dhcp_clientlist lease CSV parser
- *  - modules/ping command builder
+ *  - modules/dhcp_clientlist: analizador del CSV de concesiones
+ *  - modules/ping: constructor de comandos
  *
- * External commands are replaced by a stub that logs its argv (JSON, one
- * call per line) and answers from a fixture map keyed by the joined argv.
- * Run: php tests/network_dhcp_test.php   (exit 1 on any failure)
+ * Los comandos externos se reemplazan por un stub que registra su argv (JSON, una
+ * llamada por línea) y responde desde un mapa de fixtures indexado por el argv unido.
+ * Ejecutar: php tests/network_dhcp_test.php   (código de salida 1 ante cualquier fallo)
  */
 error_reporting(E_ALL);
 ini_set('display_errors', '1');
 set_error_handler(function ($no, $str, $file, $line) {
-    if (!(error_reporting() & $no)) return FALSE;   // @-suppressed
+    if (!(error_reporting() & $no)) return FALSE;   // silenciado con @
     throw new ErrorException($str, 0, $no, $file, $line);
 });
 
@@ -89,7 +89,7 @@ function called(array $argv)
 }
 function load_helper($path)
 {
-    // Helpers start with a #! line; swallow it when included.
+    // Los helpers empiezan con una línea #!; descartarla al incluirlos.
     ob_start();
     require_once $path;
     ob_end_clean();
@@ -154,7 +154,7 @@ try {
 }
 
 if (function_exists('nc_action_ifconf')) {
-    // Validation of hostile input
+    // Validación de entrada hostil
     $bad = array(
         array(array('--device', 'eth0;reboot')),
         array(array('--device', '-eth0')),
@@ -183,7 +183,7 @@ if (function_exists('nc_action_ifconf')) {
         'ifconf static: nmcli connection modify uuid ipv4.method manual ipv4.addresses ip/prefix');
     check(called(array('nmcli', 'connection', 'up', 'uuid', $U0)), 'ifconf static: nmcli connection up uuid');
 
-    // DHCP interface (profile bound by interface-name, not active)
+    // Interfaz DHCP (perfil enlazado por interface-name, no activo)
     fixtures($baseFx);
     $ok = nc_action_ifconf(array('device' => 'eth1', 'bootproto' => 'dhcp'));
     check($ok === TRUE, 'ifconf dhcp returns TRUE');
@@ -191,14 +191,14 @@ if (function_exists('nc_action_ifconf')) {
         'ifconf dhcp: nmcli connection modify ipv4.method auto, clears addresses/gateway');
     check(called(array('nmcli', 'connection', 'up', 'uuid', $U1)), 'ifconf dhcp: connection up');
 
-    // Device not present in `ip -j link show` is refused, nmcli never modifies
+    // Un dispositivo ausente en `ip -j link show` se rechaza, nmcli nunca modifica
     fixtures($baseFx);
     $ok = nc_action_ifconf(array('device' => 'eth9', 'bootproto' => 'dhcp'));
     $mod = FALSE;
     foreach (calls() as $c) if ($c[0] == 'nmcli' && isset($c[2]) && $c[2] == 'modify') $mod = TRUE;
     check($ok === FALSE && !$mod, 'ifconf refuses unknown device eth9');
 
-    // Device without profile: a profile is created
+    // Dispositivo sin perfil: se crea un perfil
     $fx = $baseFx;
     $fx['nmcli -t -e yes -f NAME,UUID,TYPE,DEVICE connection show'] = "lo:33333333-3333-3333-3333-333333333333:loopback:lo\n";
     $fx['nmcli -t -e yes -f NAME,UUID,TYPE,DEVICE connection show '] = '';
@@ -228,7 +228,7 @@ if (function_exists('nc_action_ifconf')) {
     check($noResolv, 'genconf: no NetworkManager/network.service restart');
     check(count(glob("$etc/.*.tmp*")) == 0, 'genconf: no temp files left in /etc');
 
-    // genconf on a DHCP profile: DNS overrides auto DNS, gateway is left to DHCP
+    // genconf sobre un perfil DHCP: el DNS sustituye al DNS automático, la puerta de enlace se deja a DHCP
     fixtures($baseFx);
     $ok = nc_action_genconf(array('gateway' => '192.168.1.1', 'gateway-dev' => 'eth1', 'dns1' => '9.9.9.9'));
     check($ok === TRUE && called(array('nmcli', 'connection', 'modify', 'uuid', $U1, 'ipv4.dns', '9.9.9.9', 'ipv4.ignore-auto-dns', 'yes')),
@@ -333,8 +333,8 @@ if (function_exists('dc_build_kea_config')) {
         && $d['client-classes'][0]['test'] == 'substring(pkt4.mac,0,3) == 0x0004f2 or substring(pkt4.mac,0,3) == 0x001565'
         && $d['subnet4'][0]['pools'][0]['client-classes'] == array('issabel-known-phones'),
         'kea: phonesonly builds a validated MAC-prefix client class');
-    // phones only with no valid prefix must not fall back to a pool open to
-    // every client: no configuration is built (fail closed)
+    // solo teléfonos sin ningún prefijo válido no debe recurrir a un pool abierto a
+    // todos los clientes: no se construye ninguna configuración (fallar de forma cerrada)
     $cfg = dc_build_kea_config($settings, $iface, array(), array('zz:zz:zz', 'bad'), 'example.com', 0, $warn);
     check(is_null($cfg), 'kea: phonesonly without a valid MAC prefix builds no configuration');
     $cfg = dc_build_kea_config($settings, $iface, array(), array(), 'example.com', 0, $warn);
@@ -353,7 +353,7 @@ if (function_exists('dc_build_kea_config')) {
         check(count(dc_validate_options($b)) > 0, 'dhcpconfig rejects '.$b[0][0].'='.json_encode($b[0][1]));
     }
 
-    // Legacy dhcpd.conf migration parser
+    // Migración del dhcpd.conf heredado: analizador
     $legacy = "subnet 192.168.1.0 netmask 255.255.255.0 {\n\toption routers\t\t\t192.168.1.1;\n".
         "\toption domain-name-servers\t8.8.8.8, 1.1.1.1;\n\toption netbios-name-servers\t192.168.1.5;\n".
         "\tnext-server\t192.168.1.10;\n\tfilename\t\"syslinux/pxelinux.0\";\n".
@@ -365,7 +365,7 @@ if (function_exists('dc_build_kea_config')) {
         'next_server' => '192.168.1.10', 'filename' => 'syslinux/pxelinux.0', 'phonesonly' => TRUE),
         'legacy dhcpd.conf parsed into settings (incl. both DNS and quoted filename)');
 
-    // End-to-end configure: validation passes -> file replaced, inactive service not restarted
+    // Configuración de extremo a extremo: la validación pasa -> archivo reemplazado, servicio inactivo no reiniciado
     $db = new PDO('sqlite:'.$GLOBALS['ISSABEL_PRIV_PATHS']['network_db']);
     $db->exec('CREATE TABLE dhcp_conf (id INTEGER PRIMARY KEY, hostname TEXT, ipaddress TEXT, macaddress TEXT)');
     $db->exec("INSERT INTO dhcp_conf (hostname, ipaddress, macaddress) VALUES ('phone-101', '192.168.1.50', '00:04:f2:aa:bb:cc')");
@@ -388,11 +388,11 @@ if (function_exists('dc_build_kea_config')) {
     check(!called(array('systemctl', 'restart', 'kea-dhcp4.service')), 'configure: inactive service not restarted');
     check(count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0, 'configure: no temp file left');
 
-    // Settings round-trip through dumpconfig
+    // Ida y vuelta de los ajustes mediante dumpconfig
     $dump = dc_read_settings();
     check(is_array($dump) && $dump['ip_start'] == '192.168.1.100' && $dump['wins'] == '192.168.1.5', 'dumpconfig: settings read back from kea user-context');
 
-    // Kea rejects the config -> previous file kept, error reported
+    // Kea rechaza la configuración -> se conserva el archivo anterior, se informa el error
     $before = file_get_contents($kc);
     fixtures($fx);
     $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4-fail";
@@ -403,7 +403,7 @@ if (function_exists('dc_build_kea_config')) {
         'configure: invalid config (kea-dhcp4 -t rc 1) leaves the old file untouched');
     $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
 
-    // Active service is restarted
+    // El servicio activo se reinicia
     $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
     fixtures($fx);
     dc_configure($s2);

@@ -23,7 +23,7 @@
 */
 global $arrConf;
 // paloSantoTrunk.class.php comes from issabel-reports, which is not ported to
-// EL10 yet: without it the trunks are read straight from the trunks table.
+// EL10 todavía: sin él, las troncales se leen directamente de la tabla trunks.
 if (is_file("{$arrConf['basePath']}/libs/paloSantoTrunk.class.php"))
     require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
 require_once "/var/lib/asterisk/agi-bin/phpagi-asmanager.php";
@@ -190,10 +190,10 @@ class Applet_CommunicationActivity
         $arrActivity["pjsip"]["trunk_registry"]["ok"]=0;
         $arrActivity["pjsip"]["trunk_registry"]["no_ok"]=0;
  
-        //1.- get all trunk in asterisk
+        //1.- obtener todas las troncales en asterisk
         $arrTrunks = $this->_getAll_Trunk();
-        /* 2.- get sip peers. chan_sip is gone from Asterisk 21+ and chan_iax2
-         * may be unloaded: a failing command just leaves its counters at 0. */
+        /* 2.- obtener los peers sip. chan_sip ya no existe desde Asterisk 21+ y chan_iax2
+         * puede estar descargado: un comando que falla simplemente deja sus contadores en 0. */
         $r = $astman->Command('sip show peers');
         $data = (isset($r['Response']) && $r['Response'] != 'Error' && isset($r['data'])) ? $r['data'] : '';
         foreach (explode("\n", $data) as $line) {
@@ -221,7 +221,7 @@ class Applet_CommunicationActivity
             }
         }
 
-        //3.- get iax peers
+        //3.- obtener los peers iax
         $r = $astman->Command('iax2 show peers');
         $data = (isset($r['Response']) && $r['Response'] != 'Error' && isset($r['data'])) ? $r['data'] : '';
         foreach (explode("\n", $data) as $line) {
@@ -248,7 +248,7 @@ class Applet_CommunicationActivity
             }
         }
 
-        // 4.- get pjsip
+        // 4.- obtener pjsip
         $r = $astman->Command('pjsip show registrations');
         if (!isset($r['Response']) || $r['Response'] == 'Error') {
             $this->errMsg = _tr('(internal) failed to run ami:pjsip show registrations').print_r($r, TRUE);
@@ -346,9 +346,9 @@ class Applet_CommunicationActivity
         return $trunks;
     }
 
-    /* Fallback for getTrunks() (issabel-reports) on IssabelPBX 2.6+ databases:
-     * same "TECH/channelid" values, ZAP mapped to DAHDI and the AMP:, CUSTOM/
-     * and $OUTNUM$@ markers removed. */
+    /* Alternativa para getTrunks() (issabel-reports) en bases de datos de IssabelPBX 2.6+:
+     * los mismos valores "TECH/channelid", con ZAP asignado a DAHDI y los marcadores AMP:, CUSTOM/
+     * y $OUTNUM$@ eliminados. */
     private function _readTrunkTable($pDB)
     {
         $rows = $pDB->fetchTable(
@@ -398,7 +398,7 @@ class Applet_CommunicationActivity
         foreach ($lineas as $s) {
             $regs = NULL;
             if (preg_match('/^([\w.@-]+):(.+)$/', trim($s), $regs)) {
-                // EL10 uses predictable names (ens3, enp0s3, eno1), not only eth*
+                // EL10 usa nombres predecibles (ens3, enp0s3, eno1), no solo eth*
                 if (DashboardHelper::isTrafficInterface($regs[1])) {
                     $campos = preg_split('/\s+/', trim($regs[2]));
                     $muestra['interface'][$regs[1]] = array(

@@ -1,17 +1,17 @@
 <?php
 /*
- * Tests for the dashboard applets and the hdmodelreport/dirspacereport
- * privileged helpers (EL10 + PHP 8.5 port).
+ * Pruebas de los applets del dashboard y de los helpers privilegiados
+ * hdmodelreport/dirspacereport (port a EL10 + PHP 8.5).
  *
- * Usage: php tests/dashboard_test.php
- * Prints PASS/FAIL per check and exits 1 when any check fails. External
- * commands (lsblk, hdparm, systemctl, du, df) are replaced by stubs placed
- * first on PATH that record their argv. All scratch state lives in a
- * mktemp-style directory outside the repository and is removed at the end.
+ * Uso: php tests/dashboard_test.php
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. Los comandos
+ * externos (lsblk, hdparm, systemctl, du, df) se reemplazan por stubs colocados
+ * primero en el PATH que registran su argv. Todo el estado temporal vive en un
+ * directorio tipo mktemp fuera del repositorio y se elimina al final.
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
-// Buffer output so applets may still send header() like under php-fpm.
+// Almacenar la salida en búfer para que los applets aún puedan enviar header() como bajo php-fpm.
 ob_start();
 
 $REPO = dirname(__DIR__);
@@ -30,10 +30,10 @@ function check($name, $cond, $detail = '')
     }
 }
 
-// Every PHP warning/deprecation raised by code under test is a failure.
+// Toda advertencia/obsolescencia de PHP lanzada por el código bajo prueba es un fallo.
 $phpErrors = array();
 set_error_handler(function ($no, $str, $file, $line) use (&$phpErrors) {
-    if (!(error_reporting() & $no)) return TRUE;    // @-silenced
+    if (!(error_reporting() & $no)) return TRUE;    // silenciado con @
     $phpErrors[] = "$str at $file:$line";
     return TRUE;
 });
@@ -45,8 +45,8 @@ $BIN = "$TMP/bin";
 mkdir($BIN);
 $ARGVLOG = "$TMP/argv.log";
 
-/* Stub: records "name arg1 arg2 ..." (args joined by \x1f) and prints the
- * content of $TMP/out.<name>.<args-joined-by-_> or $TMP/out.<name>. */
+/* Stub: registra "name arg1 arg2 ..." (args unidos por \x1f) e imprime el
+ * contenido de $TMP/out.<name>.<args-unidos-por-_> o $TMP/out.<name>. */
 function make_stub($name, $script = NULL)
 {
     global $BIN, $ARGVLOG, $TMP;
@@ -98,7 +98,7 @@ function rrmdir($d)
 }
 
 /* ---------------------------------------------------------------------
- * Static checks: no backticks, no strftime, ext-imap calls guarded.
+ * Comprobaciones estáticas: sin acentos graves, sin strftime, llamadas a ext-imap protegidas.
  * ------------------------------------------------------------------- */
 $phpFiles = array("$PRIV/hdmodelreport", "$PRIV/dirspacereport");
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
@@ -122,7 +122,7 @@ foreach (array("$PRIV/hdmodelreport", "$PRIV/dirspacereport") as $f) {
 }
 
 /* ---------------------------------------------------------------------
- * hdmodelreport: lsblk JSON with nvme, virtio and sata disks.
+ * hdmodelreport: JSON de lsblk con discos nvme, virtio y sata.
  * ------------------------------------------------------------------- */
 $lsblk = array('blockdevices' => array(
     array('name' => '/dev/nvme0n1', 'model' => 'Samsung SSD 980 1TB   ', 'size' => '931.5G', 'type' => 'disk', 'tran' => 'nvme',
@@ -177,7 +177,7 @@ $calls = argv_calls('hdparm');
 check('hdmodelreport: hdparm only for the ATA disk lacking a model',
     $calls == array(array('hdparm', '-i', '/dev/sda')), json_encode($calls));
 
-// hdparm not installed: still works, sda simply has no model.
+// hdparm no instalado: sigue funcionando, sda simplemente no tiene modelo.
 unlink("$BIN/hdparm");
 @unlink($ARGVLOG);
 list($rc, $out, $err) = run_helper("$PRIV/hdmodelreport");
@@ -186,13 +186,13 @@ check('hdmodelreport without hdparm: exit 0 and clean', $rc == 0 && trim($err) =
 check('hdmodelreport without hdparm: other disks still reported', in_array('/dev/sdb ST2000DM001', $lines)
     && !preg_grep('|^/dev/sda |', $lines), $out);
 
-// lsblk missing entirely: empty report, no crash.
+// lsblk ausente por completo: reporte vacío, sin fallo.
 unlink("$BIN/lsblk");
 list($rc, $out, $err) = run_helper("$PRIV/hdmodelreport", FALSE);
 check('hdmodelreport without lsblk: no PHP warnings', strpos($err, 'Warning') === FALSE && strpos($err, 'Deprecated') === FALSE, $err);
 
 /* ---------------------------------------------------------------------
- * dirspacereport: du/df argv only, fixed directories.
+ * dirspacereport: du/df solo con argv, directorios fijos.
  * ------------------------------------------------------------------- */
 file_put_contents("$TMP/out.du", "1.2G\t/somewhere\n");
 file_put_contents("$TMP/out.df", " Avail\n  30G\n");
@@ -217,11 +217,11 @@ if (!is_dir('/var/spool/imap'))
         && !in_array(array('du', '-sh', '--', '/var/spool/imap'), $du), $out);
 
 /* ---------------------------------------------------------------------
- * Applet test harness: minimal framework stubs.
+ * Arnés de pruebas de applets: stubs mínimos del framework.
  * ------------------------------------------------------------------- */
 $INC = "$TMP/inc";
 mkdir("$INC/libs", 0700, TRUE);
-// Former JpGraph library: an applet that still loads it records a call.
+// Antigua biblioteca JpGraph: un applet que todavía la carga registra una llamada.
 file_put_contents("$INC/libs/paloSantoGraphImage.lib.php",
     "<?php\nfunction displayGraphResult(\$r) { \$GLOBALS['graphDrawn'][] = \$r; }\n");
 file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
@@ -262,8 +262,8 @@ $_SERVER['SCRIPT_FILENAME'] = "$TMP/index.php";
 require_once "$DASH/libs/DashboardHelper.class.php";
 
 /* ---------------------------------------------------------------------
- * ProcessesStatus: service status via systemctl argv, optional services
- * hidden when not installed.
+ * ProcessesStatus: estado de servicios mediante argv de systemctl, servicios opcionales
+ * ocultos cuando no están instalados.
  * ------------------------------------------------------------------- */
 $UNITS = "$TMP/units";
 mkdir($UNITS);
@@ -308,19 +308,19 @@ check('ProcessesStatus: systemctl is-active argv with fixed unit names',
 check('ProcessesStatus: no pidof/service calls', count(argv_calls('pidof')) == 0);
 $_SESSION['issabel_user'] = 'admin';
 
-// Uninstalled core service reports Not_exists.
+// Un servicio del núcleo no instalado informa Not_exists.
 unlink("$UNITS/postfix.service");
 $services = $m->invoke(new Applet_ProcessesStatus());
 check('ProcessesStatus: core service without unit file is Not_exists', $services['Postfix']['status_service'] == 'Not_exists',
     json_encode($services['Postfix']));
 
-// Control: invalid service rejected before any command runs.
+// Control: un servicio inválido se rechaza antes de ejecutar cualquier comando.
 @unlink($ARGVLOG);
 $_REQUEST = array('process' => 'asterisk; id');
 $r = json_decode($ps->handleJSON_processcontrol_start(NULL, 'dashboard', array()), TRUE);
 check('ProcessesStatus: control rejects unknown service', $r['status'] == 'error' && !file_exists($ARGVLOG), json_encode($r));
 
-// Control: start goes through sudo + service generic-cloexec as argv.
+// Control: start pasa por sudo + service generic-cloexec como argv.
 make_stub('sudo');
 @unlink($ARGVLOG);
 $_REQUEST = array('process' => 'Asterisk');
@@ -331,7 +331,7 @@ check('ProcessesStatus: restart via sudo service generic-cloexec argv',
     json_encode(array($r, $calls)));
 
 /* ---------------------------------------------------------------------
- * System / Emails applets without ext-imap.
+ * Applets System / Emails sin ext-imap.
  * ------------------------------------------------------------------- */
 if (!function_exists('imap_open')) {
     require_once "$DASH/applets/Emails/index.php";
@@ -348,7 +348,7 @@ if (!function_exists('imap_open')) {
 }
 
 /* ---------------------------------------------------------------------
- * Faxes / Calendar degrade when their databases are not installed.
+ * Faxes / Calendar degradan cuando sus bases de datos no están instaladas.
  * ------------------------------------------------------------------- */
 require_once "$DASH/applets/Faxes/index.php";
 $GLOBALS['paloDBOpened'] = array();
@@ -363,10 +363,10 @@ check('Calendar: calendar.db absent shows no events, no db opened', $r['status']
     && !preg_grep('/calendar\.db/', $GLOBALS['paloDBOpened']), json_encode(array($r, $GLOBALS['paloDBOpened'])));
 
 /* ---------------------------------------------------------------------
- * No JpGraph (EL10: php-jpgraph only in the el8 repository, QPL, not
- * maintained for PHP 8). The dashboard graphs are drawn in the browser
- * (JustGage gauges, flot performance graph) from JSON data; the dead
- * server-side gauge endpoints are gone. CommunicationActivity without
+ * Sin JpGraph (EL10: php-jpgraph solo en el repositorio el8, QPL, sin
+ * mantenimiento para PHP 8). Las gráficas del dashboard se dibujan en el navegador
+ * (medidores JustGage, gráfica de rendimiento flot) a partir de datos JSON; los
+ * endpoints de medidores del lado servidor, ya muertos, se eliminaron. CommunicationActivity sin
  * issabel-reports.
  * ------------------------------------------------------------------- */
 $jpgraphRefs = array();
@@ -396,7 +396,7 @@ foreach ($sm->vars['part'] as $p)
 $tpl = file_get_contents("$DASH/applets/HardDrives/tpl/harddrives.tpl");
 check('HardDrives: template draws the gauge in the browser, no graph image', strpos($tpl, 'new JustGage(') !== FALSE
     && strpos($tpl, 'graphic') === FALSE);
-// Gauge data endpoint polled by SystemResources/js/javascript.js
+// Endpoint de datos del medidor consultado por SystemResources/js/javascript.js
 $_SESSION['dashboard']['cpusample'] = array_fill(0, 7, '0');
 $r = json_decode((new Applet_SystemResources())->handleJSON_updateStatus(new FakeSmarty(), 'dashboard', array()), TRUE);
 $keys = is_array($r) && isset($r['status']) && is_array($r['status']) ? array_keys($r['status']) : array();
@@ -415,7 +415,7 @@ check('CommunicationActivity: paloSantoTrunk (issabel-reports) is optional',
     && strpos($ca, "function_exists('getTrunks')") !== FALSE);
 
 /* ---------------------------------------------------------------------
- * TelephonyHardware without DAHDI.
+ * TelephonyHardware sin DAHDI.
  * ------------------------------------------------------------------- */
 if (!file_exists('/usr/sbin/dahdi_hardware')) {
     require_once "$DASH/applets/TelephonyHardware/index.php";

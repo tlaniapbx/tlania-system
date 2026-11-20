@@ -20,19 +20,19 @@
 #  | The Initial Developer of the Original Code is PaloSanto Solutions    |
 #  +----------------------------------------------------------------------+
 
-# Script to automate detection and configuration of all telephony hardware on
-# this system. This script should modify the following files to include the
-# information on all the supported hardware:
+# Script para automatizar la detección y configuración de todo el hardware de telefonía de
+# este sistema. Este script debe modificar los siguientes archivos para incluir la
+# información de todo el hardware admitido:
 #   /etc/dahdi/system.conf
 #   /etc/asterisk/chan_dahdi.conf
 #   /etc/asterisk/dahdi-channels.conf
-# In addition, this script may optionally configure mISDN support.
+# Además, este script puede configurar opcionalmente el soporte de mISDN.
 
 #
-# Runs as root through issabel-helper. Services are driven with systemctl and
-# commands are run directly (no eval). DAHDI, wanpipe and mISDN are not
-# packaged for EL10: when the DAHDI tools or kernel modules are missing the
-# script reports it and exits without touching any service or file.
+# Se ejecuta como root mediante issabel-helper. Los servicios se manejan con systemctl y
+# los comandos se ejecutan directamente (sin eval). DAHDI, wanpipe y mISDN no están
+# empaquetados para EL10: cuando faltan las herramientas de DAHDI o los módulos del kernel, el
+# script lo informa y termina sin tocar ningún servicio ni archivo.
 
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:$PATH
 export PATH
@@ -43,7 +43,7 @@ there_is_misdn_card=false
 overwrite_chan_dahdi=false
 verbose=false
 
-# Run a command, hiding its output unless -v was given
+# Ejecutar un comando, ocultando su salida salvo que se haya dado -v
 run() {
     if [ "$verbose" = true ]; then
         "$@"
@@ -52,15 +52,15 @@ run() {
     fi
 }
 
-# /etc/asterisk belongs to asterisk, who could replace any file there with a
-# symlink to a system file: never write, append to or chown a path in it.
-# hd_read: contents of a regular file, refusing a symlink (O_NOFOLLOW).
+# /etc/asterisk pertenece a asterisk, quien podría reemplazar cualquier archivo allí por un
+# enlace simbólico a un archivo del sistema: nunca escribir, anexar ni hacer chown de una ruta en él.
+# hd_read: contenido de un archivo regular, rechazando un enlace simbólico (O_NOFOLLOW).
 hd_read() {
     dd if="$1" iflag=nofollow status=none
 }
 
-# hd_write: stdin becomes the file, owned by asterisk, 0664. A new temporary
-# file is renamed over the destination: a rename replaces a symlink itself.
+# hd_write: stdin pasa a ser el archivo, propiedad de asterisk, 0664. Un archivo
+# temporal nuevo se renombra sobre el destino: un rename reemplaza el propio enlace simbólico.
 hd_write() {
     local tmp
     tmp=$(mktemp "$(dirname -- "$1")/.hwdetect.XXXXXX") || return 1
@@ -72,19 +72,19 @@ hd_write() {
     return 1
 }
 
-# Check whether specified module is loaded, returns 0 on SUCCESS
+# Comprobar si el módulo especificado está cargado, devuelve 0 si tiene ÉXITO
 is_module_loaded()
 {
     lsmod | grep -q -i -- "$1"
 }
 
-# Check whether Asterisk is up and running, returns 0 on SUCCESS
+# Comprobar si Asterisk está levantado y en ejecución, devuelve 0 si tiene ÉXITO
 is_asterisk_loaded()
 {
     systemctl --quiet is-active asterisk
 }
 
-# Display help information
+# Mostrar la información de ayuda
 options_help()
 {
     cat >&2 <<HELP_END
@@ -98,7 +98,7 @@ Options:
 HELP_END
 }
 
-# Process all known command-line options
+# Procesar todas las opciones conocidas de la línea de comandos
 while getopts 'hmtvos' arg
 do
         case "$arg" in
@@ -112,7 +112,7 @@ do
         esac
 done
 
-# Reject any unknown command-line options
+# Rechazar cualquier opción desconocida de la línea de comandos
 shift $(( OPTIND-1 ))
 if [ $# != 0 ]; then
         echo >&2 "$0: too many parameters"
@@ -120,7 +120,7 @@ if [ $# != 0 ]; then
         exit 1
 fi
 
-# Nothing to detect without the DAHDI tools and kernel modules
+# Nada que detectar sin las herramientas de DAHDI y los módulos del kernel
 if ! command -v dahdi_genconf >/dev/null 2>&1 \
     || { [ ! -d /proc/dahdi ] && ! modinfo dahdi >/dev/null 2>&1; }; then
     echo "HWDETECT: no telephony hardware support installed (DAHDI tools or kernel modules not found)"
@@ -158,11 +158,11 @@ if rpm -q mISDN >/dev/null 2>&1; then
         run systemctl stop mISDN
         run systemctl disable mISDN
     fi
-else # not installed
+else # no está instalado
         echo -e "HWDETECT: mISDN drivers is not installed..."
 fi
 
-# At this step, there should be no telephony modules loaded in the kernel
+# En este paso no debe haber módulos de telefonía cargados en el kernel
 if [ -e /proc/dahdi ] ; then
 	echo -e "HWDETECT: Retrying unloading of dahdi modules..."
 	run systemctl stop dahdi
@@ -171,7 +171,7 @@ if [ -e /proc/dahdi ] ; then
     fi
 fi
 
-# Execute dahdi_genconf after stop asterisk, dahdi, wanroute, mISDN
+# Ejecutar dahdi_genconf después de detener asterisk, dahdi, wanroute, mISDN
 if [ "$enable_dahdi_genconf" = true ]; then
 	echo -e "HWDETECT: Executing dahdi_genconf modules"
 	run dahdi_genconf -v modules
@@ -190,26 +190,26 @@ if [ -e /etc/asterisk/chan_dahdi.conf ] || [ -L /etc/asterisk/chan_dahdi.conf ];
     fi
 fi
 
-# Detect and configure Sangoma cards first. As an artifact of this detection,
-# Sangoma cards will appear before any other card in the spans. This matches the
-# order in which the drivers are loaded on system boot.
+# Detectar y configurar primero las tarjetas Sangoma. Como artefacto de esta detección,
+# las tarjetas Sangoma aparecerán antes que cualquier otra tarjeta en los spans. Esto coincide con el
+# orden en que se cargan los drivers en el arranque del sistema.
 if [ "$there_is_sangoma_card" = true ]; then
-    # This step is supposed to create /etc/dahdi/system.conf, see next comment.
+    # Se supone que este paso crea /etc/dahdi/system.conf, véase el siguiente comentario.
 	echo -e "HWDETECT: Detecting Sangoma cards ..."
 	rm -f /etc/wanpipe/wanpipe*.conf /etc/asterisk/chan_dahdi.conf.wanpipe
 	run wancfg_dahdi --silent --hw_dtmf=YES --zapata_auto_conf_file=/etc/asterisk/chan_dahdi.conf.wanpipe
 fi
 
 if [ ! -e /etc/dahdi/system.conf ] ; then
-    # This file must exist in order for dahdi service to work.
+    # Este archivo debe existir para que el servicio dahdi funcione.
     touch /etc/dahdi/system.conf
 fi
 
-# If a Sangoma card was configured, its corresponding module needs to be present
-# when detecting dahdi cards for configuration. This is because there is already
-# a (possibly partial) chan_dahdi.conf which specifies echo cancellers for spans.
-# The Sangoma modules should be loaded before other dahdi modules, otherwise
-# the configured span data might get assigned to a different card.
+# Si se configuró una tarjeta Sangoma, su módulo correspondiente debe estar presente
+# al detectar las tarjetas dahdi para configurarlas. Esto se debe a que ya existe
+# un chan_dahdi.conf (posiblemente parcial) que especifica cancelación de eco para los spans.
+# Los módulos de Sangoma deben cargarse antes que los demás módulos de dahdi; de lo contrario
+# los datos de span configurados podrían asignarse a una tarjeta distinta.
 if [ "$there_is_sangoma_card" = true ] && ! is_module_loaded "wanpipe" ; then
 	echo -e "HWDETECT: Switching media type on digital spans as required..."
 	/usr/sbin/switch_wanpipe_media
@@ -217,21 +217,21 @@ if [ "$there_is_sangoma_card" = true ] && ! is_module_loaded "wanpipe" ; then
 	run systemctl restart wanrouter
 fi
 
-# To detect the rest of the dahdi cards, dahdi_genconf relies on the corresponding
-# module to be loaded first in the kernel, and reported in the /proc/dahdi/
-# directory. The easiest way to achieve this is to start the dahdi service,
-# which modprobes all the modules, even if not configured yet. For this to work,
-# /etc/dahdi/system.conf must exist at this step.
+# Para detectar el resto de las tarjetas dahdi, dahdi_genconf depende de que el módulo
+# correspondiente se cargue primero en el kernel y se informe en el directorio /proc/dahdi/.
+# La forma más fácil de lograrlo es iniciar el servicio dahdi,
+# que hace modprobe de todos los módulos, aunque todavía no estén configurados. Para que esto funcione,
+# /etc/dahdi/system.conf debe existir en este paso.
 echo -e "HWDETECT: Probing for dahdi modules..."
 run systemctl start dahdi
 
-# Now, dahdi_genconf will detect all of the supported dahdi cards. It writes
-# /etc/asterisk/dahdi-channels.conf as root: remove whatever is there first.
+# Ahora dahdi_genconf detectará todas las tarjetas dahdi admitidas. Escribe
+# /etc/asterisk/dahdi-channels.conf como root: eliminar primero lo que haya allí.
 echo -e "HWDETECT: Generating configuration for detected dahdi cards..."
 rm -f /etc/asterisk/dahdi-channels.conf
 run dahdi_genconf
 
-# Unload and reload Sangoma and dahdi in order to match the boot order.
+# Descargar y volver a cargar Sangoma y dahdi para coincidir con el orden de arranque.
 if is_module_loaded "wanpipe" ; then
 	run systemctl stop wanrouter
 fi
@@ -245,7 +245,7 @@ fi
 echo -e "HWDETECT: Restarting dahdi service..."
 run systemctl start dahdi
 
-# Configure mISDN cards which do not use dahdi services
+# Configurar las tarjetas mISDN que no usan servicios de dahdi
 if [ "$there_is_misdn_card" = true ] && [ -x /usr/sbin/mISDN ]; then
     echo -e "HWDETECT: Detecting mISDN cards ..."
     run /usr/sbin/mISDN scan
@@ -297,17 +297,17 @@ immediate=no
 DEFAULT_CHAN_DAHDI
 fi
 
-# The file chan_dahdi_additional.conf must exist, even if empty
+# El archivo chan_dahdi_additional.conf debe existir, aunque esté vacío
 if [ ! -e /etc/asterisk/chan_dahdi_additional.conf ] || [ -L /etc/asterisk/chan_dahdi_additional.conf ]; then
     hd_write /etc/asterisk/chan_dahdi_additional.conf < /dev/null
 fi
 
-# When detecting Sangoma cards, the wancfg_dahdi utility writes a chan_dahdi.conf
-# file that does not #include dahdi-channels.conf, nor chan_dahdi_additional.conf.
-# This breaks non-Sangoma channels and IssabelPBX support unless fixed here.
-# This implementation is NOT removing the channel configurations found in
-# chan_dahdi.conf and placed there by wancfg_dahdi, but it seems that the
-# channel configuration is harmless as repeated by dahdi-channels.conf.
+# Al detectar tarjetas Sangoma, la utilidad wancfg_dahdi escribe un archivo chan_dahdi.conf
+# que no hace #include de dahdi-channels.conf ni de chan_dahdi_additional.conf.
+# Esto rompe los canales que no son Sangoma y el soporte de IssabelPBX salvo que se corrija aquí.
+# Esta implementación NO elimina las configuraciones de canales encontradas en
+# chan_dahdi.conf y colocadas allí por wancfg_dahdi, pero parece que la
+# configuración de canal es inofensiva al repetirse en dahdi-channels.conf.
 if ! hd_read /etc/asterisk/chan_dahdi.conf | grep -q -i "dahdi-channels.conf" ; then
     echo -e "HWDETECT: Fixing broken chan_dahdi.conf by adding required #includes..."
     { hd_read /etc/asterisk/chan_dahdi.conf

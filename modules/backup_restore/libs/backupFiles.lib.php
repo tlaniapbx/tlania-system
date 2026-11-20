@@ -20,15 +20,15 @@
 */
 
 /*
- * Backup file name handling for the backup_restore module. Backup names come
- * from uploads, form fields and directory listings, so they are validated here
- * before they are used as paths, and archives are only ever read through
- * commands given as argv arrays (no shell).
+ * Manejo de nombres de archivos de backup del módulo backup_restore. Los nombres de backup provienen
+ * de subidas, campos de formulario y listados de directorio, por lo que aquí se validan
+ * antes de usarlos como rutas, y los archivos comprimidos solo se leen mediante
+ * comandos dados como arreglos argv (sin shell).
  */
 
 define('BACKUP_RESTORE_NAME_REGEX', '/^[A-Za-z0-9][A-Za-z0-9._-]*\.(tar|tgz|tar\.gz|tar\.aes256)$/');
 
-// TRUE when $sName is a plain backup file name safe to use inside the backup dir
+// TRUE cuando $sName es un nombre simple de archivo de backup seguro para usar dentro del directorio de backups
 function backup_restore_is_valid_name($sName)
 {
     return is_string($sName) && strlen($sName) <= 255
@@ -36,10 +36,10 @@ function backup_restore_is_valid_name($sName)
 }
 
 /**
- * Turn the client-supplied name of an uploaded backup into a safe file name:
- * directory parts are dropped, characters outside [A-Za-z0-9._-] become '_',
- * leading dots/dashes/underscores are removed. Returns FALSE when the result
- * is not a backup name (wrong extension or empty base name).
+ * Convierte el nombre, proporcionado por el cliente, de un backup subido en un nombre de archivo seguro:
+ * se descartan las partes de directorio, los caracteres fuera de [A-Za-z0-9._-] pasan a '_',
+ * se eliminan los puntos/guiones/guiones bajos iniciales. Devuelve FALSE cuando el resultado
+ * no es un nombre de backup (extensión incorrecta o nombre base vacío).
  */
 function backup_restore_sanitize_upload_name($sName)
 {
@@ -51,10 +51,10 @@ function backup_restore_sanitize_upload_name($sName)
 }
 
 /**
- * TRUE when $sName follows one of the namings the backup list can restore,
+ * TRUE cuando $sName sigue una de las nomenclaturas que la lista de backups puede restaurar,
  * migrate or delete: Issabel/Elastix/cloud backups
- * (issabelbackup-YYYYmmddHHMMSS-xx.tar), FreePBX backups
- * (YYYYmmdd-HHMMSS-....tgz) and encrypted cloud backups
+ * (issabelbackup-YYYYmmddHHMMSS-xx.tar), los backups de FreePBX
+ * (YYYYmmdd-HHMMSS-....tgz) y los backups cifrados en la nube
  * (YYYYmmddHHMMSS....tar.aes256).
  */
 function backup_restore_is_managed_name($sName)
@@ -66,10 +66,10 @@ function backup_restore_is_managed_name($sName)
 }
 
 /**
- * Name under which an uploaded backup is stored: the sanitised client name
- * when it already follows a managed naming, otherwise a plain .tar becomes
- * issabelbackup-<YmdHis>-up.tar so that it can be restored and deleted from
- * the GUI. Returns FALSE for anything else.
+ * Nombre con el que se almacena un backup subido: el nombre del cliente saneado
+ * cuando ya sigue una nomenclatura gestionada; en caso contrario, un .tar simple pasa a ser
+ * issabelbackup-<YmdHis>-up.tar para poder restaurarlo y eliminarlo desde
+ * la GUI. Devuelve FALSE para cualquier otra cosa.
  */
 function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
 {
@@ -81,8 +81,8 @@ function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
 }
 
 /**
- * Return the real path of backup $sName inside $sDir, or FALSE when the name is
- * invalid, missing, a symlink, or resolves outside $sDir.
+ * Devuelve la ruta real del backup $sName dentro de $sDir, o FALSE cuando el nombre es
+ * inválido, no existe, es un enlace simbólico o se resuelve fuera de $sDir.
  */
 function backup_restore_resolve($sDir, $sName)
 {
@@ -96,8 +96,8 @@ function backup_restore_resolve($sDir, $sName)
 }
 
 /**
- * Run a command given as an argv array without a shell. Returns the exit code;
- * stdout is stored in $sOutput (stderr is discarded unless $bMergeStderr).
+ * Ejecuta un comando dado como arreglo argv, sin shell. Devuelve el código de salida;
+ * stdout se almacena en $sOutput (stderr se descarta salvo que $bMergeStderr).
  */
 function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FALSE)
 {
@@ -116,7 +116,7 @@ function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FA
     return proc_close($proc);
 }
 
-// Contents of $sMember inside tarball $sArchive, or '' when it cannot be read
+// Contenido de $sMember dentro del archivo comprimido $sArchive, o '' cuando no se puede leer
 function backup_restore_tar_member($sArchive, $sMember)
 {
     $sOutput = '';

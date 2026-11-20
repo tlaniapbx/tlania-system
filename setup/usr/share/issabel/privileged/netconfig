@@ -26,18 +26,18 @@
 */
 
 /*
- * Privileged helper (runs as root through issabel-helper/sudo) for the
- * network configuration. EL9+/AlmaLinux 10 edition: NetworkManager keyfile
- * profiles are changed with nmcli (no ifcfg files, no network-scripts, no
- * route command), the hostname with hostnamectl. /etc/resolv.conf is owned
- * by NetworkManager. Every external command is run with an argv array
- * (no shell), and every value is validated before use.
+ * Helper privilegiado (se ejecuta como root mediante issabel-helper/sudo) para la
+ * configuración de red. Edición EL9+/AlmaLinux 10: los perfiles keyfile de NetworkManager
+ * se cambian con nmcli (sin archivos ifcfg, sin network-scripts, sin
+ * el comando route), el hostname con hostnamectl. /etc/resolv.conf pertenece
+ * a NetworkManager. Cada comando externo se ejecuta con un arreglo argv
+ * (sin shell), y cada valor se valida antes de usarlo.
  *
  *  --genconf [--host H] [--gateway G [--gateway-dev DEV]] [--dns1 D1 [--dns2 D2]]
  *  --ifconf --device DEV --bootproto dhcp|static [--ipaddr IP --netmask MASK]
  */
 
-// Run main only when executed directly (the test suite includes this file).
+// Ejecutar main solo cuando se ejecuta directamente (la suite de tests incluye este archivo).
 if (isset($_SERVER['SCRIPT_FILENAME']) && realpath($_SERVER['SCRIPT_FILENAME']) === __FILE__) {
     exit(nc_main($_SERVER['argv']));
 }
@@ -50,18 +50,18 @@ function nc_main(array $argv)
         'genconf',      // General network configuration
         'ifconf',       // Interface-specific configuration
 
-        // General network configuration options
+        // Opciones generales de configuración de red
         'host=',        // New hostname
         'dns1=',        // DNS 1
         'dns2=',        // DNS 2
         'gateway=',     // Network gateway
         'gateway-dev=', // Network gateway device
 
-        // Interface configuration options
+        // Opciones de configuración de la interfaz
         'device=',      // ethN
-        'bootproto=',   // Either 'dhcp' or 'static'
-        'ipaddr=',      // IP address for the interface
-        'netmask=',     // Network mask for interface
+        'bootproto=',   // 'dhcp' o 'static'
+        'ipaddr=',      // Dirección IP de la interfaz
+        'netmask=',     // Máscara de red de la interfaz
     ));
     if (PEAR::isError($opt)) return nc_fail($opt->getMessage()."\n");
     $errors = nc_validate_options($opt[0]);
@@ -87,8 +87,8 @@ function nc_fail($sMsg)
     return 1;
 }
 
-// Paths of external programs and files. Overridable only by code that
-// includes this file (the test suite); never from the command line.
+// Rutas de programas y archivos externos. Solo las puede sobrescribir el código que
+// incluye este archivo (la suite de tests); nunca desde la línea de comandos.
 function nc_path($key)
 {
     static $defaults = array(
@@ -105,8 +105,8 @@ function nc_path($key)
 }
 
 /**
- * Run a program with an argv array (no shell). The first element is a key
- * of nc_path(). Returns array(exit code, stdout, stderr).
+ * Ejecuta un programa con un arreglo argv (sin shell). El primer elemento es una clave
+ * de nc_path(). Devuelve array(código de salida, stdout, stderr).
  */
 function nc_run(array $argv)
 {
@@ -132,19 +132,19 @@ function nc_is_ipv4($s)
         && filter_var($s, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== FALSE;
 }
 
-// Prefix length of a contiguous dotted-quad netmask, or NULL if invalid.
+// Longitud de prefijo de una máscara de red decimal con puntos contigua, o NULL si es inválida.
 function nc_mask_to_prefix($mask)
 {
     if (!nc_is_ipv4($mask)) return NULL;
     $m = ip2long($mask);
     $inv = (~$m) & 0xFFFFFFFF;
-    if ((($inv + 1) & $inv) != 0) return NULL;  // host bits must be 0..01..1
+    if ((($inv + 1) & $inv) != 0) return NULL;  // los bits de host deben ser 0..01..1
     $prefix = 0;
     while ($prefix < 32 && ($m & (0x80000000 >> $prefix))) $prefix++;
     return $prefix;
 }
 
-// RFC 1123 hostname with at least one dot (domain-only is rejected)
+// Hostname RFC 1123 con al menos un punto (se rechaza solo el dominio)
 function nc_is_fqdn($s)
 {
     if (!is_string($s) || strlen($s) > 253) return FALSE;
@@ -161,7 +161,7 @@ function nc_is_ifname($s)
     return is_string($s) && preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$/D', $s);
 }
 
-// Validate known command-line options. Returns a list of error messages.
+// Validar las opciones conocidas de la línea de comandos. Devuelve una lista de mensajes de error.
 function nc_validate_options(array $options)
 {
     $errors = array();
@@ -199,7 +199,7 @@ function nc_validate_options(array $options)
     return $errors;
 }
 
-// Interface names known to the kernel (`ip -j link show`)
+// Nombres de interfaz conocidos por el kernel (`ip -j link show`)
 function nc_list_devices()
 {
     list($ret, $out) = nc_run(array('ip', '-j', 'link', 'show'));
@@ -213,8 +213,8 @@ function nc_list_devices()
     return $devs;
 }
 
-// Split one nmcli terse line (`-t -e yes`) into fields: ':' separates,
-// '\' escapes ':' and '\'.
+// Divide una línea terse de nmcli (`-t -e yes`) en campos: ':' separa,
+// '\' escapa ':' y '\'.
 function nc_split_terse($line)
 {
     $fields = array();
@@ -235,7 +235,7 @@ function nc_split_terse($line)
     return $fields;
 }
 
-// NetworkManager connection profiles: list of array(name, uuid, type, device)
+// Perfiles de conexión de NetworkManager: lista de array(name, uuid, type, device)
 function nc_list_connections()
 {
     list($ret, $out) = nc_run(array('nmcli', '-t', '-e', 'yes', '-f', 'NAME,UUID,TYPE,DEVICE', 'connection', 'show'));
@@ -258,9 +258,9 @@ function nc_get_property($uuid, $property)
 }
 
 /**
- * Find the profile for a device: the active profile on the device first,
- * then a profile bound to it by connection.interface-name. Returns the
- * connection array (with 'active' flag) or NULL.
+ * Encuentra el perfil de un dispositivo: primero el perfil activo en el dispositivo,
+ * luego un perfil enlazado a él por connection.interface-name. Devuelve el
+ * arreglo de conexión (con la bandera 'active') o NULL.
  */
 function nc_find_connection($device)
 {
@@ -278,7 +278,7 @@ function nc_find_connection($device)
     return NULL;
 }
 
-// Create a profile for a device that has none (ethernet or VLAN dev.id)
+// Crear un perfil para un dispositivo que no tiene ninguno (ethernet o dev.id de VLAN)
 function nc_create_connection($device)
 {
     $regs = NULL;
@@ -320,7 +320,7 @@ function nc_up(array $con)
     return TRUE;
 }
 
-// Execute interface configuration. Returns TRUE on success.
+// Ejecutar la configuración de la interfaz. Devuelve TRUE si tiene éxito.
 function nc_action_ifconf(array $v)
 {
     $sDevice = isset($v['device']) ? $v['device'] : NULL;
@@ -361,7 +361,7 @@ function nc_action_ifconf(array $v)
     return nc_up($con);
 }
 
-// Execute hostname/DNS/gateway configuration. Returns TRUE on success.
+// Ejecutar la configuración de hostname/DNS/puerta de enlace. Devuelve TRUE si tiene éxito.
 function nc_action_genconf(array $v)
 {
     $errors = nc_validate_options(array_map(function ($k) use ($v) { return array("--$k", $v[$k]); }, array_keys($v)));
@@ -388,7 +388,7 @@ function nc_action_genconf(array $v)
     return $bExito;
 }
 
-// Device holding the current default route (`ip -j route show default`)
+// Dispositivo que contiene la ruta por defecto actual (`ip -j route show default`)
 function nc_default_route_device()
 {
     list($ret, $out) = nc_run(array('ip', '-j', 'route', 'show', 'default'));
@@ -401,9 +401,9 @@ function nc_default_route_device()
     return NULL;
 }
 
-/* The default gateway and DNS servers are properties of the profile of the
- * gateway device. Other manual profiles that carry a gateway lose it, so
- * there is a single default route (the old GATEWAY/GATEWAYDEV semantics). */
+/* La puerta de enlace por defecto y los servidores DNS son propiedades del perfil del
+ * dispositivo de la puerta de enlace. Los demás perfiles manuales que llevan una puerta de enlace la pierden, de modo que
+ * hay una única ruta por defecto (la semántica antigua de GATEWAY/GATEWAYDEV). */
 function nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2)
 {
     if (is_null($sGatewayDev)) $sGatewayDev = nc_default_route_device();
@@ -427,7 +427,7 @@ function nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2)
         if ($bManual) {
             $settings['ipv4.gateway'] = $sGateway;
         } else {
-            // NM only honours ipv4.gateway with static addresses; DHCP provides it
+            // NM solo respeta ipv4.gateway con direcciones estáticas; DHCP la proporciona
             fwrite(STDERR, "NOTICE: $sGatewayDev uses DHCP, the gateway is provided by the DHCP server\n");
         }
     }
@@ -442,7 +442,7 @@ function nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2)
         if ($bExito && $con['active']) $bExito = nc_up($con);
     }
 
-    // Remove the gateway from the other manual profiles
+    // Quitar la puerta de enlace de los demás perfiles manuales
     if ($bExito && !is_null($sGateway) && $bManual) {
         foreach (nc_list_connections() as $other) {
             if ($other['uuid'] == $con['uuid'] || $other['type'] == 'loopback') continue;
@@ -456,9 +456,9 @@ function nc_set_gateway_dns($sGateway, $sGatewayDev, $sDNS1, $sDNS2)
 }
 
 /**
- * Replace a root-owned file atomically: write a temporary file in the same
- * directory (created exclusively), copy mode and owner, rename over the
- * target and restore its SELinux context.
+ * Reemplaza un archivo propiedad de root de forma atómica: escribe un archivo temporal en el mismo
+ * directorio (creado de forma exclusiva), copia el modo y el propietario, lo renombra sobre el
+ * destino y restaura su contexto SELinux.
  */
 function nc_replace_file($sPath, $sContent)
 {
@@ -493,7 +493,7 @@ function nc_replace_file($sPath, $sContent)
     return TRUE;
 }
 
-// Set the hostname for the machine (hostnamectl), /etc/hosts and postfix
+// Establecer el hostname de la máquina (hostnamectl), /etc/hosts y postfix
 function nc_set_hostname($sHostname)
 {
     list($ret, , $err) = nc_run(array('hostnamectl', 'set-hostname', $sHostname));
@@ -502,7 +502,7 @@ function nc_set_hostname($sHostname)
         return FALSE;
     }
 
-    // In /etc/hosts, replace hostname for 127.0.0.1
+    // En /etc/hosts, reemplazar el hostname de 127.0.0.1
     $sHosts = nc_path('hosts');
     if (is_readable($sHosts)) {
         $bPresente = FALSE;
@@ -523,7 +523,7 @@ function nc_set_hostname($sHostname)
         $partes = explode('.', $sHostname, 2);
         $sDomain = array_pop($partes);
 
-        // In /etc/postfix/main.cf, replace myhostname and mydomain or add if absent
+        // En /etc/postfix/main.cf, reemplazar myhostname y mydomain o añadirlos si faltan
         $bPresente = array('myhostname' => FALSE, 'mydomain' => FALSE);
         $contenido = '';
         foreach (file($sMainCf) as $sLinea) {

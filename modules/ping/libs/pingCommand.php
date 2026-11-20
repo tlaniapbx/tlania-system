@@ -22,9 +22,9 @@
 */
 
 /**
- * Validate a ping/tracepath target: an IPv4/IPv6 address or an RFC 1123
- * host name. Surrounding single quotes (sent by older versions of the
- * module) are accepted and removed. Returns the host or NULL.
+ * Valida un destino de ping/tracepath: una dirección IPv4/IPv6 o un nombre
+ * de host RFC 1123. Las comillas simples circundantes (enviadas por versiones anteriores del
+ * módulo) se aceptan y se eliminan. Devuelve el host o NULL.
  */
 function ping_validate_host($sHost)
 {
@@ -41,13 +41,13 @@ function ping_validate_host($sHost)
 }
 
 /**
- * Build the argv (no shell) for a network diagnostic. Options are fixed;
- * the host is passed after "--" so it can never be read as an option.
+ * Construye el argv (sin shell) para un diagnóstico de red. Las opciones son fijas;
+ * el host se pasa tras "--" para que nunca pueda interpretarse como una opción.
  *
- * @param string $sSend 'ping' or 'tracepath'
- * @param string $sHost target host
+ * @param string $sSend 'ping' o 'tracepath'
+ * @param string $sHost host de destino
  *
- * @return array|NULL argv, or NULL if the request is invalid
+ * @return array|NULL argv, o NULL si la petición es inválida
  */
 function ping_build_command($sSend, $sHost)
 {

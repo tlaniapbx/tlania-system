@@ -1,30 +1,30 @@
 <?php
 /*
- * Backlog fixes of the backupengine privileged helper (triage unit U2):
+ * Correcciones del backlog del helper privilegiado backupengine (unidad de triaje U2):
  *
- *  - NEW-1: the mysql_db post-restore never creates root@'%' (GRANT ...
- *    IDENTIFIED BY auto-created it); a root@'%' left by an older restore
- *    with the root password is dropped, and asteriskuser only gets
+ *  - NEW-1: el post-restore de mysql_db nunca crea root@'%' (GRANT ...
+ *    IDENTIFIED BY lo creaba automáticamente); un root@'%' dejado por una restauración anterior
+ *    con la contraseña de root se elimina, y asteriskuser solo recibe
  *    ALTER USER IF EXISTS.
- *  - N111: the mysql schema dump is never loaded into the live `mysql`
- *    database (mysql.user is a view on MariaDB >= 10.4): it goes into a
- *    scratch database and only the application accounts and their database
- *    grants are recreated (CREATE USER IF NOT EXISTS / ALTER USER / GRANT);
- *    root, system users, roles and global privileges are skipped.
- *  - N120: restoring em_db without em_mailbox keeps the live mailboxes
- *    (no IMAP DELETE); an existing mailbox is reused by the post-restore.
- *  - N115: --tmpdir accepts only the backup directory.
- *  - N118: restore archives are refused above a member count or when their
- *    contents would not fit in the free space of the work base.
+ *  - N111: el volcado del esquema mysql nunca se carga en la base de datos `mysql`
+ *    activa (mysql.user es una vista en MariaDB >= 10.4): va a una
+ *    base de datos temporal y solo se recrean las cuentas de aplicación y sus permisos
+ *    de base de datos (CREATE USER IF NOT EXISTS / ALTER USER / GRANT);
+ *    root, los usuarios del sistema, los roles y los privilegios globales se omiten.
+ *  - N120: restaurar em_db sin em_mailbox conserva los buzones activos
+ *    (sin IMAP DELETE); el post-restore reutiliza un buzón existente.
+ *  - N115: --tmpdir acepta solo el directorio de backups.
+ *  - N118: los archivos de restauración se rechazan por encima de un número de miembros o cuando su
+ *    contenido no cabría en el espacio libre de la base de trabajo.
  *
- * MariaDB goes through a fake PDO object; IMAP through a fake transport;
- * runuser/setsid/mysql/saslpasswd2/postconf/systemctl are stubs.
+ * MariaDB pasa por un objeto PDO falso; IMAP por un transporte falso;
+ * runuser/setsid/mysql/saslpasswd2/postconf/systemctl son stubs.
  *
- * Run: php tests/backupengine_fixes_test.php
- * Optional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory; it is
- * removed on success and kept (path printed) on failure.
+ * Ejecutar: php tests/backupengine_fixes_test.php
+ * Opcional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema; se
+ * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
  */
 
 error_reporting(E_ALL);
@@ -66,7 +66,7 @@ function error_exit($sMsg, $errorcode = 1)
     throw new ExitException($sMsg);
 }
 
-// Run $fn, capture its stdout and stderr-free result; error_exit() becomes 'exit'
+// Ejecutar $fn, capturar su stdout y un resultado sin stderr; error_exit() pasa a ser 'exit'
 function run_quiet($fn)
 {
     ob_start();
@@ -79,7 +79,7 @@ function run_quiet($fn)
     return $r;
 }
 
-/* ---- fake MariaDB connection ------------------------------------------- */
+/* ---- conexión MariaDB falsa ------------------------------------------- */
 class FakeStmt
 {
     private $rows;
@@ -95,11 +95,11 @@ class FakeStmt
 class FakePDO
 {
     public $log = array();
-    public $tables = array();       // scratch table => TABLE_TYPE
-    public $users = array();        // rows of the scratch user / global_priv table
-    public $db = array();           // rows of the scratch db table
-    public $rootAnyMatches = 0;     // rows matched by the root@'%' cleanup query
-    public $failOn = NULL;          // regexp of statements that throw
+    public $tables = array();       // tabla temporal => TABLE_TYPE
+    public $users = array();        // filas de la tabla temporal user / global_priv
+    public $db = array();           // filas de la tabla temporal db
+    public $rootAnyMatches = 0;     // filas coincidentes con la consulta de limpieza de root@'%'
+    public $failOn = NULL;          // expresión regular de las sentencias que lanzan una excepción
 
     public function quote($s) { return "'".strtr($s, array("\\" => "\\\\", "'" => "\\'", "\0" => "\\0"))."'"; }
     public function setAttribute($a, $v) { return TRUE; }
@@ -124,9 +124,9 @@ class FakePDO
     }
 }
 
-/* ---- fake IMAP transport: CREATE of a mailbox in $IMAP_EXISTING answers NO,
- * GETACL answers an ACL for those and NO for any other mailbox, everything
- * else OK; logs the command lines without the tag ------------------------- */
+/* ---- transporte IMAP falso: CREATE de un buzón en $IMAP_EXISTING responde NO,
+ * GETACL responde un ACL para esos y NO para cualquier otro buzón, todo lo
+ * demás OK; registra las líneas de comando sin la etiqueta ------------------------- */
 $IMAP_LOG = array();
 $IMAP_EXISTING = array();
 class test_imap_transport
@@ -184,7 +184,7 @@ function make_email_db($sPath, array $domains, array $accounts)
     $db = NULL;
 }
 
-// Plain tarball of $files (name => data) built with GNU tar from $sDir
+// Tarball simple de $files (nombre => datos) construido con GNU tar desde $sDir
 function make_tar($sTar, $sDir, array $files)
 {
     mkdir($sDir, 0700, TRUE);
@@ -220,7 +220,7 @@ $LOGS = array(
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf '%s\\n' \"RUNUSER \$*\" >> \"$SCRATCH/runuser.log\"\n"
     ."while [ \$# -gt 0 ] && [ \"\$1\" != \"--\" ]; do shift; done\nshift\nexec \"\$@\"\n");
 file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
-// mysql: logs argv and stdin; fails when mysql.fail exists
+// mysql: registra argv y stdin; falla cuando existe mysql.fail
 file_put_contents("$stubDir/mysql", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; } >> \"$SCRATCH/mysql.log\"\n"
     ."cat >> \"$SCRATCH/mysql.log\"\n[ -e \"$SCRATCH/mysql.fail\" ] && exit 1\nexit 0\n");
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
@@ -249,7 +249,7 @@ $GLOBALS['mysqlSchemata'] = array('mysql', 'asterisk');
 $dummy = array();
 
 /* ------------------------------------------------------------------------ */
-/* 1. NEW-1: postrestore_mysql_db never creates root@'%'                    */
+/* 1. NEW-1: postrestore_mysql_db nunca crea root@'%'                    */
 /* ------------------------------------------------------------------------ */
 $keys = "$SCRATCH/issabel.conf";
 file_put_contents($keys, "mysqlrootpwd=R00t pa\$\$\namiadminpwd=ami'pw\n");
@@ -278,7 +278,7 @@ run_quiet(function () use (&$dummy) { return postrestore_mysql_db('system/mysql_
 check(strpos(implode("\n", $fake->log), 'DROP USER') === FALSE, "a root@'%' with another password is kept (admin-created)");
 
 /* ------------------------------------------------------------------------ */
-/* 2. N111: mysql schema restored through a scratch database                */
+/* 2. N111: esquema mysql restaurado mediante una base de datos temporal                */
 /* ------------------------------------------------------------------------ */
 check(function_exists('be_mysql_account_plan'), 'backupengine exposes be_mysql_account_plan()');
 if (function_exists('be_mysql_account_plan')) {
@@ -343,7 +343,7 @@ if (function_exists('be_mysql_account_plan')) {
     check(stripos($st, 'root') === FALSE && strpos($st, 'badplug') === FALSE && strpos($st, 'arole') === FALSE
         && strpos($st, 'broken') === FALSE, 'root, invalid plugins, roles and unreadable rows are skipped');
 
-    // restoreComponent_mysqldb: the dump never reaches the live mysql database
+    // restoreComponent_mysqldb: el volcado nunca llega a la base de datos mysql activa
     $wd = "$SCRATCH/unpacked";
     mkdir($wd, 0700);
     $dump = "DROP TABLE IF EXISTS `user`;\nCREATE TABLE IF NOT EXISTS `user` (x int);\n";
@@ -369,7 +369,7 @@ if (function_exists('be_mysql_account_plan')) {
         'accounts and grants of the backup are recreated on the live server');
     check(!is_null($scratchDb) && strpos($sql, "DROP DATABASE IF EXISTS `$scratchDb`") !== FALSE, 'the scratch database is dropped');
 
-    // a dump the server cannot load: clear error, scratch dropped, nothing granted
+    // un volcado que el servidor no puede cargar: error claro, temporal eliminada, nada concedido
     touch("$SCRATCH/mysql.fail");
     $fake = new FakePDO();
     $GLOBALS['rootconn'] = $fake;
@@ -380,7 +380,7 @@ if (function_exists('be_mysql_account_plan')) {
         'a dump that fails to load is reported, the scratch database dropped and no account touched');
     unlink("$SCRATCH/mysql.fail");
 
-    // other databases are still restored directly
+    // las demás bases de datos se siguen restaurando directamente
     make_tar("$wd/asterisk_mysql.tgz", "$SCRATCH/tarsrc-ast", array('asterisk.sql' => "SELECT 1;\n"));
     reset_logs();
     $fake = new FakePDO();
@@ -391,9 +391,9 @@ if (function_exists('be_mysql_account_plan')) {
     $sql = implode("\n", $fake->log);
     check($r === TRUE && strpos($my, '[asterisk]') !== FALSE, 'other databases are restored directly as before');
 
-    /* Untrusted dumps are loaded with a throwaway MariaDB account limited to the
-     * target database, never as MariaDB root: GRANT, CREATE USER, FILE or
-     * another database in the dump fail. */
+    /* Los volcados no confiables se cargan con una cuenta temporal de MariaDB limitada a la
+     * base de datos de destino, nunca como root de MariaDB: GRANT, CREATE USER, FILE o
+     * otra base de datos en el volcado fallan. */
     $acct = preg_match("/CREATE USER '(issabel_rst_[0-9a-f]{12})'@'localhost' IDENTIFIED BY '[0-9a-f]{48}'/", $sql, $m) ? $m[1] : NULL;
     check(!is_null($acct), 'a throwaway restore account is created', $sql);
     check(!is_null($acct) && preg_match("/GRANT ([A-Z ,]+) ON `asterisk`\.\* TO '$acct'@'localhost'$/m", $sql, $g) === 1
@@ -405,7 +405,7 @@ if (function_exists('be_mysql_account_plan')) {
     check(!is_null($acct) && strpos($sql, "DROP USER IF EXISTS '$acct'@'localhost'") !== FALSE
         && strrpos($sql, 'DROP USER') > strrpos($sql, 'GRANT'), 'the account is dropped after the restore');
 
-    // the account is dropped when the dump fails too
+    // la cuenta también se elimina cuando el volcado falla
     touch("$SCRATCH/mysql.fail");
     $fake = new FakePDO();
     $GLOBALS['rootconn'] = $fake;
@@ -415,7 +415,7 @@ if (function_exists('be_mysql_account_plan')) {
         'a failed restore still drops the restore account', $sql);
     unlink("$SCRATCH/mysql.fail");
 
-    // no restore account (MariaDB refuses it): nothing is loaded as root
+    // sin cuenta de restauración (MariaDB la rechaza): no se carga nada como root
     reset_logs();
     $fake = new FakePDO();
     $fake->failOn = '/^GRANT /';
@@ -426,11 +426,11 @@ if (function_exists('be_mysql_account_plan')) {
         && preg_match("/DROP USER IF EXISTS 'issabel_rst_/", $sql) === 1,
         'when the restore account cannot be set up the dump is not loaded at all', read_log($LOGS['mysql']));
 
-    // GRANT on a database name escapes the LIKE wildcards _ and %
+    // GRANT sobre un nombre de base de datos escapa los comodines LIKE _ y %
     check(be_mysql_grant_db('call_center') === '`call\\_center`' && be_mysql_grant_db('a%b') === '`a\\%b`',
         'database-level grants escape _ and % (no grant on look-alike databases)', be_mysql_grant_db('call_center'));
 
-    // the mysql scratch load uses a restore account too
+    // la carga temporal de mysql también usa una cuenta de restauración
     make_tar("$wd/mysql_mysql.tgz", "$SCRATCH/tarsrc-mysql2", array('mysql.sql' => "SELECT 1;\n"));
     reset_logs();
     $fake = new FakePDO();
@@ -441,10 +441,10 @@ if (function_exists('be_mysql_account_plan')) {
     check(preg_match('/\[--user=issabel_rst_[0-9a-f]{12}\]/', $my) === 1 && strpos($my, '[--user=root]') === FALSE,
         'the mysql schema scratch load connects with a restore account, not as root', $my);
 
-    /* MariaDB >= 10.4 dump of the mysql schema: `user` is a view whose final
-     * definition carries DEFINER=`mariadb.sys`, which the restore account may
-     * not use (SET USER). That definition is left out; the placeholder view and
-     * the tables load, and accounts are read from global_priv. */
+    /* Volcado del esquema mysql de MariaDB >= 10.4: `user` es una vista cuya definición
+     * final lleva DEFINER=`mariadb.sys`, que la cuenta de restauración no puede
+     * usar (SET USER). Esa definición se omite; la vista de marcador de posición y
+     * las tablas se cargan, y las cuentas se leen de global_priv. */
     $dump104 = "/*!50001 DROP VIEW IF EXISTS `user`*/;\nSET @saved_cs_client     = @@character_set_client;\n"
         ."/*!50001 CREATE VIEW `user` AS SELECT\n 1 AS `Host`,\n  1 AS `User` */;\n"
         ."CREATE TABLE IF NOT EXISTS `global_priv` (Host char(60), User char(80), Priv longtext);\n"
@@ -473,7 +473,7 @@ if (function_exists('be_mysql_account_plan')) {
 $GLOBALS['rootconn'] = NULL;
 
 /* ------------------------------------------------------------------------ */
-/* 3. N115: --tmpdir only accepts the backup directory                      */
+/* N115: --tmpdir solo acepta el directorio de backups                      */
 /* ------------------------------------------------------------------------ */
 $bdir = "$SCRATCH/backup";
 mkdir($bdir, 0755);
@@ -492,7 +492,7 @@ check(run_quiet(function () use ($opt, $SCRATCH) { validateOptions($opt("$SCRATC
     '--tmpdir refuses symlinks and .. aliases of the backup directory');
 
 /* ------------------------------------------------------------------------ */
-/* 4. N118: member count and free space limits                              */
+/* N118: límites de número de miembros y de espacio libre                      */
 /* ------------------------------------------------------------------------ */
 $files = array();
 for ($i = 0; $i < 5; $i++) $files["d/f$i"] = str_repeat('x', 1000);
@@ -514,7 +514,7 @@ check(is_array($r) && count($r) == 5 && is_file("$stage/d/f4"), 'an archive with
 unset($GLOBALS['BE_RESTORE_MAX_MEMBERS'], $GLOBALS['BE_RESTORE_MIN_FREE']);
 
 /* ------------------------------------------------------------------------ */
-/* 5. N120: em_db restored without em_mailbox keeps the live mailboxes      */
+/* N120: em_db restaurada sin em_mailbox conserva los buzones activos      */
 /* ------------------------------------------------------------------------ */
 $LIBDIR = "$SCRATCH/libs/email";
 mkdir($LIBDIR, 0755, TRUE);
@@ -535,21 +535,21 @@ if ($bLibs) {
         'issabel_conf' => "$SCRATCH/cyrus.conf", 'imapd_conf' => "$SCRATCH/imapd.conf");
     make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(array(1, 'alice@example.com', 'pw', 100)));
 
-    // em_db alone: no IMAP DELETE
+    // solo em_db: sin IMAP DELETE
     $GLOBALS['BE_RESTORE_SELECTION'] = array('em_db');
     reset_logs();
     $r = run_quiet(function () use (&$dummy) { return prerestore_em_db('email/em_db', $dummy, '/nonexistent'); });
     $imap = implode("\n", $IMAP_LOG);
     check($r === TRUE && strpos($imap, 'DELETE') === FALSE, 'em_db restored without em_mailbox deletes no mailbox');
 
-    // em_db with em_mailbox: the mailboxes are replaced as before
+    // em_db con em_mailbox: los buzones se reemplazan como antes
     $GLOBALS['BE_RESTORE_SELECTION'] = array('em_db', 'em_mailbox');
     reset_logs();
     run_quiet(function () use (&$dummy) { return prerestore_em_db('email/em_db', $dummy, '/nonexistent'); });
     check(strpos(implode("\n", $IMAP_LOG), 'DELETE "user/alice@example.com"') !== FALSE,
         'em_db restored with em_mailbox still deletes the current mailboxes');
 
-    // post-restore: an existing (kept) mailbox is reused, a missing one created
+    // post-restore: un buzón existente (conservado) se reutiliza, uno ausente se crea
     $GLOBALS['BE_RESTORE_SELECTION'] = array('em_db');
     make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(
         array(1, 'alice@example.com', 'pw', 100), array(1, 'bob@example.com', 'pw', 200)));
@@ -569,7 +569,7 @@ if ($bLibs) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Admin web credentials kept across a restore of acl.db (both columns)      */
+/* Credenciales web de administrador conservadas durante una restauración de acl.db (ambas columnas)      */
 /* ------------------------------------------------------------------------ */
 function acl_db($path, $withHash, $md5, $hash = NULL)
 {
@@ -591,7 +591,7 @@ acl_db($live, TRUE, '', $liveHash);
 $cred = be_admin_credentials_read($live);
 check($cred === array('md5_password' => '', 'password_hash' => $liveHash), 'current admin credentials read (both columns)', var_export($cred, TRUE));
 
-// restored acl.db from an old backup: no password_hash column, old MD5 for admin
+// acl.db restaurada de un backup antiguo: sin columna password_hash, MD5 antiguo para el administrador
 $restored = "$SCRATCH/acl-restored.db";
 acl_db($restored, FALSE, md5('old'));
 $ok = run_quiet(function () use ($restored, $cred) { return be_admin_credentials_write('t/acl', $restored, $cred); });
@@ -603,13 +603,13 @@ check($ok === TRUE && $row === array('md5_password' => '', 'password_hash' => $l
     'restore keeps the current admin credentials, adding the password_hash column to an old acl.db', var_export($row, TRUE));
 check($bob === 'bobmd5', 'other users of the backup are left as restored');
 
-// legacy live row (no column yet): only the MD5 is carried over
+// fila activa heredada (todavía sin la columna): solo se traslada el MD5
 $live2 = "$SCRATCH/acl-live2.db";
 acl_db($live2, FALSE, md5('cur'));
 $cred2 = be_admin_credentials_read($live2);
 check($cred2 === array('md5_password' => md5('cur'), 'password_hash' => NULL), 'legacy live acl.db: MD5 read, no hash', var_export($cred2, TRUE));
 
-// unreadable live acl.db: the restored admin row is not overwritten (no fixed default password)
+// acl.db activa ilegible: la fila de administrador restaurada no se sobrescribe (sin contraseña por defecto fija)
 check(be_admin_credentials_read("$SCRATCH/missing-dir/acl.db") === NULL, 'unreadable live acl.db gives no credentials');
 $restored2 = "$SCRATCH/acl-restored2.db";
 acl_db($restored2, TRUE, md5('frombackup'), NULL);

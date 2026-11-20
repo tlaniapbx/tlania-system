@@ -57,8 +57,8 @@ class paloSantoDHCP_Configuration
      * @return  FALSE en caso de error, o número de IPs que coinciden
      */
     /**
-     * RFC 952/1123 host label: letters, digits and inner hyphens, 1-63
-     * characters. The hostname is written into the DHCP server config.
+     * Etiqueta de host RFC 952/1123: letras, dígitos y guiones interiores, de 1 a 63
+     * caracteres. El nombre de host se escribe en la configuración del servidor DHCP.
      */
     static function isValidHostLabel($hostname)
     {

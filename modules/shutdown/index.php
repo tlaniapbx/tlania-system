@@ -33,7 +33,7 @@ function _moduleContent(&$smarty, $module_name) {
     global $arrConf;
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -73,10 +73,10 @@ function _moduleContent(&$smarty, $module_name) {
     return $salida;
 }
 
-/* argv to halt ('1') or reboot ('2') in one minute, NULL for any other mode.
- * shutdown schedules it itself (systemd-logind), so the page is served before
- * the system goes down; /sbin/shutdown is the path the framework sudoers
- * allows the asterisk user to run. */
+/* argv para apagar ('1') o reiniciar ('2') en un minuto, NULL para cualquier otro modo.
+ * shutdown lo programa por sí mismo (systemd-logind), de modo que la página se sirve antes de que
+ * el sistema se apague; /sbin/shutdown es la ruta que el sudoers del framework
+ * permite ejecutar al usuario asterisk. */
 function shutdown_command($mode)
 {
     $flags = array('1' => '-h', '2' => '-r');
@@ -84,7 +84,7 @@ function shutdown_command($mode)
     return array('/usr/bin/sudo', '-n', '/sbin/shutdown', $flags[$mode], '+1');
 }
 
-/* Run an argv array without a shell; returns its exit status */
+/* Ejecuta un arreglo argv sin shell; devuelve su estado de salida */
 function shutdown_run(array $cmd)
 {
     $p = proc_open($cmd, array(0 => array('file', '/dev/null', 'r'),

@@ -25,7 +25,7 @@ global $arrConf;
 $arrConfModule['module_name'] = 'backuplist';
 $arrConfModule['templates_dir'] = 'themes';
 $arrConfModule['dir']     = '/var/www/backup';
-// restore.php loads this file without the framework configuration
+// restore.php carga este archivo sin la configuración del framework
 $arrConfModule['dsn_conn_database'] = 'sqlite3:///'.
     ((is_array($arrConf) && isset($arrConf['issabel_dbdir'])) ? $arrConf['issabel_dbdir'] : '/var/www/db').'/FTP.db';
 

@@ -47,11 +47,11 @@ class paloSantoDhcpClienList {
 
 
     /**
-     * List the DHCP leases of Kea DHCPv4. The memfile lease files are only
-     * readable by root/kea, so they are dumped by the dhcpconfig helper.
+     * Lista las concesiones DHCP de Kea DHCPv4. Los archivos de concesiones memfile solo son
+     * legibles por root/kea, por lo que los vuelca el helper dhcpconfig.
      *
-     * @return array    leases indexed from 1 (iphost, macaddress, hostname,
-     *                  date_starts, date_ends, binding state)
+     * @return array    concesiones indexadas desde 1 (iphost, macaddress, hostname,
+     *                  date_starts, date_ends, estado de enlace)
      */
     function getDhcpClientList()
     {
@@ -78,17 +78,17 @@ class paloSantoDhcpClienList {
     }
 
     /**
-     * Parse Kea memfile DHCPv4 lease CSV (one or more files concatenated in
-     * load order, each with its header line). Columns are located by the
-     * header: address,hwaddr,client_id,valid_lifetime,expire,subnet_id,
-     * fqdn_fwd,fqdn_rev,hostname,state,... The file is append-only, so the
-     * last entry for an address wins; valid_lifetime 0 marks a deleted lease.
-     * state: 0 default, 1 declined, 2 expired-reclaimed.
+     * Analiza el CSV de concesiones memfile DHCPv4 de Kea (uno o más archivos concatenados en
+     * orden de carga, cada uno con su línea de cabecera). Las columnas se localizan por la
+     * cabecera: address,hwaddr,client_id,valid_lifetime,expire,subnet_id,
+     * fqdn_fwd,fqdn_rev,hostname,state,... El archivo es de solo anexado, por lo que la
+     * última entrada de una dirección prevalece; valid_lifetime 0 marca una concesión eliminada.
+     * state: 0 por defecto, 1 rechazada, 2 expirada-recuperada.
      *
      * @param   string  $csv    CSV contents
      * @param   int     $now    current UNIX time
      *
-     * @return  array   leases indexed from 1
+     * @return  array   concesiones indexadas desde 1
      */
     static function parseKeaLeases($csv, $now)
     {
@@ -107,7 +107,7 @@ class paloSantoDhcpClienList {
             $get = function ($k) use ($f, $cols) {
                 return (isset($cols[$k]) && isset($f[$cols[$k]])) ? $f[$cols[$k]] : '';
             };
-            // Latest entry wins; the address keeps its first-seen position
+            // La última entrada prevalece; la dirección conserva su primera posición
             $byAddress[$address] = array(
                 'hwaddr'    =>  $get('hwaddr'),
                 'valid'     =>  (int)$get('valid_lifetime'),
@@ -120,7 +120,7 @@ class paloSantoDhcpClienList {
         $data = array();
         $i = 0;    // Por compat, la lista empieza desde 1
         foreach ($byAddress as $address => $l) {
-            if ($l['valid'] == 0) continue;     // deleted lease
+            if ($l['valid'] == 0) continue;     // concesión eliminada
             if ($l['state'] == 1) {
                 $sState = 'declined';
             } elseif ($l['state'] == 0 && $l['expire'] > $now) {

@@ -37,7 +37,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -166,7 +166,7 @@ function viewFormDhcpClientlist($smarty, $module_name, $local_templates_dir, &$p
     $arrFormDhcplist = createFieldForm();
     $oForm = new paloForm($smarty,$arrFormDhcplist);
 
-    //begin, Form data persistence to errors and other events.
+    //inicio, persistencia de los datos del formulario ante errores y otros eventos.
     $_DATA  = $_POST;
     $action = getParameter("action");
     $id     = getParameter("id");
@@ -176,9 +176,9 @@ function viewFormDhcpClientlist($smarty, $module_name, $local_templates_dir, &$p
         $oForm->setViewMode();
     else if($action=="view_edit" || getParameter("save_edit"))
         $oForm->setEditMode();
-    //end, Form data persistence to errors and other events.
+    //fin, persistencia de los datos del formulario ante errores y otros eventos.
 
-    if($action=="see_dhcpclient" || $action=="view_edit"){ // the action is to view or view_edit.
+    if($action=="see_dhcpclient" || $action=="view_edit"){ // la acción es ver o ver_editar.
         $dataDhcplist = $pDhcpClientlist->getDhcpClientListById($id);
         if(is_array($dataDhcplist) && count($dataDhcplist)>0)
             $_DATA = $dataDhcplist;
@@ -208,7 +208,7 @@ function saveNewDhcpClient($smarty, $module_name, $local_templates_dir, &$pDB, $
     $oForm = new paloForm($smarty,$arrFormDhcplist);
 
     if(!$oForm->validateForm($_POST)){
-        // Validation basic, not empty and VALIDATION_TYPE
+        // Validación básica, no vacío y VALIDATION_TYPE
         $smarty->assign("mb_title", _tr("Validation Error"));
         $arrErrores = $oForm->arrErroresValidacion;
         $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br/>";

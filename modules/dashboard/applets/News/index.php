@@ -21,7 +21,7 @@
   | The Initial Developer of the Original Code is PaloSanto Solutions    |
   +----------------------------------------------------------------------+
 */
-// SimplePie (php-simplepie) is optional: without it the applet degrades
+// SimplePie (php-simplepie) es opcional: sin él el applet degrada
 if (stream_resolve_include_path('php-simplepie/autoloader.php') !== FALSE)
     require_once 'php-simplepie/autoloader.php';
 elseif (stream_resolve_include_path('php-simplepie/simplepie.inc') !== FALSE)

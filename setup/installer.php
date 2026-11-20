@@ -22,12 +22,12 @@
 */
 
 /*
- * issabel-system module installer. Every installation step of this module is
- * handled by the RPM scriptlets (issabel-menumerge, issabel-dbprocess), so
- * there is nothing left to do here; the file is kept for module loaders that
- * expect it. It must never run as root.
+ * Instalador del módulo issabel-system. Cada paso de instalación de este módulo lo
+ * gestionan los scriptlets del RPM (issabel-menumerge, issabel-dbprocess), por lo que
+ * aquí no queda nada por hacer; el archivo se conserva para los cargadores de módulos que
+ * lo esperan. Nunca debe ejecutarse como root.
  *
- * Exit status: 0, or 1 when started as root.
+ * Estado de salida: 0, o 1 cuando se inicia como root.
  */
 
 if (function_exists('posix_geteuid') && posix_geteuid() === 0) {

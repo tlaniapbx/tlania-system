@@ -47,7 +47,7 @@ if (isset($_REQUEST['filename'])) {
         echo "<div style='font-family: \"Lucida Console\", Monaco, monospace'>";
         $padSize = (int)ini_get('output_buffering');
 
-        // argv only: the helper validates the name again as root
+        // solo argv: el helper valida el nombre de nuevo como root
         $proc = proc_open(
             array('/usr/bin/issabel-helper', 'migration', $filename),
             array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('redirect', 1)),

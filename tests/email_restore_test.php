@@ -1,28 +1,28 @@
 <?php
 /*
- * Email backup/restore tests for the backupengine privileged helper
- * (email_admin port, odd/tasks/email_admin-el10.md task Es).
+ * Pruebas de backup/restauración de correo del helper privilegiado backupengine
+ * (port de email_admin, odd/tasks/email_admin-el10.md tarea Es).
  *
- * The restore uses the root-owned email_admin libraries
+ * La restauración usa las bibliotecas de email_admin propiedad de root
  * (/usr/share/issabel/libs/email: cyradm.php, emailValidate.php,
- * emailHelper.php), never the asterisk-writable web tree. Every domain,
- * account, alias, quota and password read from email.db (current or
- * restored) is validated before it reaches IMAP (cyradm), saslpasswd2 or
- * postconf; the Cyrus tools run as cyrus with argv; without email_admin
- * the email components are skipped with a warning.
+ * emailHelper.php), nunca el árbol web escribible por asterisk. Todo dominio,
+ * cuenta, alias, cuota y contraseña leído de email.db (actual o
+ * restaurado) se valida antes de llegar a IMAP (cyradm), saslpasswd2 o
+ * postconf; las herramientas de Cyrus se ejecutan como cyrus con argv; sin email_admin
+ * los componentes de correo se omiten con una advertencia.
  *
- * The email_admin libraries are copied from EMAIL_LIB_DIR (default: the
- * sibling checkout ../email_admin/setup/usr/share/issabel/libs/email); the
- * checks that need them are reported as FAIL when they are missing.
- * IMAP goes through a fake transport that answers OK and logs commands;
- * runuser/setsid/postconf/saslpasswd2/reconstruct/cyr_quota/systemctl are
- * stubs that log their argv (and stdin).
+ * Las bibliotecas de email_admin se copian de EMAIL_LIB_DIR (por defecto: el
+ * checkout hermano ../email_admin/setup/usr/share/issabel/libs/email); las
+ * comprobaciones que las necesitan se informan como FAIL cuando faltan.
+ * IMAP pasa por un transporte falso que responde OK y registra los comandos;
+ * runuser/setsid/postconf/saslpasswd2/reconstruct/cyr_quota/systemctl son
+ * stubs que registran su argv (y stdin).
  *
- * Run: php tests/email_restore_test.php
- * Optional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
- * Prints PASS/FAIL per check and exits 1 when any check fails. Scratch state
- * lives in a private directory under the system temporary directory; it is
- * removed on success and kept (path printed) on failure.
+ * Ejecutar: php tests/email_restore_test.php
+ * Opcional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
+ * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
+ * vive en un directorio privado bajo el directorio temporal del sistema; se
+ * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
  */
 
 error_reporting(E_ALL);
@@ -64,8 +64,8 @@ function error_exit($sMsg, $errorcode = 1)
     throw new ExitException($sMsg);
 }
 
-/* Fake IMAP transport: greets, answers "<tag> OK" to every command and logs
- * the command lines (without the tag). */
+/* Transporte IMAP falso: saluda, responde "<tag> OK" a cada comando y registra
+ * las líneas de comando (sin la etiqueta). */
 $IMAP_LOG = array();
 class test_imap_transport
 {
@@ -141,14 +141,14 @@ $LOGS = array(
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf '%s\\n' \"RUNUSER \$*\" >> \"$SCRATCH/runuser.log\"\n"
     ."while [ \$# -gt 0 ] && [ \"\$1\" != \"--\" ]; do shift; done\nshift\nexec \"\$@\"\n");
 file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
-// postconf: -n -h KEY prints the current value from a state file
+// postconf: -n -h KEY imprime el valor actual desde un archivo de estado
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
 file_put_contents("$stubDir/postconf", "#!/bin/bash\n"
     ."{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; } >> \"$SCRATCH/postconf.log\"\n"
     ."[ \"\$1\" = -n ] && cat \"$SCRATCH/postconf.state\"\nexit 0\n");
 file_put_contents("$stubDir/saslpasswd2", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n';"
     ." printf 'STDIN [%s]\\n' \"\$(cat; printf x)\"; } >> \"$SCRATCH/saslpasswd2.log\"\nexit 0\n");
-// cyr_expire: notes whether Cyrus was already stopped when it ran
+// cyr_expire: anota si Cyrus ya estaba detenido cuando se ejecutó
 file_put_contents("$stubDir/cyr_expire", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\";"
     ." grep -q '\\[stop\\]' \"$SCRATCH/systemctl.log\" 2>/dev/null && printf ' AFTER_STOP'; printf '\\n'; }"
     ." >> \"$SCRATCH/cyr_expire.log\"\nexit 0\n");
@@ -156,8 +156,8 @@ foreach (array('reconstruct', 'systemctl') as $c) {
     file_put_contents("$stubDir/$c", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
         ." >> \"$SCRATCH/$c.log\"\nexit 0\n");
 }
-/* cyr_quota: fails per the mode in cyr_quota.fail: "global" (only the run
- * without mailbox arguments fails, as with a dangling DELETED.* mailbox) or
+/* cyr_quota: falla según el modo de cyr_quota.fail: "global" (solo falla la ejecución
+ * sin argumentos de buzón, como con un buzón DELETED.* colgante) o
  * "all" */
 file_put_contents("$stubDir/cyr_quota", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
     ." >> \"$SCRATCH/cyr_quota.log\"\nm=\$(cat \"$SCRATCH/cyr_quota.fail\" 2>/dev/null)\n"
@@ -166,7 +166,7 @@ foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'reconstruct', 'c
     chmod("$stubDir/$c", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 
-// ---- email_admin libraries (copied: the permission checks chmod the copy) --
+// ---- bibliotecas de email_admin (copiadas: las comprobaciones de permisos hacen chmod a la copia) --
 $LIBDIR = "$SCRATCH/libs/email";
 mkdir($LIBDIR, 0755, TRUE);
 $bLibs = is_file("$LIBSRC/cyradm.php") && is_file("$LIBSRC/emailHelper.php");
@@ -183,7 +183,7 @@ ob_end_clean();
 $beSrc = file_get_contents($ENGINE);
 
 /* ------------------------------------------------------------------------ */
-/* 1. No web-tree code, root-owned library path, plan entries               */
+/* 1. Sin código del árbol web, ruta de biblioteca propiedad de root, entradas del plan               */
 /* ------------------------------------------------------------------------ */
 check(strpos($beSrc, 'include_path') === FALSE
     && !preg_match('#\b(?:require|include)(?:_once)?\s*\(?\s*[\'"](?:/var/www/html|libs/)#', $beSrc),
@@ -229,7 +229,7 @@ $GLOBALS['ISSABEL_PRIV_PATHS'] = array(
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(array(1, 'alice@example.com', 'pw', 100)), array());
 
 /* ------------------------------------------------------------------------ */
-/* 2. Without email_admin (or with unsafe libraries) restore is skipped     */
+/* 2. Sin email_admin (o con bibliotecas inseguras) la restauración se omite     */
 /* ------------------------------------------------------------------------ */
 if (function_exists('be_email_restore_unavailable')) {
     $GLOBALS['BE_EMAIL_LIB_DIR'] = "$SCRATCH/not-installed";
@@ -245,7 +245,7 @@ if (function_exists('be_email_restore_unavailable')) {
     check($r === TRUE && $r2 === TRUE && $bQuiet && count($IMAP_LOG) == 0,
         'without email_admin the email components are skipped (success, nothing run)');
 
-    // world-writable library directory, or a library owned by someone else
+    // directorio de biblioteca escribible por todos, o una biblioteca propiedad de otra persona
     $GLOBALS['BE_EMAIL_LIB_DIR'] = $LIBDIR;
     chmod($LIBDIR, 0777);
     check(is_string(be_email_restore_unavailable()), 'a world-writable library directory is refused');
@@ -271,7 +271,7 @@ if (!$bLibs || !function_exists('be_email_restore_unavailable')) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* 3. postrestore_em_db: restored email.db with hostile names               */
+/* 3. postrestore_em_db: email.db restaurado con nombres hostiles               */
 /* ------------------------------------------------------------------------ */
 make_email_db("$SCRATCH/email.db", array(
         1 => 'example.com',
@@ -283,13 +283,13 @@ make_email_db("$SCRATCH/email.db", array(
         array(1, 'alice@example.com', 'pa ss"w0rd', 5000),
         array(1, "bob@example.com\r\nA1 DELETE user/victim", 'pw', 100),
         array(1, '-d@example.com', 'pw', 100),
-        array(1, 'carol@other.net', 'pw', 100),          // domain mismatch
-        array(1, 'dave@example.com', "pw\nsecond", 100), // password with newline
-        array(1, 'erin@example.com', 'pw', -1),          // invalid quota
+        array(1, 'carol@other.net', 'pw', 100),          // dominio no coincide
+        array(1, 'dave@example.com', "pw\nsecond", 100), // contraseña con salto de línea
+        array(1, 'erin@example.com', 'pw', -1),          // cuota inválida
         array(2, "mal@evil.com\nmydestination = attacker.org", 'pw', 100),
         array(5, 'frank@other.net', 'fr4nk', 0),
-        array(1, "z\xff@example.com", 'pw', 100),     // not UTF-8
-        array(1, '../../etc@example.com', 'pw', 100), // traversal
+        array(1, "z\xff@example.com", 'pw', 100),     // no es UTF-8
+        array(1, '../../etc@example.com', 'pw', 100), // recorrido de rutas
     ), array(
         array('alice@example.com', 'alice@example.com'),
         array('alice@example.com', '-x'),
@@ -327,7 +327,7 @@ check(strpos($imap, 'victim') === FALSE && strpos($imap, 'bob') === FALSE && str
     && strpos($imap, 'carol') === FALSE && strpos($imap, 'erin') === FALSE,
     'hostile names never reach the IMAP command stream');
 check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE, 'IMAP admin password read from issabel.conf');
-// refused rows are removed from the restored email.db (as its owner, asterisk)
+// las filas rechazadas se eliminan del email.db restaurado (como su propietario, asterisk)
 $db = new PDO('sqlite:'.$SCRATCH.'/email.db');
 $left = array(
     'domain' => $db->query('SELECT domain_name FROM domain ORDER BY domain_name')->fetchAll(PDO::FETCH_COLUMN),
@@ -347,12 +347,12 @@ check((fileperms("$SCRATCH/email.db") & 0777) === 0640 && !file_exists("$SCRATCH
     'the restored email.db keeps its mode and no journal is left');
 
 /* ------------------------------------------------------------------------ */
-/* 4. prerestore_em_db: current email.db, read-only, validated              */
+/* 4. prerestore_em_db: email.db actual, solo lectura, validado              */
 /* ------------------------------------------------------------------------ */
-/* email_admin >= 5.0.0-12 keeps no mailbox password in email.db (only sasldb2):
- * the backup carries /etc/sasl2/sasldb2 and the restore must accept accounts
- * without a password instead of dropping them and their mailboxes. Older
- * backups (EL8, earlier releases) still bring the password in email.db. */
+/* email_admin >= 5.0.0-12 no guarda ninguna contraseña de buzón en email.db (solo sasldb2):
+ * el backup lleva /etc/sasl2/sasldb2 y la restauración debe aceptar cuentas
+ * sin contraseña en lugar de descartarlas junto con sus buzones. Los backups
+ * antiguos (EL8, versiones anteriores) todavía traen la contraseña en email.db. */
 $emdb = $plan['em_db']['components'];
 $saslc = array_values(array_filter($emdb, function ($c) { return $c['type'] == 'file'; }));
 check(count($saslc) == 1 && $saslc[0]['path'] === '/etc/sasl2/sasldb2'
@@ -397,7 +397,7 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y"
 $before = hash_file('sha256', "$SCRATCH/email.db");
 reset_logs();
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
-// em_db restored together with em_mailbox (em_db alone keeps the mailboxes: backupengine_fixes_test)
+// em_db restaurada junto con em_mailbox (em_db sola conserva los buzones: backupengine_fixes_test)
 $GLOBALS['BE_RESTORE_SELECTION'] = array('em_db', 'em_mailbox');
 $r = prerestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
 $pc = read_log($LOGS['postconf']);
@@ -416,7 +416,7 @@ check(hash_file('sha256', "$SCRATCH/email.db") === $before && !file_exists("$SCR
     'the asterisk-owned email.db is only read by root (no writes, no journal)');
 
 /* ------------------------------------------------------------------------ */
-/* 5. em_mailbox: Cyrus stopped, headers registered, reconstruct as cyrus   */
+/* 5. em_mailbox: Cyrus detenido, cabeceras registradas, reconstruct como cyrus   */
 /* ------------------------------------------------------------------------ */
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "evil.org"), array(
         array(1, 'alice@example.com', 'pw', 2048),
@@ -470,7 +470,7 @@ check(strpos($imap, 'SETQUOTA') < strpos($imap, 'LOGOUT') && $r1 === TRUE && $r2
     'em_mailbox pre/post restore succeed');
 
 /* ------------------------------------------------------------------------ */
-/* 6. cyr_quota -f failing outside the email.db accounts is a warning       */
+/* 6. cyr_quota -f fallando fuera de las cuentas de email.db es una advertencia       */
 /* ------------------------------------------------------------------------ */
 file_put_contents("$SCRATCH/cyr_quota.fail", "global\n");
 reset_logs();

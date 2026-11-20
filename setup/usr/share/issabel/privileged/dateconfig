@@ -25,24 +25,24 @@
 */
 
 /*
- * Date, time and timezone configuration (EL10/systemd). Runs as root through
- * issabel-helper; every argument is validated and commands run with argv
- * only (no shell).
+ * Configuración de fecha, hora y zona horaria (EL10/systemd). Se ejecuta como root mediante
+ * issabel-helper; cada argumento se valida y los comandos se ejecutan solo con argv
+ * (sin shell).
  *
- *  --timezone ZONE        timedatectl set-timezone ZONE, then PHP's
- *                         date.timezone (/etc/php.d/timezone.ini, picked up by
- *                         a delayed php-fpm reload) and the postfix chroot
- *                         copy of localtime when that chroot exists. NTP
- *                         synchronization is left as it is.
+ *  --timezone ZONE        timedatectl set-timezone ZONE y luego el
+ *                         date.timezone de PHP (/etc/php.d/timezone.ini, recogido por
+ *                         una recarga diferida de php-fpm) y la copia de localtime
+ *                         del chroot de postfix cuando ese chroot existe. La sincronización
+ *                         NTP se deja como está.
  *  --datetime 'Y-m-d H:i:s'
- *                         The administrator sets the clock by hand: automatic
- *                         synchronization would undo it, so NTP is turned off
- *                         (timedatectl set-ntp false) before timedatectl
- *                         set-time. Re-enable it with timedatectl set-ntp true.
- *                         When set-time fails the previous NTP state
- *                         (timedatectl show -p NTP --value) is restored.
+ *                         El administrador ajusta el reloj a mano: la sincronización
+ *                         automática lo desharía, por lo que NTP se desactiva
+ *                         (timedatectl set-ntp false) antes de timedatectl
+ *                         set-time. Se reactiva con timedatectl set-ntp true.
+ *                         Cuando set-time falla se restaura el estado previo de NTP
+ *                         (timedatectl show -p NTP --value).
  *
- * When both are given the time is set first, in the current timezone.
+ * Cuando se dan ambos, la hora se ajusta primero, en la zona horaria actual.
  */
 
 define('TIMEDATECTL', '/usr/bin/timedatectl');
@@ -89,7 +89,7 @@ function parseOptions(array $args)
     return $opts;
 }
 
-// A zone name (Area/Location) whose file really is inside the zoneinfo tree
+// Un nombre de zona (Area/Location) cuyo archivo realmente está dentro del árbol zoneinfo
 function validTimezone($sTimezone)
 {
     if (!preg_match('/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/D', $sTimezone))
@@ -106,7 +106,7 @@ function validDatetime($sDatetime)
     return ($d !== FALSE && $d->format('Y-m-d H:i:s') === $sDatetime);
 }
 
-// Run a command (argv array, no shell); its output goes to our stderr
+// Ejecutar un comando (arreglo argv, sin shell); su salida va a nuestro stderr
 function runCommand(array $cmd)
 {
     $p = proc_open($cmd, array(0 => array('file', '/dev/null', 'r'), 1 => STDERR, 2 => STDERR), $pipes);
@@ -117,7 +117,7 @@ function runCommand(array $cmd)
     return proc_close($p);
 }
 
-// Run a command (argv array, no shell) capturing its stdout; stderr goes to ours
+// Ejecutar un comando (arreglo argv, sin shell) capturando su stdout; stderr va al nuestro
 function captureCommand(array $cmd, &$sOutput)
 {
     $sOutput = '';
@@ -131,7 +131,7 @@ function captureCommand(array $cmd, &$sOutput)
     return proc_close($p);
 }
 
-// Write a file atomically (temporary file in the same directory + rename)
+// Escribir un archivo de forma atómica (archivo temporal en el mismo directorio + rename)
 function replaceFile($sPath, $sContent, $mode = 0644)
 {
     $tmp = $sPath.'.tmp'.getmypid();
@@ -149,21 +149,21 @@ function action_dateConfiguration($opts)
     $bExito = TRUE;
 
     if (isset($opts['datetime'])) {
-        // Manual clock: chronyd would undo it, so NTP goes off first. A
-        // failure here (no NTP service) still lets set-time try. The previous
-        // NTP state is put back when set-time fails, so a refused clock
-        // change never leaves the system without time synchronization.
+        // Reloj manual: chronyd lo desharía, por lo que NTP se apaga primero. Un
+        // fallo aquí (sin servicio NTP) aún deja que set-time lo intente. El estado previo de
+        // NTP se restablece cuando set-time falla, de modo que un cambio de reloj
+        // rechazado nunca deja el sistema sin sincronización horaria.
         $sNtpBefore = '';
         captureCommand(array(TIMEDATECTL, 'show', '-p', 'NTP', '--value'), $sNtpBefore);
-        // NTP already off: leave chronyd's unit state alone (set-ntp false
-        // would disable an enabled but not running chronyd)
+        // NTP ya apagado: dejar en paz el estado de la unidad de chronyd (set-ntp false
+        // deshabilitaría un chronyd habilitado pero que no se está ejecutando)
         if (trim($sNtpBefore) !== 'no') {
             runCommand(array(TIMEDATECTL, 'set-ntp', 'false'));
         }
         if (runCommand(array(TIMEDATECTL, 'set-time', $opts['datetime'])) != 0) {
             fwrite(STDERR, "ERR: failed to set the date and time\n");
-            // 'no' means NTP was already off; anything else (yes, unknown)
-            // turns it back on
+            // 'no' significa que NTP ya estaba apagado; cualquier otra cosa (yes, unknown)
+            // lo vuelve a encender
             if (trim($sNtpBefore) !== 'no'
                 && runCommand(array(TIMEDATECTL, 'set-ntp', 'true')) != 0) {
                 fwrite(STDERR, "ERR: failed to turn NTP synchronization back on\n");
@@ -179,22 +179,22 @@ function action_dateConfiguration($opts)
             return FALSE;
         }
 
-        // PHP timezone used by the web interface (get_default_timezone())
+        // Zona horaria de PHP usada por la interfaz web (get_default_timezone())
         if (is_dir(dirname(PHP_TZ_INI))
             && !replaceFile(PHP_TZ_INI, "date.timezone='$sTimezone'\n")) {
             fwrite(STDERR, "ERR: failed to update ".PHP_TZ_INI."\n");
             $bExito = FALSE;
         }
 
-        // postfix chroot keeps its own copy of localtime
+        // el chroot de postfix mantiene su propia copia de localtime
         if (is_dir(POSTFIX_ETC)
             && !copy(ZONEINFO_DIR.'/'.$sTimezone, POSTFIX_ETC.'/localtime')) {
             fwrite(STDERR, "ERR: failed to update ".POSTFIX_ETC."/localtime\n");
             $bExito = FALSE;
         }
 
-        // php-fpm reads date.timezone at start: reload it once the current
-        // request (which runs inside php-fpm) has finished.
+        // php-fpm lee date.timezone al iniciar: recargarlo una vez que la petición
+        // actual (que se ejecuta dentro de php-fpm) haya terminado.
         runCommand(array(SYSTEMD_RUN, '--quiet', '--collect', '--on-active=5',
             '/usr/bin/systemctl', 'try-reload-or-restart', 'php-fpm.service'));
     }

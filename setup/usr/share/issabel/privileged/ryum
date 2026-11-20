@@ -25,15 +25,15 @@
 */
 
 /*
- * Restricted dnf: only Issabel packages, only these operations, argv only.
- * Runs as root through issabel-helper.
+ * dnf restringido: solo paquetes de Issabel, solo estas operaciones, solo argv.
+ * Se ejecuta como root mediante issabel-helper.
  *
- *  ryum check-update            dnf -q check-update (exit 100: updates available)
- *  ryum list [PACKAGE]          dnf -q list PACKAGE (default: issabel*)
+ *  ryum check-update            dnf -q check-update (código 100: hay actualizaciones disponibles)
+ *  ryum list [PACKAGE]          dnf -q list PACKAGE (por defecto: issabel*)
  *  ryum install|update PACKAGE  dnf -y install|update PACKAGE
  *
- * PACKAGE is an Issabel package name (issabel*, optionally ending in '*').
- * Removing packages is not offered.
+ * PACKAGE es un nombre de paquete de Issabel (issabel*, opcionalmente terminado en '*').
+ * No se ofrece eliminar paquetes.
  */
 define('DNF', '/usr/bin/dnf');
 
@@ -64,8 +64,8 @@ error_exit("FATAL: unable to execve dnf!\n");
 
 function validPackage($s)
 {
-    // a name ending in .rpm (or with a path) is a local file for dnf, and
-    // local packages skip the repository GPG check: only repo package names
+    // un nombre que termina en .rpm (o con una ruta) es un archivo local para dnf, y
+    // los paquetes locales omiten la comprobación GPG del repositorio: solo nombres de paquetes de repositorio
     return (bool)preg_match('/^issabel[A-Za-z0-9._+\-]*\*?$/D', $s)
         && !preg_match('/\.rpm$/iD', $s) && strpos($s, '/') === FALSE;
 }

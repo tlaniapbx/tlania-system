@@ -23,14 +23,14 @@
 
 include_once("libs/paloSantoDB.class.php");
 
-/* Clase que implementa DHCP Server (Kea DHCPv4 via the dhcpconfig helper) */
+/* Clase que implementa DHCP Server (Kea DHCPv4 mediante el helper dhcpconfig) */
 class PaloSantoDHCP
 {
     var $errMsg = '';
 
     /**
-     * Run issabel-helper dhcpconfig with an argv array (no shell).
-     * Returns array(exit code, stdout, stderr).
+     * Ejecuta issabel-helper dhcpconfig con un arreglo argv (sin shell).
+     * Devuelve array(código de salida, stdout, stderr).
      */
     private function runHelper(array $args)
     {

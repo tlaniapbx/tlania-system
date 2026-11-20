@@ -26,13 +26,13 @@
 require_once 'Console/Getopt.php';
 
 /*
- * WARNING: this program works under the VERY BIG assumption that the configuration
- * for a single span in /etc/dahdi/system.conf is kept together instead of being
- * scattered through the configuration file. This affects the echo canceller
- * configuration. The proper solution to remove this assumption is to be able to
- * store the DAHDI configuration in a database and then regenerate the 
- * configuration file as needed. Currently the refresh-from-database approach
- * is used for the span configuration and the echo canceller.
+ * ADVERTENCIA: este programa funciona bajo el SUPUESTO MUY GRANDE de que la configuración
+ * de un solo span en /etc/dahdi/system.conf se mantiene junta en lugar de estar
+ * dispersa por el archivo de configuración. Esto afecta la configuración del cancelador
+ * de eco. La solución adecuada para eliminar este supuesto es poder
+ * almacenar la configuración de DAHDI en una base de datos y luego regenerar el 
+ * archivo de configuración según haga falta. Actualmente se usa el enfoque de refrescar desde la base de datos
+ * para la configuración de spans y el cancelador de eco.
  */
 
 define('DAHDI_PROC_DIR', '/proc/dahdi');
@@ -48,9 +48,9 @@ if (!function_exists('error_exit')) {
 
 function dahdiconfig_main($argv)
 {
-    // Parse command-line options
+    // Analizar las opciones de la línea de comandos
     $opt = Console_Getopt::getopt($argv, '', array(
-        'refresh',  // Refresh configuration from database
+        'refresh',  // Refrescar la configuración desde la base de datos
     ));
     if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
     foreach ($opt[0] as $option) switch ($option[0]) {
@@ -60,20 +60,20 @@ function dahdiconfig_main($argv)
     error_exit("No action specified (--refresh)\n");
 }
 
-/* DAHDI (and wanpipe) are not packaged for EL10: without the kernel modules
- * loaded and /etc/dahdi/system.conf there is nothing to configure. */
+/* DAHDI (y wanpipe) no están empaquetados para EL10: sin los módulos del kernel
+ * cargados y /etc/dahdi/system.conf no hay nada que configurar. */
 function dahdi_support_available()
 {
     return is_dir(DAHDI_PROC_DIR) && is_file(DAHDI_SYSTEM_CONF);
 }
 
-// Echo canceller names come from the web database: only plain names reach system.conf
+// Los nombres de cancelador de eco provienen de la base de datos web: solo nombres simples llegan a system.conf
 function dahdi_valid_echocanceller($sName)
 {
     return is_string($sName) && preg_match('/^[a-z0-9_]{1,32}$/', $sName) === 1;
 }
 
-// Run a command given as argv, discarding its output; returns the exit status
+// Ejecutar un comando dado como argv, descartando su salida; devuelve el estado de salida
 function dahdi_run(array $command)
 {
     $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
@@ -90,19 +90,19 @@ function action_refreshConfiguration($opt)
         return TRUE;
     }
 
-    /* Instead of trying to replace the echocanceller lines in-place, the 
-     * following code removes all echocanceller lines from system.conf and adds
-     * new echocanceller lines at the end of the file. This is a more robust
-     * way of dealing with arbitrary modifications to the file. Additionally, 
-     * the code will try to associate echocanceller spans with appropriate
-     * digital spans and analog channels so that echocanceller lines will be
-     * kept together with the span/channel definition. */
+    /* En lugar de intentar reemplazar las líneas echocanceller en el sitio, el 
+     * código siguiente elimina todas las líneas echocanceller de system.conf y añade
+     * líneas echocanceller nuevas al final del archivo. Esta es una forma más robusta
+     * de manejar modificaciones arbitrarias del archivo. Además, 
+     * el código intentará asociar los spans echocanceller con los spans
+     * digitales y canales analógicos adecuados para que las líneas echocanceller se
+     * mantengan junto con la definición del span/canal. */
     $spanData = array();
     $echoData = array();
     try {
         $conn = new PDO('sqlite:/var/www/db/hardware_detector.db');
 
-        // Read all the span configuration information
+        // Leer toda la información de configuración de los spans
         $sth = $conn->query(
             'SELECT span_num, timing_source, linebuildout, framing, coding, crc '.
             'FROM span_parameter ORDER BY span_num');
@@ -111,11 +111,11 @@ function action_refreshConfiguration($opt)
             $spanData[(int)$tupla['span_num']] = $tupla;
         }        
 
-        // Read all the echo canceller information
+        // Leer toda la información del cancelador de eco
         $sth = $conn->query('SELECT num_port, echocanceller FROM echo_canceller');
         $recordset = $sth->fetchAll(PDO::FETCH_ASSOC);
         foreach ($recordset as $tupla) {
-            // Workaround for bug in web configuration
+            // Solución provisional para un bug en la configuración web
             if ($tupla['echocanceller'] == 'KBL')
                 $tupla['echocanceller'] = 'kb1';
             $sEC = strtolower((string)$tupla['echocanceller']);
@@ -132,11 +132,11 @@ function action_refreshConfiguration($opt)
         return FALSE;
     }
     
-    // Organize the port list into spans
+    // Organizar la lista de puertos en spans
     $echoSpans = array(); $curSpan = NULL;
     foreach ($echoData as $k => $sEC) {
     	if (is_null($curSpan)) { 
-            // Brand-new span
+            // Span completamente nuevo
             $curSpan = array(
                 'start' =>  $k,
                 'end'   =>  $k,
@@ -157,13 +157,13 @@ function action_refreshConfiguration($opt)
     }
     if (!is_null($curSpan)) $echoSpans[] = $curSpan;
     
-    /* Open all span files in /proc/dahdi in turn in order to learn beginning
-     * and end of each span */
+    /* Abrir en orden todos los archivos de span en /proc/dahdi para conocer el inicio
+     * y el final de cada span */
     foreach (scandir(DAHDI_PROC_DIR) as $spanFile) {
     	if (ctype_digit($spanFile)) {
             $iSpanNum = (int)$spanFile;
             
-            // Channels are assumed to be listed in ascending order
+            // Se asume que los canales están listados en orden ascendente
             $iSpanStart = $iSpanEnd = NULL;
     		foreach (file(DAHDI_PROC_DIR.'/'.$spanFile) as $sLinea) {
                 $regs = NULL;
@@ -177,7 +177,7 @@ function action_refreshConfiguration($opt)
                 $spanData[$iSpanNum]['end'] = $iSpanEnd;
             }
             
-            // Echo ranges that lie partially within a span get split
+            // Los rangos de eco que quedan parcialmente dentro de un span se dividen
             $tempEcho = array();
             foreach ($echoSpans as $curSpan) {
             	if ($curSpan['start'] < $iSpanStart && $iSpanStart <= $curSpan['end']) {
@@ -205,7 +205,7 @@ function action_refreshConfiguration($opt)
     	}
     }
 
-    // Move all the echocanceller spans to each spandata entry
+    // Mover todos los spans echocanceller a cada entrada de spandata
     foreach (array_keys($spanData) as $iSpanNum) {
     	if (isset($spanData[$iSpanNum]['start']) && isset($spanData[$iSpanNum]['end'])) {
     		foreach (array_keys($echoSpans) as $e) {
@@ -237,24 +237,24 @@ function action_refreshConfiguration($opt)
 
     $bRestartWanpipe = FALSE;
 
-    // Read original system.conf
+    // Leer el system.conf original
     $hArchivo = fopen(DAHDI_SYSTEM_CONF, 'r');
     if (!$hArchivo) return FALSE;
     $lineas = array();
     while (($sLinea = fgets($hArchivo)) !== FALSE) {
         
-        // Remove all echocanceller configurations
+        // Quitar todas las configuraciones de echocanceller
         if (strpos($sLinea, 'echocanceller') === 0) continue;
         
-        /* Recognize and replace span configurations. Insert echo canceller
-         * configuration (if any) just after the span. */
+        /* Reconocer y reemplazar las configuraciones de span. Insertar la configuración del cancelador de
+         * eco (si la hay) justo después del span. */
         $regs = NULL;
         if (preg_match('/^span=(\d+)/', $sLinea, $regs) && isset($spanData[(int)$regs[1]]['start'])) {
         	$iSpan = (int)$regs[1];
                 $bIsT1 = ($spanData[$iSpan]['end'] - $spanData[$iSpan]['start'] + 1 == 24);
                 $bIsE1 = ($spanData[$iSpan]['end'] - $spanData[$iSpan]['start'] + 1 == 31);
                 
-                // Check span parameters for either E1/BRI or T1
+                // Comprobar los parámetros del span tanto para E1/BRI como para T1
                 if ($bIsT1) {
                     $validFraming = array('esf', 'd4');
                     $validCoding = array('b8zs', 'ami');
@@ -285,14 +285,14 @@ function action_refreshConfiguration($opt)
                     $spanData[$iSpan]['timing_source'], $spanData[$iSpan]['linebuildout'], 
                     $spanData[$iSpan]['framing'], $spanData[$iSpan]['coding']);
                 if ($bIsE1 && $spanData[$iSpan]['crc'] == 'crc4') {
-                    // Only add CRC4 for E1 spans
+                    // Solo añadir CRC4 para spans E1
                     $spanLine .= ",crc4";
                 }
                 $spanLine .= "\n";
                 $lineas[] = $spanLine;
                 if (isset($spanData[$iSpan]['echolist'])) {
                     foreach ($spanData[$iSpan]['echolist'] as $curSpan) {                    
-                        /* Some drivers, such as opvxg400, do not accept an
+                        /* Algunos drivers, como opvxg400, no aceptan un
                            echocanceller setting on a control channel, not even
                            'none'. Therefore, the echocanceller is left to its
                            default value (which is assumed to be 'none')
@@ -311,10 +311,10 @@ function action_refreshConfiguration($opt)
         } elseif (preg_match('/^(e&m|fxsls|fxsgs|fxsks|fxols|fxogs|fxoks)=(\d+)\s*$/', $sLinea, $regs)) {
             $lineas[] = $sLinea;
             
-            /* I am assuming analog channels are listed one by one in ascending 
-             * order. I don't want to handle ranges of analog channels. This
-             * code just inserts echo canceller information right after the
-             * single channel configuration.
+            /* Estoy asumiendo que los canales analógicos se listan uno por uno en orden ascendente. 
+             * No quiero manejar rangos de canales analógicos. Este
+             * código solo inserta la información del cancelador de eco justo después de la
+             * configuración del canal individual.
              */
             $iChannel = (int)$regs[2];
             foreach (array_keys($echoSpans) as $e) {
@@ -338,7 +338,7 @@ function action_refreshConfiguration($opt)
     }
     fclose($hArchivo);
     
-    // Emit remainder of echo canceller directives not associated with digital spans
+    // Emitir el resto de directivas del cancelador de eco no asociadas a spans digitales
     foreach ($echoSpans as $curSpan) {
     	if (!is_null($curSpan)) {
             if ($curSpan['start'] == $curSpan['end'])
@@ -347,7 +347,7 @@ function action_refreshConfiguration($opt)
         }
     }
 
-    // Write new configuration and restart dahdi
+    // Escribir la nueva configuración y reiniciar dahdi
     file_put_contents(DAHDI_SYSTEM_CONF, $lineas);
     if (!$bRestartWanpipe) {
         if (dahdi_run(array('systemctl', 'restart', 'dahdi')) != 0) $bExito = FALSE;
@@ -399,5 +399,5 @@ function updateWanpipeConf($sWanpipe, $spanData)
     return $bModified;
 }
 
-// Main code runs last so that the conditionally declared error_exit() exists
+// El código principal se ejecuta al final para que exista el error_exit() declarado condicionalmente
 if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(dahdiconfig_main($argv));

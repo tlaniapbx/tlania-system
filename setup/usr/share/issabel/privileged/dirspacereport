@@ -25,14 +25,14 @@
 */
 
 /*
- * Report disk usage of a fixed list of directories and the space available
- * on their filesystems, one line per directory:
+ * Informa del uso de disco de una lista fija de directorios y del espacio disponible
+ * en sus sistemas de archivos, una línea por directorio:
  *     <key> <used> <available>
- * du/df run as argv arrays, never through a shell; missing directories are
- * reported as N/A.
+ * du/df se ejecutan como arreglos argv, nunca mediante una shell; los directorios ausentes se
+ * informan como N/A.
  */
 
-// Running as root through issabel-helper/sudo: never trust the caller's PATH.
+// Se ejecuta como root mediante issabel-helper/sudo: nunca confiar en el PATH de quien llama.
 if (function_exists('posix_geteuid') && posix_geteuid() == 0)
     putenv('PATH=/usr/sbin:/usr/bin');
 
@@ -57,7 +57,7 @@ function dsr_run(array $argv)
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     proc_close($proc);
-    // du exits non-zero on unreadable subdirectories but still prints a total
+    // du termina con valor distinto de cero ante subdirectorios ilegibles pero aun así imprime un total
     return preg_split('/\r?\n/', trim((string)$output));
 }
 

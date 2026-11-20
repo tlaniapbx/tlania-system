@@ -69,7 +69,7 @@ class Applet_Calendar
     {
         global $arrConf;
 
-        // The agenda module may not be installed (D7)
+        // El módulo agenda puede no estar instalado (D7)
         $sDBFile = "{$arrConf['issabel_dbdir']}/calendar.db";
         if (!file_exists($sDBFile)) return array();
         $db = new paloDB("sqlite3:///$sDBFile");

@@ -25,17 +25,17 @@
 */
 
 /*
- * Restricted systemctl: enable, disable or query the boot-time state of a
- * fixed list of services. Runs as root through issabel-helper.
+ * systemctl restringido: habilitar, deshabilitar o consultar el estado de arranque de una
+ * lista fija de servicios. Se ejecuta como root mediante issabel-helper.
  *
  *  rchkconfig enable|disable|is-enabled SERVICE
- *  rchkconfig --level N SERVICE on|off   (legacy chkconfig syntax; N in 1-5
- *                                         is validated and ignored: systemd
- *                                         has no runlevels)
+ *  rchkconfig --level N SERVICE on|off   (sintaxis chkconfig heredada; N en 1-5
+ *                                         se valida y se ignora: systemd
+ *                                         no tiene niveles de ejecución)
  */
 define('SYSTEMCTL', '/usr/bin/systemctl');
 
-// Service names accepted from the web interface => systemd unit
+// Nombres de servicio aceptados desde la interfaz web => unidad systemd
 $services = array(
     'asterisk'      => 'asterisk.service',
     'openfire'      => 'openfire.service',

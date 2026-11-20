@@ -36,7 +36,7 @@ function _moduleContent(&$smarty, $module_name)
     global $arrConfModule;
     $arrConf = array_merge($arrConf,$arrConfModule);
 
-    //folder path for custom templates
+    //ruta de la carpeta de plantillas personalizadas
     $base_dir=dirname($_SERVER['SCRIPT_FILENAME']);
     $templates_dir=(isset($arrConf['templates_dir']))?$arrConf['templates_dir']:'themes';
     $local_templates_dir="$base_dir/modules/$module_name/".$templates_dir.'/'.$arrConf['theme'];
@@ -55,9 +55,9 @@ function _moduleContent(&$smarty, $module_name)
     );
     $oForm = new paloForm($smarty, $arrForm);
 
-	// Timezones offered: column 3 of /usr/share/zoneinfo/zone.tab. The
-	// privileged dateconfig helper validates the choice again and applies it
-	// with timedatectl.
+	// Zonas horarias ofrecidas: columna 3 de /usr/share/zoneinfo/zone.tab. El
+	// helper privilegiado dateconfig valida la elección de nuevo y la aplica
+	// con timedatectl.
 	$listaZonas = time_config_zone_list('/usr/share/zoneinfo/zone.tab');
 
 	$sZonaActual = get_default_timezone();  // <-- requiere framework >= 2.5.0-6
@@ -112,10 +112,10 @@ function _moduleContent(&$smarty, $module_name)
              * DESPUÉS de setear la hora, porque el usuario espera que la hora
              * mostrada luego del cambio salte por la cantidad adecuada según
              * el cambio de zona. */
-            /* The clock is only set when the administrator changed the date
-             * or time fields (configurar_hora=1, set by javascript.js):
-             * setting it turns NTP synchronization off. Changing only the
-             * timezone keeps NTP as it is. */
+            /* El reloj solo se ajusta cuando el administrador cambió los campos de fecha
+             * u hora (configurar_hora=1, establecido por javascript.js):
+             * ajustarlo desactiva la sincronización NTP. Cambiar solo la
+             * zona horaria mantiene NTP como está. */
             if ($bValido && time_config_time_requested($_POST)) {
                 $fecha = sprintf('%04d-%02d-%02d %02d:%02d:%02d',
                     $year, $month, $day, $_POST['ServerDate_Hour'],
@@ -156,17 +156,17 @@ function _moduleContent(&$smarty, $module_name)
     $smarty->assign("CURRENT_DATETIME", time_config_js_datetime(time()));
     $smarty->assign('LISTA_ZONAS', $listaZonas);
     $smarty->assign('ZONA_ACTUAL', $sZonaActual);
-    // English month abbreviation, as translateDate() and the datepicker expect
+    // Abreviatura del mes en inglés, como esperan translateDate() y el datepicker
     $smarty->assign("CURRENT_DATE", date('d M Y'));
     $smarty->assign("icon","modules/$module_name/images/system_preferences_datetime.png");
 	$sContenido .= $oForm->fetchForm("$local_templates_dir/time.tpl", _tr('Date and Time Configuration'), $_POST);
 	return $sContenido;
 }
 
-/* Column 3 (TZ) of zone.tab plus UTC, sorted; NULL when the file cannot be
- * read. zone.tab only lists geographic zones, so UTC (the EL10 default) is
- * added for it to be selectable. zone.tab is tab separated, not CSV: split
- * lines instead of fgetcsv(). */
+/* Columna 3 (TZ) de zone.tab más UTC, ordenada; NULL cuando el archivo no se puede
+ * leer. zone.tab solo lista zonas geográficas, por lo que se añade UTC (el valor por defecto de EL10)
+ * para que se pueda seleccionar. zone.tab está separado por tabuladores, no es CSV: se dividen
+ * las líneas en lugar de usar fgetcsv(). */
 function time_config_zone_list($sZoneTab)
 {
     $lines = @file($sZoneTab, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
@@ -182,13 +182,13 @@ function time_config_zone_list($sZoneTab)
     return $listaZonas;
 }
 
-/* Arguments for the javascript Date() constructor (month is 0-based) */
+/* Argumentos para el constructor Date() de javascript (el mes empieza en 0) */
 function time_config_js_datetime($timestamp)
 {
     return date('Y', $timestamp).','.((int)date('n', $timestamp) - 1).','.date('d,H,i,s', $timestamp);
 }
 
-/* TRUE when the form asks to set the clock (date or time field changed) */
+/* TRUE cuando el formulario pide ajustar el reloj (campo de fecha u hora modificado) */
 function time_config_time_requested($post)
 {
     return isset($post['configurar_hora']) && $post['configurar_hora'] === '1';

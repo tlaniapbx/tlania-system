@@ -21,7 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-// The gauges are drawn in the browser (JustGage, themes/default/js).
+// Los medidores se dibujan en el navegador (JustGage, themes/default/js).
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
 
 class Applet_HardDrives

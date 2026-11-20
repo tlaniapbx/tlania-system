@@ -1,11 +1,11 @@
 #!/bin/bash
-# hardware_detector runs as root and writes files in /etc/asterisk, a directory
-# the asterisk user owns: asterisk could replace chan_dahdi.conf (or another
-# file) with a symlink to any system file, and root would write, append to or
-# chown that file. Every write now goes to a new temporary file renamed over
-# the destination (a rename replaces a symlink, never follows it) and reads
-# refuse symlinks.
-# Run: bash tests/hardware_detector_symlink_test.sh
+# hardware_detector se ejecuta como root y escribe archivos en /etc/asterisk, un directorio
+# propiedad del usuario asterisk: asterisk podría reemplazar chan_dahdi.conf (u otro
+# archivo) por un enlace simbólico a cualquier archivo del sistema, y root escribiría, anexaría o
+# haría chown de ese archivo. Ahora toda escritura va a un archivo temporal nuevo renombrado sobre
+# el destino (un rename reemplaza un enlace simbólico, nunca lo sigue) y las lecturas
+# rechazan los enlaces simbólicos.
+# Ejecutar: bash tests/hardware_detector_symlink_test.sh
 HD=$(cd "$(dirname "$0")/.." && pwd)/setup/usr/share/issabel/privileged/hardware_detector
 fails=0
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then echo "PASS: $d"; else echo "FAIL: $d"; fails=$((fails + 1)); fi; }
@@ -30,7 +30,7 @@ check "dangling symlink: no file created at its target" test ! -e "$T/missing"
 check "dangling symlink replaced by an empty file" sh -c "[ -f '$T/etc/chan_dahdi_additional.conf' ] && [ ! -L '$T/etc/chan_dahdi_additional.conf' ] && [ ! -s '$T/etc/chan_dahdi_additional.conf' ]"
 check "no temporary file left" sh -c "! ls -A '$T/etc' | grep -q '^\.hwdetect'"
 
-# no direct write, append, touch or chown of a file in /etc/asterisk remains
+# no queda ninguna escritura, anexado, touch ni chown directo de un archivo en /etc/asterisk
 check "no direct redirection into /etc/asterisk" sh -c "! grep -nE '>>? */etc/asterisk' '$HD'"
 check "no touch/chown/cp of /etc/asterisk files" sh -c "! grep -nE '^[^#]*(touch|chown|cp)[^#]* /etc/asterisk/' '$HD'"
 check "generated files removed again right before dahdi_genconf writes them" \
