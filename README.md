@@ -6,7 +6,7 @@
  |___|___/___/\__,_|_.__/ \___|_|
 ```
 
-Issabel es una distribución y una interfaz gráfica de código abierto para sistemas de comunicaciones unificadas, derivada de Elastix&copy;.
+Tlania es una distribución y una interfaz gráfica de código abierto para sistemas de comunicaciones unificadas, basada en [Issabel](https://www.issabel.org/ "Sitio de Issabel").
 
 Usa como núcleo el software de PBX de código abierto [Asterisk©](http://www.asterisk.org/ "Página de Asterisk").
 
@@ -91,3 +91,10 @@ Requiere `issabel-framework >= 5.0.0-11` (jQuery 3.7.1, jQuery UI 1.14.2). Se re
 - `hardware_detector` (corre como root) ya no sigue enlaces simbólicos en `/etc/asterisk` (que es de `asterisk`): escribe con un archivo temporal que renombra encima y lee con `O_NOFOLLOW`.
 - DHCP "solo teléfonos" sin ningún prefijo MAC de teléfono válido se rechaza; antes dejaba el rango abierto a cualquier equipo.
 - Respaldo de correo: incluye `/etc/sasl2/sasldb2`; la restauración acepta cuentas sin contraseña en `email.db` (desde email_admin 5.0.0-12 solo están en `sasldb2`); los respaldos viejos siguen recreando las contraseñas desde `email.db` y después se borran esas copias en claro.
+
+Créditos y licencia
+----
+
+Tlania está basada en [Issabel](https://www.issabel.org/) y es software de código abierto. Este repositorio conserva las licencias y los avisos de copyright del software original (ver el archivo `LICENSE`, la etiqueta `License` del paquete y las cabeceras de cada archivo).
+
+La modernización de esta versión (AlmaLinux 10, PHP 8.5, Asterisk 24 y MariaDB 11.8) fue realizada por **Evert Daniel Romero Garrido** ([taniapbx@gmail.com](mailto:taniapbx@gmail.com)).

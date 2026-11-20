@@ -185,65 +185,65 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-23
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-23
 - ping: "Invalid host" translated.
 - Migration scripts read mysqlrootpwd with spaces around "=".
 
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-22
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-22
 - Email restore: the restored sasldb2 gets root:mail 0640 before the Cyrus
   admin logs in (every IMAP login failed with a root:root sasldb2).
 
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-21
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-21
 - Email restore: /etc/sasl2 is root-only, sasldb2 is allowlisted (the
   restore refused it).
 
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-20
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-20
 - Email backup/restore: the backup carries /etc/sasl2/sasldb2 and the
   restore accepts accounts without a password in email.db (email_admin
   5.0.0-12 keeps none there); older backups still recreate the SASL users
   from email.db, whose clear copies are then removed.
 
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-19
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-19
 - DHCP for phones only without a valid phone MAC prefix is refused; it
   used to leave the pool open to every client.
 
-* Thu Nov 19 2026 Issabel modernization <noreply@localhost> - 5.0.0-18
+* Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-18
 - hardware_detector (root) no longer follows symlinks in /etc/asterisk,
   which asterisk owns: files are written through a temporary file renamed
   over the destination and read with O_NOFOLLOW.
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-17
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-17
 - betachannel: disabling the Issabel beta repository when it does not exist
   (EL10 installs no Issabel EL8 repositories) succeeds; enabling it reports
   that the repository is not configured.
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-16
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-16
 - issabel_migration.sh no longer sets the issabelPBX admin password to
   sha1(md5_password) (the hash itself, and sha1('') now that most users keep
   only the salted password_hash).
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-15
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-15
 - backupengine: a restore of acl.db keeps the current admin web password in
   both formats (md5_password and the salted password_hash, added to an older
   acl.db); when it cannot be read the restored admin row is kept instead of
   writing a fixed default.
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-14
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-14
 - backupengine: MariaDB accounts restore again from MariaDB >= 10.4 backups
   (the DEFINER view definitions of the mysql schema dump are not loaded).
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-13
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-13
 - backupengine: SQL dumps are restored with a throwaway MariaDB account
   limited to the target database, never as MariaDB root (a tampered dump
   can no longer create accounts, grant privileges or reach other databases).
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-12
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-12
 - jQuery 3: betachannel switch replaces jquery.ibutton; flot, facebox,
   jquery-filestyle and the dashboard applets patched for jQuery 3; module JS
   ported.
 - Requires issabel-framework >= 5.0.0-11 (jQuery 3.7.1, jQuery UI 1.14.2).
 
-* Wed Nov 18 2026 Issabel modernization <noreply@localhost> - 5.0.0-11
+* Wed Nov 18 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-11
 - backupengine (SECURITY): mysql_db restore no longer runs GRANT ... TO root
   IDENTIFIED BY (it created root@'%'); a leftover root@'%' with the current
   root password is dropped. The mysql dump loads into a scratch database and
@@ -252,17 +252,17 @@ fi
   /var/www/backup; restores refuse archives over 1,000,000 members or that
   would leave under 256 MiB free.
 
-* Tue Nov 17 2026 Issabel modernization <noreply@localhost> - 5.0.0-10
+* Tue Nov 17 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-10
 - dashboard: remove the dead JpGraph code (DashboardHelper graph helpers,
   action=graphic); the gauges are JustGage and the graph is flot, in the
   browser.
 
-* Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-9
+* Mon Nov 16 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-9
 - Email restore: Cyrus spool restored 0600/0700, delayed-delete mailboxes
   expunged before the restore (cyr_expire -D 0), per-account quota repair
   fallback, refused email.db rows removed from the restored database.
 
-* Mon Nov 16 2026 Issabel modernization <noreply@localhost> - 5.0.0-8
+* Mon Nov 16 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-8
 - backupengine: email backup/restore enabled again through the root-owned
   issabel-email_admin libraries (/usr/share/issabel/libs/email), never the
   web tree; names from email.db are validated before IMAP, saslpasswd2 and
@@ -270,7 +270,7 @@ fi
   registered with reconstruct -P and upgraded with reconstruct -V max.
 - Recommends issabel-email_admin.
 
-* Sun Nov 15 2026 Issabel modernization <noreply@localhost> - 5.0.0-7
+* Sun Nov 15 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-7
 - Requires mariadb-any (EL10 mariadb 10.11 or mariadb11.8); own
   /var/lib/issabel.
 - Dashboard graphs degrade when JpGraph is not installed; CommunicationActivity
