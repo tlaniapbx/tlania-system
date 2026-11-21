@@ -35,7 +35,7 @@ function _moduleContent(&$smarty, $module_name)
     }
     $smarty->assign("frame_url", $frame_url);
 
-    $default_host="www.issabel.org";
+    $default_host="";
 
     if(isset($_POST['ping_hostname'])) {
         $ping_hostname=trim((string)$_POST['ping_hostname']);    

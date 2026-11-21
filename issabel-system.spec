@@ -194,6 +194,8 @@ fi
   an old Issabel value is cleared on first use); "off" disables it. Fetched
   server side with a 3 s timeout and a 1 h cache, so the dashboard does not
   hang without Internet access.
+- Ping/traceroute page starts with an empty host instead of www.issabel.org;
+  the backup Decrypt help no longer names the my.issabel.com portal.
 
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
 - backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.

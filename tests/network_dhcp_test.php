@@ -449,13 +449,15 @@ try {
 echo "--- ping\n";
 try {
     require_once "$ROOT/modules/ping/libs/pingCommand.php";
-    check(ping_build_command('ping', 'www.issabel.org') === array('/usr/bin/ping', '-c', '4', '--', 'www.issabel.org'), 'ping argv for hostname');
+    check(ping_build_command('ping', 'www.example.org') === array('/usr/bin/ping', '-c', '4', '--', 'www.example.org'), 'ping argv for hostname');
     check(ping_build_command('tracepath', '8.8.8.8') === array('/usr/bin/tracepath', '--', '8.8.8.8'), 'tracepath argv for IPv4');
-    check(ping_build_command('ping', "'www.issabel.org'") === array('/usr/bin/ping', '-c', '4', '--', 'www.issabel.org'), 'legacy quoted hostname accepted');
+    check(ping_build_command('ping', "'www.example.org'") === array('/usr/bin/ping', '-c', '4', '--', 'www.example.org'), 'legacy quoted hostname accepted');
     foreach (array('-f 8.8.8.8', '-c999999', 'a;id', '$(id)', 'x y', '', str_repeat('a', 64).'.com', 'host..com') as $h) {
         check(ping_build_command('ping', $h) === NULL, 'ping rejects '.json_encode($h));
     }
-    check(ping_build_command('rm', 'www.issabel.org') === NULL, 'ping rejects unknown command');
+    check(ping_build_command('rm', 'www.example.org') === NULL, 'ping rejects unknown command');
+    check(preg_match('/\$default_host\s*=\s*"";/', file_get_contents("$ROOT/modules/ping/index.php")) === 1,
+        'ping page starts with an empty host (no Issabel host pinged by default)');
 } catch (Throwable $e) {
     check(FALSE, 'ping: '.$e->getMessage());
 }
