@@ -618,7 +618,7 @@ $db = new PDO("sqlite:$restored2");
 $m = $db->query("SELECT md5_password FROM acl_user WHERE name = 'admin'")->fetchColumn();
 $db = NULL;
 check($ok === TRUE && $m === md5('frombackup'), 'without current credentials the restored admin row is kept as is', $m);
-check(strpos($beSrc, "'tlania456'") === FALSE, 'no fixed default admin password in backupengine');
+check(strpos($beSrc, "'issabel456'") === FALSE, 'no fixed default admin password in backupengine');
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

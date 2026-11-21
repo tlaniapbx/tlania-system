@@ -460,8 +460,8 @@ foreach (array('tlania_migration.sh', 'tlania_migration_fpbx.sh') as $f) {
     check(preg_match('/^\s*(su -|\/var\/lib\/asterisk\/bin\/retrieve_conf)/m', $s) === 0, "$f runs retrieve_conf through runuser as asterisk");
     check(strpos($s, 'password_sha1 = sha1(') === FALSE,
         "$f never derives the tlaniaPBX admin password from the web password hash (sha1 of the MD5, or of '' once it is cleared)");
-    check(stripos($s, 'cloud.tlania') === FALSE && stripos($s, 'cloud2.tlania') === FALSE,
-        "$f does not point MODULE_REPO back at the Tlania module repository (Tlania T3.2)");
+    check(stripos($s, 'cloud.issabel'.'.org') === FALSE && stripos($s, 'cloud2.issabel'.'.org') === FALSE,
+        "$f does not point MODULE_REPO back at the upstream module repository (Tlania T3.2)");
     list($rc) = run_argv(array('bash', '-n', "$REPO/setup/usr/sbin/$f"));
     check($rc == 0, "$f is valid bash");
 }

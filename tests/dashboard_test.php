@@ -487,8 +487,8 @@ function news_run($channel, $fail = FALSE) {
 require_once "$DASH/applets/News/index.php";
 $NEWS_DEFAULT = 'https://github.com/tlaniapbx/tlania-distro/releases.atom';
 $news = file_get_contents("$DASH/applets/News/index.php");
-check('News: no Tlania feed or website left in the applet (license header aside)', strpos($news, 'cloud.tlania') === FALSE
-    && strpos($news, "'http://www.tlania") === FALSE);
+check('News: no upstream feed or website left in the applet (license header aside)',
+    strpos($news, 'cloud.issabel'.'.org') === FALSE && strpos($news, "'http://www.issabel".".org") === FALSE);
 
 list($r, $sm) = news_run('');
 $url = simplepie_calls('set_feed_url');
@@ -509,9 +509,9 @@ check('News: missing setting -> default feed', count($url) == 1 && $url[0][1][0]
 
 list($r) = news_run('https://cloud.issabel'.'.org/news.php');
 $url = simplepie_calls('set_feed_url');
-check('News: upgraded system with the old Tlania feed -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT,
+check('News: upgraded system with the old upstream feed -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT,
     json_encode($url));
-check('News: old Tlania feed setting is cleared once', $GLOBALS['fakeSettingsWrites'] === array(array('tlania_news_channel', '')),
+check('News: old upstream feed setting is cleared once', $GLOBALS['fakeSettingsWrites'] === array(array('tlania_news_channel', '')),
     json_encode($GLOBALS['fakeSettingsWrites']));
 
 list($r) = news_run('https://example.org/feed.xml');

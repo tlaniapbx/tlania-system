@@ -39,8 +39,8 @@ class Applet_News
 {
     /**
      * URL del feed configurado, NEWS_FEED_DEFAULT si no hay ninguno, o NULL si está
-     * desactivado ("off"). Las versiones anteriores guardaban el feed de los servidores de
-     * Tlania: ese valor se borra una vez para seguir el feed por defecto.
+     * desactivado ("off"). Las versiones anteriores guardaban un feed de los servidores del proyecto original:
+     * ese valor se borra una vez para seguir el feed por defecto.
      */
     static function feedUrl($pDB)
     {
