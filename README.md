@@ -67,7 +67,7 @@ o de FreePBX; `-h` muestra la ayuda), `switch_wanpipe_media`, y los programas pr
 - Un nombre de respaldo subido nunca llega a un shell: se guarda como
   `tlaniabackup-<fecha>-up.tar`.
 - Los respaldos nuevos se llaman `tlaniabackup-<fecha>-xx.tar`; la lista, la descarga y el
-  restore aceptan también los `issabelbackup-*` de Issabel 5.
+  restore aceptan también los `issabelbackup-*` de Issabel 5 (los respaldos del sistema anterior).
 
 **Empaquetado:** dependencias por paquete (no por ruta), `mariadb-any`, sin SysV ni archivos
 en `/tmp` como root, y el RPM ya no reclama directorios del framework.
