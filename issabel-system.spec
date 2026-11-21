@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 23
+Release: 24
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-24
+- backupengine: after restoring a backup from an older install it warns about tech=sip
+  devices and trunks and about custom dialplan that calls removed Asterisk APIs (Macro).
+
 * Thu Nov 19 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-23
 - ping: "Invalid host" translated.
 - Migration scripts read mysqlrootpwd with spaces around "=".

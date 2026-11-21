@@ -2574,6 +2574,73 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bOk;
 }
 
+/* Avisos de migración tras restaurar un respaldo de una instalación anterior (Issabel sobre
+ * EL8 con Asterisk <= 20): Asterisk 21+ ya no tiene chan_sip ni app_macro. Los dispositivos
+ * y troncales tech=sip siguen en la base pero no generan ningún endpoint PJSIP, y el dialplan
+ * custom que llama a Macro()/MacroExit() deja de funcionar. Nunca se reescribe nada en
+ * silencio (decisión de la guía de migración): solo se informa para que se porte a mano. */
+function be_legacy_dialplan_findings($sEtcDir, $reader = NULL)
+{
+    // por defecto se lee como asterisk: root no debe seguir enlaces simbólicos plantados en /etc/asterisk
+    if (is_null($reader)) $reader = function ($sFile) { return be_user_read('asterisk', $sFile); };
+    $sPattern = '/\b(Macro|MacroExit|NoCDR|DeadAGI|SetMusicOnHold)\s*\(|\$\{MACRO_(CONTEXT|EXTEN|PRIORITY|OFFSET|DEPTH)\}'
+        .'|\bVALID_EXTEN\b|\bMYSQL\s*\(/';
+    $found = array();
+    $files = glob(rtrim($sEtcDir, '/').'/*_custom.conf');
+    if ($files === FALSE) return $found;
+    sort($files);
+    foreach ($files as $sFile) {
+        $sContent = $reader($sFile);
+        if ($sContent === FALSE) continue;
+        foreach (preg_split('/\r\n|\n|\r/', $sContent) as $n => $sLine) {
+            $sCode = trim(preg_replace('/;.*$/', '', $sLine));
+            if ($sCode !== '' && preg_match($sPattern, $sCode, $m)) {
+                $found[] = basename($sFile).':'.($n + 1).': '.substr($sCode, 0, 80);
+                if (count($found) >= 50) return $found;
+            }
+        }
+    }
+    return $found;
+}
+
+function be_legacy_sip_counts($conn)
+{
+    $counts = array();
+    foreach (array('devices', 'trunks') as $sTable) {
+        $stmt = $conn->query("SELECT COUNT(*) FROM asterisk.$sTable WHERE tech = 'sip'");
+        $counts[$sTable] = $stmt ? (int)$stmt->fetchColumn() : 0;
+    }
+    return $counts;
+}
+
+function be_legacy_sip_messages($sLevelTag, $conn)
+{
+    $lines = array();
+    $counts = array('devices' => 0, 'trunks' => 0);
+    if (!is_null($conn)) {
+        try {
+            $counts = be_legacy_sip_counts($conn);
+        } catch (PDOException $e) {
+            // sin base no hay nada que contar
+        }
+    }
+    if ($counts['devices'] > 0 || $counts['trunks'] > 0) {
+        $lines[] = "WARN: $sLevelTag: ".$counts['devices'].' device(s) and '.$counts['trunks']
+            .' trunk(s) use tech=sip: chan_sip does not exist in Asterisk 21+, so they will not work;'
+            .' recreate them as PJSIP before the cutover';
+    }
+    return $lines;
+}
+
+function be_legacy_dialplan_messages($sLevelTag, $sEtcDir, $reader = NULL)
+{
+    $lines = array();
+    foreach (be_legacy_dialplan_findings($sEtcDir, $reader) as $sFinding) {
+        $lines[] = "WARN: $sLevelTag: custom dialplan uses a removed Asterisk API, port it by hand: $sFinding";
+    }
+    return $lines;
+}
+
 // Procesamiento personalizado antes de restaurar las bases de datos de asterisk
 function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
@@ -2704,6 +2771,20 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     // Por último, instalar todos los módulos locales disponibles que también estén pendientes
     be_run(be_asterisk_argv(array($sModuleAdmin, 'installlocal')), $output);
 
+    // Avisar de los dispositivos y troncales chan_sip, que la migración no puede portar sola
+    // (el dialplan custom se revisa en postrestore_as_config_files, cuando /etc/asterisk ya está restaurado)
+    $legacyLines = array();
+    try {
+        $connLegacy = new PDO('mysql:host='.$fpbxConf['AMPDBHOST'].';dbname=asterisk',
+            $fpbxConf['AMPDBUSER'], $fpbxConf['AMPDBPASS']);
+        $connLegacy->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $legacyLines = be_legacy_sip_messages($sLevelTag, $connLegacy);
+        $connLegacy = NULL;
+    } catch (PDOException $e) {
+        // sin conexión no hay nada que avisar aquí
+    }
+    foreach ($legacyLines as $sLegacyLine) fwrite(STDERR, $sLegacyLine."\n");
+
     if (isset($fpbxConf['POST_RELOAD'])) {
         be_run(be_asterisk_argv(array('/bin/sh', '-c', $fpbxConf['POST_RELOAD'])), $output);
     }
@@ -2724,6 +2805,11 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
         $sModulePath = '/usr/lib64/asterisk/modules';
     }
     $pathList = array("/usr/lib/asterisk/modules","/usr/lib64/asterisk/modules");
+
+    // Avisar del dialplan custom que usa APIs retiradas (ya con /etc/asterisk restaurado)
+    foreach (be_legacy_dialplan_messages($sLevelTag, '/etc/asterisk') as $sLegacyLine) {
+        fwrite(STDERR, $sLegacyLine."\n");
+    }
 
     foreach (array(
         '/etc/asterisk/asterisk.conf',
