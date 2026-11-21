@@ -353,11 +353,11 @@ if (function_exists('dc_build_kea_config')) {
         check(count(dc_validate_options($b)) > 0, 'dhcpconfig rejects '.$b[0][0].'='.json_encode($b[0][1]));
     }
 
-    // Migración del dhcpd.conf heredado: analizador
+    // Migración del dhcpd.conf heredado (ISC, generado por Issabel 4 o Issabel 5 en EL8): analizador
     $legacy = "subnet 192.168.1.0 netmask 255.255.255.0 {\n\toption routers\t\t\t192.168.1.1;\n".
         "\toption domain-name-servers\t8.8.8.8, 1.1.1.1;\n\toption netbios-name-servers\t192.168.1.5;\n".
         "\tnext-server\t192.168.1.10;\n\tfilename\t\"syslinux/pxelinux.0\";\n".
-        "\tpool {\n\t\trange dynamic-bootp 192.168.1.100 192.168.1.200;\n\t\tallow members of \"tlania-known-phones\";\n\t}\n".
+        "\tpool {\n\t\trange dynamic-bootp 192.168.1.100 192.168.1.200;\n\t\tallow members of \"issabel-known-phones\";\n\t}\n".
         "\tdefault-lease-time 3600;\n}\n";
     $ls = dc_parse_legacy_dhcpd($legacy);
     check($ls == array('ip_start' => '192.168.1.100', 'ip_end' => '192.168.1.200', 'lease_time' => 3600,
@@ -457,7 +457,7 @@ try {
     }
     check(ping_build_command('rm', 'www.example.org') === NULL, 'ping rejects unknown command');
     check(preg_match('/\$default_host\s*=\s*"";/', file_get_contents("$ROOT/modules/ping/index.php")) === 1,
-        'ping page starts with an empty host (no Tlania host pinged by default)');
+        'ping page starts with an empty host (no upstream host pinged by default)');
 } catch (Throwable $e) {
     check(FALSE, 'ping: '.$e->getMessage());
 }

@@ -576,7 +576,7 @@ function dc_parse_legacy_dhcpd($sText)
             $s['ip_end'] = $regs[3];
         } elseif (preg_match('/^\s*default-lease-time\s+(\d+)/', $line, $regs)) {
             $s['lease_time'] = (int)$regs[1];
-        } elseif (strpos($line, 'tlania-known-phones') !== FALSE && preg_match('/^\s*allow\s+members/', $line)) {
+        } elseif (strpos($line, 'issabel-known-phones') !== FALSE && preg_match('/^\s*allow\s+members/', $line)) {
             $s['phonesonly'] = TRUE;
         }
     }
