@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 24
+Release: 25
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,9 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
+- backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.
+
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-24
 - backupengine: after restoring a backup from an older install it warns about tech=sip
   devices and trunks and about custom dialplan that calls removed Asterisk APIs (Macro).

@@ -2627,7 +2627,7 @@ function be_legacy_sip_messages($sLevelTag, $conn)
     if ($counts['devices'] > 0 || $counts['trunks'] > 0) {
         $lines[] = "WARN: $sLevelTag: ".$counts['devices'].' device(s) and '.$counts['trunks']
             .' trunk(s) use tech=sip: chan_sip does not exist in Asterisk 21+, so they will not work;'
-            .' recreate them as PJSIP before the cutover';
+            .' convert the devices with /usr/libexec/issabelpbx/sip2pjsip and recreate the trunks as PJSIP before the cutover';
     }
     return $lines;
 }
