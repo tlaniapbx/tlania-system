@@ -32,7 +32,7 @@
  * "config-manager setopt REPO.enabled=1").
  */
 define('DNF', '/usr/bin/dnf');
-define('BETA_REPO', 'tlania-cinco-beta');
+define('BETA_REPO', 'tlania-testing');  // the testing channel shipped by tlania-release (tlania.repo)
 
 $args = array_slice($argv, 1);
 if (count($args) != 1) error_exit("No action specified (--enable, --disable or --status)\n");

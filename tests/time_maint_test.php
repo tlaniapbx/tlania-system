@@ -302,16 +302,16 @@ foreach (array(array('baseos'), array('tlania;x'), array('--setopt'), array("tla
 $sb = new Sandbox('betachannel');
 $bc = $sb->helper("$PRIV/betachannel", array('/usr/bin/dnf' => $sb->stub('dnf')));
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-enabled', 'tlania-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing'), array('dnf', '-q', 'config-manager', '--set-enabled', 'tlania-testing')),
     "betachannel --enable: exit 0 and dnf config-manager --set-enabled ($err)");
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-disabled', 'tlania-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing'), array('dnf', '-q', 'config-manager', '--set-disabled', 'tlania-testing')),
     'betachannel --disable: dnf config-manager --set-disabled');
 $sb->reset();
-$sb->stubOutput('dnf', "============ repo: tlania-cinco-beta ============\nenabled = 1\nname = Beta\n");
+$sb->stubOutput('dnf', "============ repo: tlania-testing ============\nenabled = 1\nname = Beta\n");
 list($rc, $out, $err) = runPhp($bc, array('--status'));
-ok($rc === 0 && trim($out) === 'enabled' && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta')),
+ok($rc === 0 && trim($out) === 'enabled' && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing')),
     'betachannel --status: enabled from config-manager --dump');
 $sb->stubOutput('dnf', "enabled = 0\n");
 list($rc, $out, $err) = runPhp($bc, array('--status'));
@@ -327,7 +327,7 @@ ok($rc !== 0 && strpos($err, 'not configured') !== FALSE, 'betachannel --enable:
  * estado solicitado, no un error (el "guardar" de la GUI fallaba en un servidor real). */
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing')),
     'betachannel --disable: missing repository is already disabled (no set call)');
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array());

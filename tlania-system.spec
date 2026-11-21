@@ -192,6 +192,8 @@ fi
 - Renamed from issabel-system; part of Tlania 0.1.0 alpha.
 - Restore also accepts the issabelbackup-* tarballs of Issabel 5 (new backups
   are named tlaniabackup-*).
+- betachannel switches the tlania-testing repository shipped by tlania-release
+  (it pointed at a renamed tlania-cinco-beta id that no repository provides).
 
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-26
 - Dashboard TelephonyHardware applet: local detection only; the card
