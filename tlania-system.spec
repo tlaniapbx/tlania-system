@@ -2,7 +2,7 @@
 Name: tlania-system
 Summary: Tlania System Module
 Version: 5.0.0
-Release: 26
+Release: 27
 License: GPL-2.0-only AND GPL-3.0-or-later
 Group:   Applications/System
 Source0: tlania-%{modname}-%{version}.tar.gz
@@ -18,6 +18,9 @@ Requires: tlania-framework >= 5.0.0-11
 Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
 Obsoletes: elastix-system
+# Paquete con el nombre anterior (D5): la actualización lo reemplaza
+Obsoletes: issabel-system < 5.0.0-27
+Provides: issabel-system = %{version}-%{release}
 
 # Páginas PHP y los helpers privilegiados (#!/usr/bin/php, pcntl_exec)
 Requires: php-cli
@@ -185,6 +188,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-27
+- Renamed from issabel-system; part of Tlania 1.0.
+- Restore also accepts the issabelbackup-* tarballs of Issabel 5 (new backups
+  are named tlaniabackup-*).
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-26
 - Dashboard TelephonyHardware applet: local detection only; the card
   registration form against the Issabel SOAP webservice
