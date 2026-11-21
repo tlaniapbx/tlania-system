@@ -129,7 +129,8 @@ function restore_asterisksql {
     sed -i -e s/freepbx_settings/issabelpbx_settings/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql
     sed -i -e s/freepbx_log/issabelpbx_log/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql    
     mysql -uroot asterisk < $DATADIR/backup/mysqldb_asterisk/asterisk.sql
-    echo "update issabelpbx_settings set value='http://cloud.issabel.org,http://cloud2.issabel.org',defaultval='http://cloud.issabel.org,http://cloud2.issabel.org' where keyword='MODULE_REPO';" | mysql -uroot asterisk
+    # sin repositorio de módulos en línea: los módulos se actualizan con dnf (Tlania T3.2)
+    echo "update issabelpbx_settings set value='',defaultval='',emptyok=1 where keyword='MODULE_REPO';" | mysql -uroot asterisk
     if ! [ -f $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql ] 
         then
                 return 1

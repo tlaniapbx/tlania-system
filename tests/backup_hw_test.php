@@ -460,6 +460,8 @@ foreach (array('issabel_migration.sh', 'issabel_migration_fpbx.sh') as $f) {
     check(preg_match('/^\s*(su -|\/var\/lib\/asterisk\/bin\/retrieve_conf)/m', $s) === 0, "$f runs retrieve_conf through runuser as asterisk");
     check(strpos($s, 'password_sha1 = sha1(') === FALSE,
         "$f never derives the issabelPBX admin password from the web password hash (sha1 of the MD5, or of '' once it is cleared)");
+    check(stripos($s, 'cloud.issabel') === FALSE && stripos($s, 'cloud2.issabel') === FALSE,
+        "$f does not point MODULE_REPO back at the Issabel module repository (Tlania T3.2)");
     list($rc) = run_argv(array('bash', '-n', "$REPO/setup/usr/sbin/$f"));
     check($rc == 0, "$f is valid bash");
 }

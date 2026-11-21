@@ -196,6 +196,9 @@ fi
   hang without Internet access.
 - Ping/traceroute page starts with an empty host instead of www.issabel.org;
   the backup Decrypt help no longer names the my.issabel.com portal.
+- issabel_migration.sh: after restoring an Elastix/Issabel backup MODULE_REPO is
+  set empty instead of the Issabel module repository (no online module
+  check; modules come from dnf).
 
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
 - backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.
