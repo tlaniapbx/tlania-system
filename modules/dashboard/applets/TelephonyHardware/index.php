@@ -21,11 +21,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
-require_once "libs/paloSantoForm.class.php";
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
-
-define('WEBSERVICE_CARD_REGISTRATION',
-    'http://cloud.issabel.org/modules/serial_hardware_telephony/webservice/telephonyHardware.wsdl');
 
 class Applet_TelephonyHardware
 {
@@ -42,10 +38,9 @@ class Applet_TelephonyHardware
 
         // DAHDI todavía no tiene paquete para EL10 (D6): sin herramientas no hay hardware de telefonía
         $bDahdi = is_executable('/usr/sbin/dahdi_hardware');
+        // Solo detección local: el registro de tarjetas en el webservice de Issabel se eliminó (Tlania T3.4)
         $smarty->assign(array(
             'LABEL_CARD_NOT_FOUND'  =>  $bDahdi ? _tr('Cards no found') : _tr('No telephony hardware detected'),
-            'LABEL_REGISTERED'      =>  _tr('Registered'),
-            'LABEL_UNREGISTERED'    =>  _tr('No Registered'),
         ));
 
         // Listar las tarjetas visibles por el sistema (sólo DAHDI)
@@ -90,145 +85,6 @@ class Applet_TelephonyHardware
         return $json->encode($respuesta);
     }
     
-    function handleJSON_registerform($smarty, $module_name, $appletlist)
-    {
-        $respuesta = array(
-            'status'    =>  'success',
-            'message'   =>  '(no message)',
-        );
-
-        $smarty->assign(array(
-            "SAVE"              =>  _tr("Save"),
-            "CANCEL"            =>  _tr("Cancel"),
-            "Card_Register"     =>  _tr("Card Register"),
-            'MSG_UNREGISTERED'  =>  _tr('Card has not been Registered'),
-        ));
-
-        $oForm = new paloForm($smarty, $this->_getFormFields());
-
-        if (isset($_REQUEST['hwd'])) {
-            $db = $this->_getdb();
-            $tupla = $db->getFirstRowQuery(
-                'SELECT * FROM car_system WHERE hwd = ?',
-                TRUE, array($_REQUEST['hwd']));
-            if (is_array($tupla) && count($tupla) > 0) {
-            	$_REQUEST['vendor'] = $tupla['vendor'];
-                $_REQUEST['num_serie'] = $tupla['num_serie'];
-                if (!empty($tupla['num_serie'])) {
-                	// Tarjeta ya ha sido registrada
-                    $oForm->setViewMode();
-                }
-            }
-        }
-
-        $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/TelephonyHardware/tpl";
-        $respuesta['title'] = _tr('Card Register');
-        $respuesta['html']  = $oForm->fetchForm(
-            "$local_templates_dir/_register.tpl",
-            $respuesta['title'],
-            $_REQUEST);
-    
-        $json = new Services_JSON();
-        Header('Content-Type: application/json');
-        return $json->encode($respuesta);
-    }
-
-    function handleJSON_registersave($smarty, $module_name, $appletlist)
-    {
-        $respuesta = array(
-            'status'    =>  'success',
-            'message'   =>  '(no message)',
-        );
-
-        $oForm = new paloForm($smarty, $this->_getFormFields());
-        if (!$oForm->validateForm($_REQUEST)) {
-            $arrErrores = $oForm->arrErroresValidacion;
-            $strErrorMsg = _tr('The following fields contain errors').': ';
-            if(is_array($arrErrores) && count($arrErrores) > 0){
-                foreach($arrErrores as $k=>$v) {
-                    $strErrorMsg .= "$k, ";
-                }
-            }
-
-        	$respuesta['status'] = 'error';
-            $respuesta['message'] = $strErrorMsg;
-        } elseif (!class_exists('SoapClient')) {
-            $respuesta['status'] = 'error';
-            $respuesta['message'] = _tr('SOAP support not installed');
-        } else {
-            /* La presencia de xdebug activo interfiere con las excepciones de
-             * SOAP arrojadas por SoapClient, convirtiéndolas en errores 
-             * fatales. Por lo tanto se desactiva la extensión. */
-            if (function_exists("xdebug_disable")) xdebug_disable(); 
-            
-            ini_set('soap.wsdl_cache_enabled', 0);
-            try {
-                $client = @new SoapClient(
-                    WEBSERVICE_CARD_REGISTRATION,
-                    array(
-                        'compression'           =>  SOAP_COMPRESSION_ACCEPT | SOAP_COMPRESSION_GZIP,
-                        'exceptions'            =>  TRUE,
-                        'connection_timeout'    =>  20,
-                    )
-                );
-    
-                $r = $client->registerHardware($_REQUEST['vendor'], $_REQUEST['num_serie']);
-                
-                // En serio, el webservice devuelve esta cadena.
-                if ($r == 'card ha sido registrada...') {
-                	$db = $this->_getdb();
-                    $r = $db->genQuery(
-                        'UPDATE car_system SET num_serie = ?, vendor = ? WHERE hwd = ?',
-                        array($_REQUEST['num_serie'], $_REQUEST['vendor'], $_REQUEST['hwd']));
-                    if (!$r) {
-                        $respuesta['status'] = 'error';
-                        $respuesta['message'] = $db->errMsg;
-                    } else {
-                    	$respuesta['message'] = _tr('Card has been Registered');
-                    }
-                } else {
-                    $respuesta['status'] = 'error';
-                    $respuesta['message'] = _tr('Webservice failed to register card').': '.$r;
-                }
-            } catch (SoapFault $e) {
-            	$respuesta['status'] = 'error';
-                $respuesta['message'] = $e->getMessage();
-            }
-        }
-
-    
-        $json = new Services_JSON();
-        Header('Content-Type: application/json');
-        return $json->encode($respuesta);
-    }
-
-    private function _getFormFields()
-    {
-        return array(
-            'hwd'       =>  array(
-                'LABEL'                     =>  'PCI ID',
-                "REQUIRED"                  => "yes",
-                "INPUT_TYPE"                => "HIDDEN",
-                "VALIDATION_TYPE"           => "text",
-                "VALIDATION_EXTRA_PARAM"    => ""
-            ),
-            'vendor'    =>  array(
-                'LABEL'                     => _tr('Vendor (ex. digium)'),
-                "REQUIRED"                  => "yes",
-                "INPUT_TYPE"                => "TEXT",
-                "VALIDATION_TYPE"           => "text",
-                "VALIDATION_EXTRA_PARAM"    => ""
-            ),
-            'num_serie' =>  array(
-                'LABEL'                     => _tr('Serial Number'),
-                "REQUIRED"                  => "yes",
-                "INPUT_TYPE"                => "TEXT",
-                "VALIDATION_TYPE"           => "text",
-                "VALIDATION_EXTRA_PARAM"    => ""
-            ),
-        );    	
-    }
-
     private function _getdb()
     {
     	global $arrConf;

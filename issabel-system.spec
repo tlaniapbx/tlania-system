@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 25
+Release: 26
 License: GPL
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -185,6 +185,11 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-26
+- Dashboard TelephonyHardware applet: local detection only; the card
+  registration form against the Issabel SOAP webservice
+  (cloud.issabel.org) is removed.
+
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
 - backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.
 

@@ -385,7 +385,17 @@ require_once "$DASH/applets/SystemResources/index.php";
 foreach (array('Applet_HardDrives', 'Applet_SystemResources') as $cls)
     check("$cls: no server-side graphic endpoint", !method_exists($cls, 'handleJSON_graphic'));
 $GLOBALS['graphDrawn'] = array();
-if (!function_exists('get_key_settings')) { function get_key_settings($db, $k) { return '1'; } }
+// settings.db simulada: los applets leen claves; las que no están valen fakeSettingsDefault
+// ('1' para HardDrives; '' como get_key_settings real en la sección News)
+$GLOBALS['fakeSettings'] = array();
+$GLOBALS['fakeSettingsDefault'] = '1';
+$GLOBALS['fakeSettingsWrites'] = array();
+if (!function_exists('get_key_settings')) {
+    function get_key_settings($db, $k) { return array_key_exists($k, $GLOBALS['fakeSettings']) ? $GLOBALS['fakeSettings'][$k] : $GLOBALS['fakeSettingsDefault']; }
+}
+if (!function_exists('set_key_settings')) {
+    function set_key_settings($db, $k, $v) { $GLOBALS['fakeSettingsWrites'][] = array($k, $v); $GLOBALS['fakeSettings'][$k] = $v; return TRUE; }
+}
 $sm = new FakeSmarty();
 $r = json_decode((new Applet_HardDrives())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
 check('HardDrives: content renders with the gauge data', $r['status'] == 'success' && $r['html'] == 'fetched:harddrives.tpl'
@@ -425,6 +435,21 @@ if (!file_exists('/usr/sbin/dahdi_hardware')) {
         && $sm->vars['telephonycards'] === array() && $sm->vars['LABEL_CARD_NOT_FOUND'] == 'No telephony hardware detected',
         json_encode(array($r, $sm->vars)));
 }
+
+/* ---------------------------------------------------------------------
+ * TelephonyHardware (Tlania T3.4): solo detección local, sin el registro de tarjetas
+ * por el webservice SOAP de Issabel.
+ * ------------------------------------------------------------------- */
+require_once "$DASH/applets/TelephonyHardware/index.php";
+check('TelephonyHardware: no remote registration WSDL', !defined('WEBSERVICE_CARD_REGISTRATION')
+    && strpos(file_get_contents("$DASH/applets/TelephonyHardware/index.php"), 'SoapClient') === FALSE);
+check('TelephonyHardware: register form and save endpoints removed',
+    !method_exists('Applet_TelephonyHardware', 'handleJSON_registerform') && !method_exists('Applet_TelephonyHardware', 'handleJSON_registersave'));
+$tpl = file_get_contents("$DASH/applets/TelephonyHardware/tpl/telephonyhardware.tpl");
+check('TelephonyHardware: template lists cards without a registration link', strpos($tpl, 'telephonyhardware_editregister') === FALSE
+    && strpos($tpl, '{$cardinfo.card|escape:html}') !== FALSE && strpos($tpl, '{$LABEL_CARD_NOT_FOUND}') !== FALSE);
+check('TelephonyHardware: registration JavaScript removed', !file_exists("$DASH/applets/TelephonyHardware/js/javascript.js")
+    && strpos($tpl, 'javascript.js') === FALSE);
 
 /* ---------------------------------------------------------------------
  * DashboardHelper units.
