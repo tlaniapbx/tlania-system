@@ -12,7 +12,7 @@
  * los componentes de correo se omiten con una advertencia.
  *
  * Las bibliotecas de email_admin se copian de EMAIL_LIB_DIR (por defecto: el
- * checkout hermano ../email_admin/setup/usr/share/issabel/libs/email); las
+ * checkout hermano ../tlania-email_admin/setup/usr/share/issabel/libs/email); las
  * comprobaciones que las necesitan se informan como FAIL cuando faltan.
  * IMAP pasa por un transporte falso que responde OK y registra los comandos;
  * runuser/setsid/postconf/saslpasswd2/reconstruct/cyr_quota/systemctl son
@@ -32,7 +32,7 @@ define('ISSABEL_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
 $ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
-$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/email_admin/setup/usr/share/issabel/libs/email';
+$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/issabel/libs/email';
 $failures = 0;
 
 function check($bCondition, $sLabel)

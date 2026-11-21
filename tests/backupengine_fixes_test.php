@@ -34,7 +34,7 @@ define('ISSABEL_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
 $ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
-$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/email_admin/setup/usr/share/issabel/libs/email';
+$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/issabel/libs/email';
 $failures = 0;
 
 function check($bCondition, $sLabel)
