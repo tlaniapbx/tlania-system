@@ -189,7 +189,7 @@ fi
 
 %changelog
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-27
-- Renamed from issabel-system; part of Tlania 1.0.
+- Renamed from issabel-system; part of Tlania 0.1.0 alpha.
 - Restore also accepts the issabelbackup-* tarballs of Issabel 5 (new backups
   are named tlaniabackup-*).
 
