@@ -3,7 +3,7 @@ Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
 Release: 26
-License: GPL
+License: GPL-2.0-only AND GPL-3.0-or-later
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
 BuildArch: noarch
@@ -199,6 +199,7 @@ fi
 - issabel_migration.sh: after restoring an Elastix/Issabel backup MODULE_REPO is
   set empty instead of the Issabel module repository (no online module
   check; modules come from dnf).
+- License tag in SPDX form (GPL-2.0-only AND GPL-3.0-or-later), matching the license texts and source headers.
 
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
 - backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.
