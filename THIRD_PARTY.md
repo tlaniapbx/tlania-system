@@ -8,15 +8,16 @@ from the files themselves; "not stated" means the bundled file does not say it.
 |---|---|---|---|
 | Flot (with the time plugin) | 0.8.3 (Issabel patch) | MIT (header) | `modules/dashboard/themes/default/js/2_jquery.flot.js`, `modules/dashboard/themes/default/js/3_jquery.flot.time.js` |
 | Raphael (Dmitry Baranovskiy) | 2.1.4 | MIT (header) | `modules/dashboard/themes/default/js/4_raphael-2.1.4.min.js` |
-| JustGage | 1.1.0 | not stated | `modules/dashboard/themes/default/js/5_justgage-1.1.0.min.js` |
+| JustGage (Bojan Djuricic) | 1.1.0 | MIT (npm `justgage@1.1.0`; upstream `LICENSE` in `justgage.LICENSE.txt` next to it) | `modules/dashboard/themes/default/js/5_justgage-1.1.0.min.js` |
 | jQuery Filestyle (Markus Vinicius da Silva Lima) | 1.5.1 (Issabel patch) | MIT (header) | `modules/backup_restore/themes/default/js/jquery-filestyle.min.js`, `modules/backup_restore/themes/default/css/jquery-filestyle.css` |
 | Facebox | 1.2 | MIT (header) | `modules/backup_restore/themes/default/js/jquery1.facebox.js`, `modules/backup_restore/themes/default/css/facebox.css` |
 | Stefan Petre plugin code (in the backup module script) | not stated | MIT or GPL (header) | `modules/backup_restore/themes/default/js/jquery2.javascript.js` |
 
 ## Notes for review
 
-- **Not stated:** JustGage (MIT upstream) carries no license in the bundled file. Confirm before a release.
+- **Upstream license confirmed (T6.11):** JustGage 1.1.0 is MIT (npm metadata of 1.1.0 and the upstream `LICENSE`, which ships next to the script).
 
 ## Cross-check
 
-The repository has no `LICENSE*` or `COPYING*` file other than the root `LICENSE`.
+The repository has no `LICENSE*` or `COPYING*` file other than the root `LICENSE`;
+`modules/dashboard/themes/default/js/justgage.LICENSE.txt` is the JustGage license.

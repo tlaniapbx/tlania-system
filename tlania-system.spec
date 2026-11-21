@@ -2,7 +2,7 @@
 Name: tlania-system
 Summary: Tlania System Module
 Version: 5.0.0
-Release: 27
+Release: 28
 License: GPL-2.0-only AND GPL-3.0-or-later
 Group:   Applications/System
 Source0: tlania-%{modname}-%{version}.tar.gz
@@ -188,6 +188,10 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-28
+- dashboard: the upstream MIT license text of JustGage 1.1.0 ships next to the vendored
+  copy; THIRD_PARTY.md has no license left "not stated" (T6.11).
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-27
 - Renamed from issabel-system; part of Tlania 0.1.0 alpha.
 - Restore also accepts the issabelbackup-* tarballs of Issabel 5 (new backups
