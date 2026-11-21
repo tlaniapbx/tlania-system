@@ -2,7 +2,7 @@
 Name: issabel-system
 Summary: Issabel System Module
 Version: 5.0.0
-Release: 26
+Release: 26.1
 License: GPL-2.0-only AND GPL-3.0-or-later
 Group:   Applications/System
 Source0: issabel-%{modname}-%{version}.tar.gz
@@ -165,6 +165,9 @@ rm -f /var/www/backup/automatic_backup.php
 # arriba), por lo que el RPM no lo ejecuta.
 
 %preun
+# Tlania bridge (T7.2): skip the uninstall actions while tlania-migrate-from-issabel --prepare
+# marks the move to the tlania-* package that obsoletes this one (it keeps this state)
+[ -e /var/lib/tlania/migrating ] && exit 0
 pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
 if [ $1 -eq 0 ] ; then # Validation for desinstall this rpm
   echo "Delete System menus"
@@ -185,6 +188,12 @@ fi
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog
+* Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-26.1
+- Bridge release before the move to Tlania 0.1.0 alpha: while
+  /var/lib/tlania/migrating exists (tlania-migrate-from-issabel --prepare)
+  %%preun keeps the system menus
+  when the tlania-* package obsoletes this one. A plain erase still cleans up.
+
 * Sat Nov 21 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-26
 - Dashboard TelephonyHardware applet: local detection only; the card
   registration form against the Issabel SOAP webservice
