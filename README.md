@@ -20,8 +20,17 @@ moneda y ping.
 Modernización (rama `modernization`)
 ----
 
-Este fork porta el módulo a **AlmaLinux 10 + PHP 8.5 (Remi) + MariaDB 11.8 + systemd**,
-junto con los forks `framework`, `firstboot`, `config_helpers`, `tlaniaPBX` y `pbx`.
+Este repositorio ([tlaniapbx/tlania-system](https://github.com/tlaniapbx/tlania-system)) porta
+el módulo a **AlmaLinux 10 + PHP 8.5 (Remi) + MariaDB 11.8 + systemd**, junto con
+`tlania-framework`, `tlania-firstboot`, `tlania-config_helpers`, `tlaniaPBX` y `tlania-pbx`.
+Desde 5.0.0-27 el paquete se llama `tlania-system` y reemplaza al paquete del nombre anterior al
+actualizar (`Obsoletes`/`Provides`).
+
+**Comandos que instala:** `/usr/sbin/tlania_migration.sh [-d] -b respaldo.tar` y
+`/usr/sbin/tlania_migration_fpbx.sh [-d] -b respaldo.tgz` (migran un respaldo de Elastix/Issabel 4
+o de FreePBX; `-h` muestra la ayuda), `switch_wanpipe_media`, y los programas privilegiados de
+`/usr/share/tlania/privileged` (`backupengine`, `netconfig`, `dhcpconfig`, ...) que se ejecutan con
+`tlania-helper`.
 
 **Servicios del sistema en EL10:**
 
