@@ -29,7 +29,7 @@
 <p>Зображення 4</p>
 </div>
 <br />
-<p><b>Новини: </b>Слідкуйте за останніми новинами про Іссабель на сайті www.issabel.org</p>
+<p><b>Новини: </b>Показує останні випуски проєкту (або стрічку з налаштування issabel_news_channel; "off" вимикає її).</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/uk_news.png" border="0">
 <p>Зображення 5</p>
 </div>

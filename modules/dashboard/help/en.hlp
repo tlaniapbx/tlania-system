@@ -29,7 +29,7 @@
 <p>Figure 4</p>
 </div>
 <br />
-<p><b>News: </b>Keep track of the latest news about Issabel from www.issabel.org</p>
+<p><b>News: </b>Shows the latest releases of the project (or the feed set in the issabel_news_channel setting; "off" disables it).</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/news.png" border="0">
 <p>Figure 5</p>
 </div>

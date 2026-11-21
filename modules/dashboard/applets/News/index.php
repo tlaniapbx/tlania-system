@@ -27,15 +27,65 @@ if (stream_resolve_include_path('php-simplepie/autoloader.php') !== FALSE)
 elseif (stream_resolve_include_path('php-simplepie/simplepie.inc') !== FALSE)
     require_once 'php-simplepie/simplepie.inc';
 
+/* Feed del applet: clave issabel_news_channel de settings.db. Vacía o ausente = feed por
+ * defecto (las versiones publicadas del proyecto); "off" = applet desactivado. Se descarga en
+ * el servidor con un límite de NEWS_FEED_TIMEOUT segundos y queda en caché NEWS_FEED_CACHE
+ * segundos, de modo que sin acceso a Internet el dashboard no se cuelga. */
+define('NEWS_FEED_DEFAULT', 'https://github.com/tlaniapbx/tlania-distro/releases.atom');
+define('NEWS_FEED_TIMEOUT', 3);
+define('NEWS_FEED_CACHE', 3600);
+
 class Applet_News
 {
+    /**
+     * URL del feed configurado, NEWS_FEED_DEFAULT si no hay ninguno, o NULL si está
+     * desactivado ("off"). Las versiones anteriores guardaban el feed de los servidores de
+     * Issabel: ese valor se borra una vez para seguir el feed por defecto.
+     */
+    static function feedUrl($pDB)
+    {
+        $channel = trim((string)get_key_settings($pDB, 'issabel_news_channel'));
+        if (strcasecmp($channel, 'off') == 0) return NULL;
+        $host = strtolower((string)parse_url($channel, PHP_URL_HOST));
+        if ($channel != '' && preg_match('/(^|\.)issabel\.(org|com)$/', $host)) {
+            set_key_settings($pDB, 'issabel_news_channel', '');
+            $channel = '';
+        }
+        return ($channel == '') ? NEWS_FEED_DEFAULT : $channel;
+    }
+
 	function handleJSON_getContent($smarty, $module_name, $appletlist)
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
          * que otras operaciones ajax puedan funcionar. */
         session_commit();
+        $json = new Services_JSON();
+        $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/News/tpl";
+
+        global $arrConf;
+        $pDB = new paloDB($arrConf['issabel_dsn']['settings']);
+        $channel = self::feedUrl($pDB);
+        if (is_null($channel)) {
+            $smarty->assign(array(
+                'WEBSITE'   =>  '',
+                'NO_NEWS'   =>  _tr('News feed disabled'),
+                'NEWS_LIST' =>  array(),
+            ));
+            Header('Content-Type: application/json');
+            return $json->encode(array(
+                'status'    =>  'success',
+                'message'   =>  '(no message)',
+                'html'      =>  $smarty->fetch("$local_templates_dir/rssfeed.tpl"),
+            ));
+        }
+        if (!preg_match('|^https?://|i', $channel)) {
+            Header('Content-Type: application/json');
+            return $json->encode(array(
+                'status'    =>  'error',
+                'message'   =>  _tr('Invalid news feed URL'),
+            ));
+        }
         if (!class_exists('SimplePie')) {
-            $json = new Services_JSON();
             Header('Content-Type: application/json');
             return $json->encode(array(
                 'status'    =>  'error',
@@ -44,26 +94,18 @@ class Applet_News
         }
         $infoRSS = new SimplePie();
 
-        global $arrConf;
-        $pDB = new paloDB($arrConf['issabel_dsn']['settings']);
-        $channel=get_key_settings($pDB,'issabel_news_channel');
-        if($channel=='') {
-            set_key_settings($pDB,'issabel_news_channel','https://cloud.issabel.org/news.php');
-            $channel='https://cloud.issabel.org/news.php';
-        }
-
         $respuesta = array(
             'status'    =>  'success',
             'message'   =>  '(no message)',
         );
 
-        $lang=get_language();
         $cachedir = '/tmp/rss-cache';
-        if($lang=="es")$infoRSS->set_feed_url("$channel?lang=es");
-        else $infoRSS->set_feed_url("$channel?lang=en");
+        $infoRSS->set_feed_url($channel);
+        $infoRSS->set_timeout(NEWS_FEED_TIMEOUT);
         $infoRSS->enable_order_by_date(TRUE);
         $infoRSS->set_output_encoding('UTF-8');
         $infoRSS->enable_cache(TRUE);
+        $infoRSS->set_cache_duration(NEWS_FEED_CACHE);
         $infoRSS->set_cache_location($cachedir);
         if (!is_dir($cachedir) && ! @mkdir($cachedir)) {
             $infoRSS->enable_cache(FALSE);
@@ -73,14 +115,16 @@ class Applet_News
 
         $sError = $infoRSS->error();
         if (is_array($sError)) $sError = implode(' ', $sError);
-        if (strpos((string)$sError, 'HTTP Error: connection failed') !== FALSE) {
+        $items = $infoRSS->get_items();
+        if ((string)$sError != '' && empty($items)) {
+            // sin red, DNS o feed caído: error inmediato (límite de NEWS_FEED_TIMEOUT s)
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Could not get web server information. You may not have internet access or the web server is down');
         } else {
             $news = array();
 
             // Formato de fecha y hora
-            foreach ($infoRSS->get_items() as $item) {
+            foreach ((array)$items as $item) {
                 $news[] = array(
                     'title'       =>  $item->get_title(),
                     'link'        =>  $item->get_link(),
@@ -89,15 +133,13 @@ class Applet_News
             }
 
             $smarty->assign(array(
-                'WEBSITE'   =>  'http://www.issabel.com',
+                'WEBSITE'   =>  (string)$infoRSS->get_link(),
                 'NO_NEWS'   =>  _tr('No News to display'),
                 'NEWS_LIST' =>  array_slice($news, 0, 7),
             ));
-            $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/News/tpl";
             $respuesta['html'] = $smarty->fetch("$local_templates_dir/rssfeed.tpl");
         }
 
-        $json = new Services_JSON();
         Header('Content-Type: application/json');
         return $json->encode($respuesta);
     }

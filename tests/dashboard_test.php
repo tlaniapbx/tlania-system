@@ -452,6 +452,88 @@ check('TelephonyHardware: registration JavaScript removed', !file_exists("$DASH/
     && strpos($tpl, 'javascript.js') === FALSE);
 
 /* ---------------------------------------------------------------------
+ * News (Tlania T3.3): feed configurable (clave issabel_news_channel), por defecto las
+ * versiones del proyecto, descarga en el servidor con 3 s de límite y caché, "off" lo
+ * desactiva; sin red el applet responde enseguida con un error y no se cuelga.
+ * ------------------------------------------------------------------- */
+class SimplePie {
+    static $log = array();
+    static $fail = FALSE;
+    function __call($m, $a) { self::$log[] = array($m, $a); return TRUE; }
+    function init() { self::$log[] = array('init', array()); return !self::$fail; }
+    function error() { return self::$fail ? 'cURL error 28: Connection timed out after 3001 milliseconds' : NULL; }
+    function get_items() { return self::$fail ? array() : array(new FakeFeedItem()); }
+    function get_link() { return self::$fail ? NULL : 'https://github.com/tlaniapbx/tlania-distro/releases'; }
+}
+class FakeFeedItem {
+    function get_title() { return 'Tlania 1.0'; }
+    function get_link() { return 'https://github.com/tlaniapbx/tlania-distro/releases/tag/v1.0.0'; }
+    function get_date($f) { return mktime(0, 0, 0, 1, 2, 2027); }
+}
+function simplepie_calls($name) {
+    return array_values(array_filter(SimplePie::$log, function ($c) use ($name) { return $c[0] === $name; }));
+}
+function news_run($channel, $fail = FALSE) {
+    SimplePie::$log = array(); SimplePie::$fail = $fail;
+    $GLOBALS['fakeSettingsWrites'] = array();
+    $GLOBALS['fakeSettingsDefault'] = '';
+    if (is_null($channel)) unset($GLOBALS['fakeSettings']['issabel_news_channel']);
+    else $GLOBALS['fakeSettings']['issabel_news_channel'] = $channel;
+    $sm = new FakeSmarty();
+    $t0 = microtime(TRUE);
+    $r = json_decode((new Applet_News())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+    return array($r, $sm, microtime(TRUE) - $t0);
+}
+require_once "$DASH/applets/News/index.php";
+$NEWS_DEFAULT = 'https://github.com/tlaniapbx/tlania-distro/releases.atom';
+$news = file_get_contents("$DASH/applets/News/index.php");
+check('News: no Issabel feed or website left in the applet (license header aside)', strpos($news, 'cloud.issabel') === FALSE
+    && strpos($news, "'http://www.issabel") === FALSE);
+
+list($r, $sm) = news_run('');
+$url = simplepie_calls('set_feed_url');
+check('News: empty setting -> default feed (project releases)', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT, json_encode($url));
+check('News: default is not written back (follows the packaged default)', $GLOBALS['fakeSettingsWrites'] === array(),
+    json_encode($GLOBALS['fakeSettingsWrites']));
+$to = simplepie_calls('set_timeout');
+check('News: fetch timeout is 3 s', count($to) == 1 && $to[0][1][0] === 3, json_encode($to));
+check('News: cache enabled with a duration', count(simplepie_calls('enable_cache')) == 1
+    && simplepie_calls('enable_cache')[0][1][0] === TRUE && count(simplepie_calls('set_cache_duration')) == 1);
+check('News: items rendered with the feed link as website', $r['status'] == 'success' && $r['html'] == 'fetched:rssfeed.tpl'
+    && $sm->vars['NEWS_LIST'][0]['title'] == 'Tlania 1.0' && $sm->vars['NEWS_LIST'][0]['date_format'] == '2027.01.02'
+    && $sm->vars['WEBSITE'] == 'https://github.com/tlaniapbx/tlania-distro/releases', json_encode(array($r, $sm->vars)));
+
+list($r) = news_run(NULL);
+$url = simplepie_calls('set_feed_url');
+check('News: missing setting -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT, json_encode($url));
+
+list($r) = news_run('https://cloud.issabel'.'.org/news.php');
+$url = simplepie_calls('set_feed_url');
+check('News: upgraded system with the old Issabel feed -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT,
+    json_encode($url));
+check('News: old Issabel feed setting is cleared once', $GLOBALS['fakeSettingsWrites'] === array(array('issabel_news_channel', '')),
+    json_encode($GLOBALS['fakeSettingsWrites']));
+
+list($r) = news_run('https://example.org/feed.xml');
+$url = simplepie_calls('set_feed_url');
+check('News: administrator feed used as is (no ?lang parameter added)', count($url) == 1 && $url[0][1][0] === 'https://example.org/feed.xml',
+    json_encode($url));
+
+list($r, $sm) = news_run('off');
+check('News: "off" disables the feed (no download, empty list with a message)', count(SimplePie::$log) == 0
+    && $r['status'] == 'success' && $sm->vars['NEWS_LIST'] === array() && $sm->vars['NO_NEWS'] == 'News feed disabled',
+    json_encode(array($r, $sm->vars, SimplePie::$log)));
+
+list($r, $sm) = news_run('file:///etc/passwd');
+check('News: only http(s) feeds are fetched', count(simplepie_calls('set_feed_url')) == 0 && $r['status'] == 'error',
+    json_encode(array($r, SimplePie::$log)));
+
+list($r, $sm, $dt) = news_run('', TRUE);
+check('News: network blocked -> error answer without hanging', $r['status'] == 'error'
+    && $r['message'] == 'Could not get web server information. You may not have internet access or the web server is down'
+    && $dt < 1.0, json_encode(array($r, $dt)));
+
+/* ---------------------------------------------------------------------
  * DashboardHelper units.
  * ------------------------------------------------------------------- */
 $LOGS = "$TMP/log";

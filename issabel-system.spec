@@ -189,6 +189,11 @@ fi
 - Dashboard TelephonyHardware applet: local detection only; the card
   registration form against the Issabel SOAP webservice
   (cloud.issabel.org) is removed.
+- Dashboard News applet: the feed comes from the issabel_news_channel
+  setting, default the project releases Atom feed (no more cloud.issabel.org;
+  an old Issabel value is cleared on first use); "off" disables it. Fetched
+  server side with a 3 s timeout and a 1 h cache, so the dashboard does not
+  hang without Internet access.
 
 * Fri Nov 20 2026 Evert Daniel Romero Garrido <taniapbx@gmail.com> - 5.0.0-25
 - backupengine: the chan_sip warning after a restore points to the sip2pjsip converter.
