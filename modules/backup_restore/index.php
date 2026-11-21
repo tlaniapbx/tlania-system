@@ -327,7 +327,7 @@ function downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup
     $file_name = getParameter("file_name");
     if (basename($file_name) != $file_name) {
         $bArchivoValido = FALSE;
-    } elseif (!preg_match('/(^tlania)backup-\d{14}-\w{2}\.tar$/', $file_name)) {
+    } elseif (!backup_restore_is_engine_name($file_name)) {
         $bArchivoValido = FALSE;
     }
 
@@ -513,7 +513,7 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
     }
     $archivo_post = basename($archivo_post);
 
-    if (!preg_match('/(^tlania|^cloud)backup-\d{14}-\w{2}\.tar$/', $archivo_post)) {
+    if (!backup_restore_is_restorable_name($archivo_post)) {
         Header("Location: ?menu=$module_name");
         return NULL;
     }
@@ -690,7 +690,7 @@ function runPackageVersionCompare($path_backup, $smarty, $backup_file)
         $smarty->assign('ERROR_MSG', _tr("Backup file path can't be empty"));
         return NULL;
     }
-    if (!preg_match('/(^tlania|cloud)backup-\d{14}-\w{2}\.tar$/', $backup_file)) {
+    if (!backup_restore_is_restorable_name($backup_file)) {
         $smarty->assign('ERROR_MSG', _tr('Invalid backup filename'));
         return NULL;
     }

@@ -57,6 +57,8 @@ junto con los forks `framework`, `firstboot`, `config_helpers`, `tlaniaPBX` y `p
   puede crear cuentas, dar permisos, escribir archivos ni tocar otras bases.
 - Un nombre de respaldo subido nunca llega a un shell: se guarda como
   `tlaniabackup-<fecha>-up.tar`.
+- Los respaldos nuevos se llaman `tlaniabackup-<fecha>-xx.tar`; la lista, la descarga y el
+  restore aceptan también los `issabelbackup-*` de Issabel 5.
 
 **Empaquetado:** dependencias por paquete (no por ruta), `mariadb-any`, sin SysV ni archivos
 en `/tmp` como root, y el RPM ya no reclama directorios del framework.

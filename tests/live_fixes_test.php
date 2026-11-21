@@ -88,8 +88,7 @@ if ($hasUploadName) {
     check(backup_restore_upload_target_name('other.tgz', $ts) === FALSE, 'unknown .tgz upload is refused');
     check(backup_restore_upload_target_name('evil.php', $ts) === FALSE, 'non-backup upload is still refused');
     // Nombres que acepta el formulario de restauración de la GUI
-    $restoreRegex = '/(^tlania|^cloud)backup-\d{14}-\w{2}\.tar$/';
-    check(preg_match($restoreRegex, backup_restore_upload_target_name('x.tar', $ts)) === 1,
+    check(backup_restore_is_restorable_name(backup_restore_upload_target_name('x.tar', $ts)),
         'generated upload name passes the restore form validation');
     check(backup_restore_is_managed_name(backup_restore_upload_target_name('x.tar', $ts)),
         'generated upload name passes the delete validation');
@@ -97,7 +96,30 @@ if ($hasUploadName) {
         && !backup_restore_is_managed_name('tlaniabackup-20240101010101-ab.tar;id'),
         'delete validation refuses unmanaged and hostile names');
 }
+// Decisión L11: los backups nuevos se llaman tlaniabackup-*; restaurar acepta también
+// los issabelbackup-* de Issabel 5 (mismo formato de backupengine)
+$hasEngineName = function_exists('backup_restore_is_engine_name') && function_exists('backup_restore_is_restorable_name');
+check($hasEngineName, 'backup_restore: engine/restorable backup name helpers exist');
+if ($hasEngineName) {
+    check(backup_restore_is_engine_name('tlaniabackup-20260101010101-ab.tar'), 'engine name: tlaniabackup-* accepted');
+    check(backup_restore_is_engine_name('issabelbackup-20240101010101-ab.tar'), 'engine name: Issabel 5 issabelbackup-* accepted');
+    check(!backup_restore_is_engine_name('cloudbackup-20240101010101-de.tar'), 'engine name: cloudbackup-* is not an engine backup');
+    check(!backup_restore_is_engine_name('xissabelbackup-20240101010101-ab.tar') && !backup_restore_is_engine_name('issabelbackup-2024-ab.tar')
+        && !backup_restore_is_engine_name('issabelbackup-20240101010101-ab.tar;id') && !backup_restore_is_engine_name('../issabelbackup-20240101010101-ab.tar'),
+        'engine name: prefix anchored, 14-digit stamp, no hostile names');
+    foreach (array('tlaniabackup-20260101010101-ab.tar', 'issabelbackup-20240101010101-ab.tar', 'cloudbackup-20240101010101-de.tar') as $n) {
+        check(backup_restore_is_restorable_name($n), "restore form accepts $n");
+        check(backup_restore_is_managed_name($n), "list/delete accepts $n");
+    }
+    check(!backup_restore_is_restorable_name('elastixbackup-20240101010101-ab.tar'), 'restore form leaves Elastix backups to the migration');
+    check(backup_restore_upload_target_name('issabelbackup-20240101010101-ab.tar', $ts) === 'issabelbackup-20240101010101-ab.tar',
+        'Issabel 5 backup upload keeps its name');
+}
 $indexSrc = file_get_contents("$BR/index.php");
+check(preg_match('/\(\^(?:tlania|cloud)[|)]/', $indexSrc) === 0, 'index.php has no own copies of the backup name regex');
+check(substr_count($indexSrc, '!backup_restore_is_engine_name($file_name)') === 1
+    && substr_count($indexSrc, '!backup_restore_is_restorable_name(') === 2,
+    'download uses the engine-name check; restore form and version compare use the restorable-name check');
 check(strpos($indexSrc, "backup_restore_upload_target_name(\$_FILES['upload_backup_file']['name'])") !== FALSE,
     'upload handler stores the file under the generated name');
 check(preg_match('/function delete_backup_isInvalidFile\(\$file_name\) \{\s*return !backup_restore_is_managed_name\(\$file_name\);/', $indexSrc) === 1,

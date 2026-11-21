@@ -50,9 +50,28 @@ function backup_restore_sanitize_upload_name($sName)
     return backup_restore_is_valid_name($sName) ? $sName : FALSE;
 }
 
+/* Tarballs de backupengine: los nuevos se llaman tlaniabackup-<YmdHis>-xx.tar; restaurar
+ * acepta también los de Issabel 5 con el mismo formato (decisión L11; el mapa de rutas
+ * de su contenido es la tarea T7.9). */
+define('BACKUP_RESTORE_ENGINE_NAME_REGEX', '/^(?:tlaniabackup|issabelbackup)-\d{14}-\w{2}\.tar$/D');
+
+// TRUE cuando $sName es un tarball de backupengine (Tlania o Issabel 5)
+function backup_restore_is_engine_name($sName)
+{
+    return backup_restore_is_valid_name($sName) && preg_match(BACKUP_RESTORE_ENGINE_NAME_REGEX, $sName) === 1;
+}
+
+// TRUE cuando el formulario de restauración acepta $sName: backups de backupengine y
+// backups de la nube ya descifrados (cloudbackup-<YmdHis>-de.tar)
+function backup_restore_is_restorable_name($sName)
+{
+    return backup_restore_is_engine_name($sName)
+        || (backup_restore_is_valid_name($sName) && preg_match('/^cloudbackup-\d{14}-\w{2}\.tar$/D', $sName) === 1);
+}
+
 /**
  * TRUE cuando $sName sigue una de las nomenclaturas que la lista de backups puede restaurar,
- * migrate or delete: Tlania/Elastix/cloud backups
+ * migrate or delete: Tlania/Issabel 5/Elastix/cloud backups
  * (tlaniabackup-YYYYmmddHHMMSS-xx.tar), los backups de FreePBX
  * (YYYYmmdd-HHMMSS-....tgz) y los backups cifrados en la nube
  * (YYYYmmddHHMMSS....tar.aes256).
@@ -60,7 +79,8 @@ function backup_restore_sanitize_upload_name($sName)
 function backup_restore_is_managed_name($sName)
 {
     return backup_restore_is_valid_name($sName) && (
-        preg_match('/^(tlania|elastix|cloud)backup-\d{14}-\w{2}\.tar$/D', $sName) === 1 ||
+        backup_restore_is_restorable_name($sName) ||
+        preg_match('/^elastixbackup-\d{14}-\w{2}\.tar$/D', $sName) === 1 ||
         preg_match('/^\d{8}-\d{6}-/', $sName) === 1 ||
         preg_match('/^\d{14}[A-Za-z0-9._-]*\.tar\.aes256$/D', $sName) === 1);
 }
