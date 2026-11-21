@@ -23,8 +23,8 @@
 global $arrLangModule;
 $arrLangModule=array(
 "Decrypt" => "Desencriptar",
-"Decrypt Desc" => "Está a punto de desencriptar un archivo de respaldo descargado del servicio de respaldo en la nube de Tlania. Una vez hecho, verá una nueva entrada cloudbackup-* en su lista de copias de seguridad.<br>
-La <i>Passphrase</i> debería ser la contraseña de administrador web del sistema Tlania donde se realizó la copia de seguridad.",
+"Decrypt Desc" => "Está a punto de desencriptar un archivo de respaldo descargado del servicio de respaldo en la nube de Issabel 4/5. Una vez hecho, verá una nueva entrada cloudbackup-* en su lista de copias de seguridad.<br>
+La <i>Passphrase</i> debería ser la contraseña de administrador web del sistema donde se realizó la copia de seguridad.",
 "Are you sure you wish to delete backup (s)?" => "Esta seguro de eliminar el(los) backup(s)?",
 "Database" => "Base de Datos",
 "PDF" => "PDF",

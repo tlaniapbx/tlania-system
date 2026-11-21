@@ -2574,7 +2574,7 @@ function restoreComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bOk;
 }
 
-/* Avisos de migración tras restaurar un respaldo de una instalación anterior (Tlania sobre
+/* Avisos de migración tras restaurar un respaldo de una instalación anterior (Issabel 5 sobre
  * EL8 con Asterisk <= 20): Asterisk 21+ ya no tiene chan_sip ni app_macro. Los dispositivos
  * y troncales tech=sip siguen en la base pero no generan ningún endpoint PJSIP, y el dialplan
  * custom que llama a Macro()/MacroExit() deja de funcionar. Nunca se reescribe nada en

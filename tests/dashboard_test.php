@@ -438,7 +438,7 @@ if (!file_exists('/usr/sbin/dahdi_hardware')) {
 
 /* ---------------------------------------------------------------------
  * TelephonyHardware (Tlania T3.4): solo detección local, sin el registro de tarjetas
- * por el webservice SOAP de Tlania.
+ * por el webservice SOAP del proyecto original.
  * ------------------------------------------------------------------- */
 require_once "$DASH/applets/TelephonyHardware/index.php";
 check('TelephonyHardware: no remote registration WSDL', !defined('WEBSERVICE_CARD_REGISTRATION')

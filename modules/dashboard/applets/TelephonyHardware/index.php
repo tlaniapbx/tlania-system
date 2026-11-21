@@ -38,7 +38,7 @@ class Applet_TelephonyHardware
 
         // DAHDI todavía no tiene paquete para EL10 (D6): sin herramientas no hay hardware de telefonía
         $bDahdi = is_executable('/usr/sbin/dahdi_hardware');
-        // Solo detección local: el registro de tarjetas en el webservice de Tlania se eliminó (Tlania T3.4)
+        // Solo detección local: el registro de tarjetas en el webservice del proyecto original se eliminó (Tlania T3.4)
         $smarty->assign(array(
             'LABEL_CARD_NOT_FOUND'  =>  $bDahdi ? _tr('Cards no found') : _tr('No telephony hardware detected'),
         ));

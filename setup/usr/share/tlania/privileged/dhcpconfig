@@ -547,7 +547,7 @@ function dc_configure(array $s)
 }
 
 /**
- * Analiza un dhcpd.conf de ISC heredado generado por versiones anteriores de Tlania y lo convierte en
+ * Analiza un dhcpd.conf de ISC heredado generado por Issabel 4 o Issabel 5 y lo convierte en
  * ajustes. Devuelve NULL cuando no se encuentra un rango utilizable.
  */
 function dc_parse_legacy_dhcpd($sText)
