@@ -6,7 +6,7 @@
     <body>
         <h1>{$node_name}</h1>
         <p align="Justify"></p>
-	<p>The option "Currency" of the menu "Preferences" lets us change the currency for Reports in Issabel Web Interface.</p>
+	<p>The option "Currency" of the menu "Preferences" lets us change the currency for Reports in Tlania Web Interface.</p>
 	<p>Select a currency from the available options and click on the “Save” button.</p>
 	<br />
         <!-- Form to add images -->

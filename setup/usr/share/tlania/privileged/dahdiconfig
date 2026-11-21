@@ -400,4 +400,4 @@ function updateWanpipeConf($sWanpipe, $spanData)
 }
 
 // El código principal se ejecuta al final para que exista el error_exit() declarado condicionalmente
-if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(dahdiconfig_main($argv));
+if (!defined('TLANIA_HELPER_NO_MAIN')) exit(dahdiconfig_main($argv));

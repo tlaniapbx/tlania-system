@@ -11,8 +11,8 @@
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
-$ENGINE = getenv('BACKUPENGINE') ?: dirname(__DIR__).'/setup/usr/share/issabel/privileged/backupengine';
+define('TLANIA_HELPER_NO_MAIN', TRUE);
+$ENGINE = getenv('BACKUPENGINE') ?: dirname(__DIR__).'/setup/usr/share/tlania/privileged/backupengine';
 $failures = 0;
 function check($ok, $label)
 {

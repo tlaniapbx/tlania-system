@@ -26,12 +26,12 @@
 
 define('REPO_DIR', '/etc/yum.repos.d/');
 /*
- * Este script espera una lista de todos los repositorios de Issabel que deben quedar habilitados.
- * Cualquier otro repositorio de Issabel que no se mencione en la lista se deshabilita.
- * Solo se edita la línea enabled= de los repositorios de Issabel (ids issabel*, más
+ * Este script espera una lista de todos los repositorios de Tlania que deben quedar habilitados.
+ * Cualquier otro repositorio de Tlania que no se mencione en la lista se deshabilita.
+ * Solo se edita la línea enabled= de los repositorios de Tlania (ids tlania*, más
  * commercial-addons): los repositorios de la distribución (baseos,
  * appstream, crb, epel, remi...) nunca se tocan. dnf lee los mismos
- * archivos /etc/yum.repos.d/*.repo que yum. Se ejecuta como root mediante issabel-helper.
+ * archivos /etc/yum.repos.d/*.repo que yum. Se ejecuta como root mediante tlania-helper.
  */
 
 $repolist = array_slice($argv, 1);
@@ -49,7 +49,7 @@ function error_exit($sMsg, $errorcode = 1)
 
 function isManagedRepo($sRepo)
 {
-    return (bool)preg_match('/^(issabel[A-Za-z0-9._\-]*|commercial-addons)$/D', $sRepo);
+    return (bool)preg_match('/^(tlania[A-Za-z0-9._\-]*|commercial-addons)$/D', $sRepo);
 }
 
 function action_repoConfiguration($repolist)

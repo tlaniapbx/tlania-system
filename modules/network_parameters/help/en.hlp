@@ -6,7 +6,7 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>The option “Network” of the Menu “System” in Issabel lets us view and configure the network parameters of the server.</p>
+<p>The option “Network” of the Menu “System” in Tlania lets us view and configure the network parameters of the server.</p>
 
 <h3>Network Parameters</h3>
 

@@ -20,7 +20,7 @@
   $Id: IssabelBetaChannel.class.php,v 1.0 2023-09-09 11:05:31 Nicolás Gudiño nicolas@issabel.com Exp $
 */
  
-class IssabelBetaChannel {
+class TlaniaBetaChannel {
     var $_DB;
     var $errMsg;
     var $arrConf;
@@ -34,9 +34,9 @@ class IssabelBetaChannel {
         //Actualizar el estado del repositorio beta
         $output = $retval = NULL;
         if($status_beta_channel==1) {
-            exec('/usr/bin/issabel-helper betachannel --enable', $output, $retval);
+            exec('/usr/bin/tlania-helper betachannel --enable', $output, $retval);
         } else {
-            exec('/usr/bin/issabel-helper betachannel --disable', $output, $retval);
+            exec('/usr/bin/tlania-helper betachannel --disable', $output, $retval);
         }
         return ($retval === 0);
     }
@@ -44,7 +44,7 @@ class IssabelBetaChannel {
     /* 'enabled' o 'disabled' */
     function isEnabledBetaChannel() {
         $output = $retval = NULL;
-        exec('/usr/bin/issabel-helper betachannel --status', $output, $retval);
+        exec('/usr/bin/tlania-helper betachannel --status', $output, $retval);
         return ($retval === 0 && isset($output[0]) && trim($output[0]) === 'enabled') ? 'enabled' : 'disabled';
     }
 

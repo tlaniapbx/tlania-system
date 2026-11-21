@@ -22,7 +22,7 @@
 */
 
 /*
- * Conmutador del repositorio beta de Issabel. Se ejecuta como root mediante issabel-helper.
+ * Conmutador del repositorio beta de Tlania. Se ejecuta como root mediante tlania-helper.
  *
  * --enable | --disable   dnf config-manager --set-enabled|--set-disabled
  * --status               imprime "enabled" o "disabled"
@@ -32,7 +32,7 @@
  * "config-manager setopt REPO.enabled=1").
  */
 define('DNF', '/usr/bin/dnf');
-define('BETA_REPO', 'issabel-cinco-beta');
+define('BETA_REPO', 'tlania-cinco-beta');
 
 $args = array_slice($argv, 1);
 if (count($args) != 1) error_exit("No action specified (--enable, --disable or --status)\n");
@@ -62,13 +62,13 @@ function runDnf(array $args) {
 }
 
 function action_enableBeta($bEnable) {
-    /* EL10 no instala repositorios de Issabel (el Issabel5.repo de EL8 que
+    /* EL10 no instala repositorios de Tlania (el Issabel5.repo de EL8 que
      * definía el repositorio beta ya no existe): deshabilitar un repositorio que
      * no existe ya es el estado solicitado; habilitarlo no puede funcionar. */
     list($ret) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
     if ($ret != 0) {
         if (!$bEnable) return TRUE;
-        fwrite(STDERR, "The Issabel beta repository (".BETA_REPO.") is not configured on this system\n");
+        fwrite(STDERR, "The Tlania beta repository (".BETA_REPO.") is not configured on this system\n");
         return FALSE;
     }
     list($ret, $output) = runDnf(array('-q', 'config-manager',

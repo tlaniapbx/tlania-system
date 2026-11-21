@@ -40,6 +40,6 @@ $arrLangModule=array(
 "Voicemails" => "Голосова Пошта",
 "System" => "Система",
 "Telephony Hardware" => "Телефонне Обладнання",
-"Issabel Network" => "Мережа Issabel",
+"Tlania Network" => "Мережа Tlania",
 );
 ?>

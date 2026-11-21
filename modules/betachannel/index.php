@@ -19,7 +19,7 @@
   +----------------------------------------------------------------------+
   $Id: index.php,v 1.0 2023-09-09 Nicolás Gudiño nicolas@issabel.com Exp $
 */
-//include issabel framework
+//include tlania framework
 include_once "libs/paloSantoGrid.class.php";
 include_once "libs/paloSantoForm.class.php";
 include_once "libs/paloSantoJSON.class.php";
@@ -58,7 +58,7 @@ function _moduleContent(&$smarty, $module_name)
 
 function viewFormBetaChannel($smarty, $module_name, $local_templates_dir, $arrConf)
 {
-    $pBetaChannel       = new IssabelBetaChannel($arrConf);
+    $pBetaChannel       = new TlaniaBetaChannel($arrConf);
     $value_beta_channel = $pBetaChannel->isEnabledBetaChannel();
     $arrFormBetaChannel = createFieldForm();
     $oForm = new paloForm($smarty,$arrFormBetaChannel);
@@ -73,7 +73,7 @@ function viewFormBetaChannel($smarty, $module_name, $local_templates_dir, $arrCo
 
 function updateBetaChannelStatus($arrConf) {
 
-    $pBetaChannel            = new IssabelBetaChannel($arrConf);
+    $pBetaChannel            = new TlaniaBetaChannel($arrConf);
     $jsonObject              = new PaloSantoJSON();
     $statusBetaChannel       = getParameter("new_beta_channel_status");
     $result                  = $pBetaChannel->updateBetaChannelStatus($statusBetaChannel);
@@ -86,10 +86,10 @@ function updateBetaChannelStatus($arrConf) {
     }
     if($result) {
         $arrData['message_title'] = _tr("Information").":<br/>";
-        $arrData['message']       = sprintf(_tr("Issabel Beta repository is now %s"),$word);
+        $arrData['message']       = sprintf(_tr("Tlania Beta repository is now %s"),$word);
     } else {
         $arrData['message_title'] = _tr("Error").":<br/>";
-        $arrData['message']       = sprintf(_tr("Problem setting Issabel Beta repository to %s state."),$word);
+        $arrData['message']       = sprintf(_tr("Problem setting Tlania Beta repository to %s state."),$word);
     }
     $jsonObject->set_message($arrData);
     Header('Content-Type: application/json');

@@ -31,7 +31,7 @@ class Applet_Faxes extends Applet_ReportForExtension
         global $arrConf;
 
         // El módulo de fax puede no estar instalado (D7)
-        $sDBFile = "{$arrConf['issabel_dbdir']}/fax.db";
+        $sDBFile = "{$arrConf['tlania_dbdir']}/fax.db";
         if (!file_exists($sDBFile)) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Fax service not installed');

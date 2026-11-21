@@ -6,7 +6,7 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>La opción "Servidor DHCP" permite configurar Issabel como servidor DHCP de tal manera que pueda proveer de direcciones IP a otros dispositivos de red.</p>
+<p>La opción "Servidor DHCP" permite configurar Tlania como servidor DHCP de tal manera que pueda proveer de direcciones IP a otros dispositivos de red.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_dhcp_server.png" border="0" />
 <p>Figura 1</p></div>

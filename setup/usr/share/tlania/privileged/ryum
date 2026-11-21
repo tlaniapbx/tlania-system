@@ -25,14 +25,14 @@
 */
 
 /*
- * dnf restringido: solo paquetes de Issabel, solo estas operaciones, solo argv.
- * Se ejecuta como root mediante issabel-helper.
+ * dnf restringido: solo paquetes de Tlania, solo estas operaciones, solo argv.
+ * Se ejecuta como root mediante tlania-helper.
  *
  *  ryum check-update            dnf -q check-update (código 100: hay actualizaciones disponibles)
- *  ryum list [PACKAGE]          dnf -q list PACKAGE (por defecto: issabel*)
+ *  ryum list [PACKAGE]          dnf -q list PACKAGE (por defecto: tlania*)
  *  ryum install|update PACKAGE  dnf -y install|update PACKAGE
  *
- * PACKAGE es un nombre de paquete de Issabel (issabel*, opcionalmente terminado en '*').
+ * PACKAGE es un nombre de paquete de Tlania (tlania*, opcionalmente terminado en '*').
  * No se ofrece eliminar paquetes.
  */
 define('DNF', '/usr/bin/dnf');
@@ -46,7 +46,7 @@ case 'check-update':
     break;
 case 'list':
     if (count($args) > 2) error_exit("ERR: list takes at most one package\n");
-    $sPackage = (count($args) == 2) ? $args[1] : 'issabel*';
+    $sPackage = (count($args) == 2) ? $args[1] : 'tlania*';
     if (!validPackage($sPackage)) error_exit("ERR: invalid package\n");
     $dnfArgs = array('-q', 'list', $sPackage);
     break;
@@ -66,7 +66,7 @@ function validPackage($s)
 {
     // un nombre que termina en .rpm (o con una ruta) es un archivo local para dnf, y
     // los paquetes locales omiten la comprobación GPG del repositorio: solo nombres de paquetes de repositorio
-    return (bool)preg_match('/^issabel[A-Za-z0-9._+\-]*\*?$/D', $s)
+    return (bool)preg_match('/^tlania[A-Za-z0-9._+\-]*\*?$/D', $s)
         && !preg_match('/\.rpm$/iD', $s) && strpos($s, '/') === FALSE;
 }
 

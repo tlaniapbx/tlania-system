@@ -1,12 +1,12 @@
-Integración de un applet nuevo en el Dashboard de Issabel
+Integración de un applet nuevo en el Dashboard de Tlania
 ---------------------------------------------------------
 
-En la actualización a issabel-system-2.4.0-9 se ha reorganizado el módulo 
-Dashboard de Issabel. En esta reorganización se ha limpiado el código del módulo
+En la actualización a tlania-system-2.4.0-9 se ha reorganizado el módulo 
+Dashboard de Tlania. En esta reorganización se ha limpiado el código del módulo
 y se lo ha dividido en subdirectorios que representan a los applets 
 implementados. Esta estructura permite que un addon de terceros pueda construir
 un nuevo applet para ser agregado al sistema, y el dashboard lo mostrará de la
-misma manera en que muestra los applets del núcleo de Issabel.
+misma manera en que muestra los applets del núcleo de Tlania.
 
 Para los siguientes ejemplos, se asumira que el applet a agregar se llama
 SuperMaravillosoApplet. Reemplace en su desarrollo según corresponda.
@@ -63,7 +63,7 @@ Los archivos de traducciones para su applet deben estar en lang/, y si existen,
 serán cargados automáticamente por el módulo dashboard. Si se usan traducciones,
 debe ofrecerse como mínimo en.lang para inglés, ya que se verifica la existencia
 de este archivo para concluir que existen traducciones por cargar. El formato de
-los archivos de traducciones es idéntico al de un módulo ordinario de Issabel.
+los archivos de traducciones es idéntico al de un módulo ordinario de Tlania.
 
 Las imágenes usadas por el applet deben estar debajo de images/ . En este lugar
 también se debe de ubicar el archivo de icono asociado con el applet, el cual
@@ -131,7 +131,7 @@ action:     'ejecutarMaravilla'
 
 A esta petición se le agregan los parámetros adicionales que requiera la acción.
 Para que la implementación sea robusta, se recomienda que el parámetro menu se
-lo proporcione llamando a la función getCurrentIssabelModule().
+lo proporcione llamando a la función getCurrentTlaniaModule().
 
 Por ejemplo, si la acción adicional es la generación de una imagen, se debe
 construir una etiqueta imagen de la siguiente manera:
@@ -142,7 +142,7 @@ Si la acción adicional es una petición AJAX, se puede construir la petición d
 la siguiente manera (asumiendo uso de jQuery):
 
 $.post('index.php', {
-    menu:       getCurrentIssabelModule(), 
+    menu:       getCurrentTlaniaModule(), 
     rawmode:    'yes',
     applet:     'SuperMaravillosoApplet',
     action:     'ejecutarMaravilla'

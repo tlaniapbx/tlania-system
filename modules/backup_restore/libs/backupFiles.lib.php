@@ -52,15 +52,15 @@ function backup_restore_sanitize_upload_name($sName)
 
 /**
  * TRUE cuando $sName sigue una de las nomenclaturas que la lista de backups puede restaurar,
- * migrate or delete: Issabel/Elastix/cloud backups
- * (issabelbackup-YYYYmmddHHMMSS-xx.tar), los backups de FreePBX
+ * migrate or delete: Tlania/Elastix/cloud backups
+ * (tlaniabackup-YYYYmmddHHMMSS-xx.tar), los backups de FreePBX
  * (YYYYmmdd-HHMMSS-....tgz) y los backups cifrados en la nube
  * (YYYYmmddHHMMSS....tar.aes256).
  */
 function backup_restore_is_managed_name($sName)
 {
     return backup_restore_is_valid_name($sName) && (
-        preg_match('/^(issabel|elastix|cloud)backup-\d{14}-\w{2}\.tar$/D', $sName) === 1 ||
+        preg_match('/^(tlania|elastix|cloud)backup-\d{14}-\w{2}\.tar$/D', $sName) === 1 ||
         preg_match('/^\d{8}-\d{6}-/', $sName) === 1 ||
         preg_match('/^\d{14}[A-Za-z0-9._-]*\.tar\.aes256$/D', $sName) === 1);
 }
@@ -68,7 +68,7 @@ function backup_restore_is_managed_name($sName)
 /**
  * Nombre con el que se almacena un backup subido: el nombre del cliente saneado
  * cuando ya sigue una nomenclatura gestionada; en caso contrario, un .tar simple pasa a ser
- * issabelbackup-<YmdHis>-up.tar para poder restaurarlo y eliminarlo desde
+ * tlaniabackup-<YmdHis>-up.tar para poder restaurarlo y eliminarlo desde
  * la GUI. Devuelve FALSE para cualquier otra cosa.
  */
 function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
@@ -77,7 +77,7 @@ function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
     if ($sName === FALSE) return FALSE;
     if (backup_restore_is_managed_name($sName)) return $sName;
     if (substr($sName, -4) !== '.tar') return FALSE;
-    return 'issabelbackup-'.date('YmdHis', is_null($iTimestamp) ? time() : (int)$iTimestamp).'-up.tar';
+    return 'tlaniabackup-'.date('YmdHis', is_null($iTimestamp) ? time() : (int)$iTimestamp).'-up.tar';
 }
 
 /**

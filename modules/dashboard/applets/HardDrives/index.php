@@ -62,7 +62,7 @@ class Applet_HardDrives
         // Recolectar la información acumulada de modelos de partición
         $hdmodel = array();
         $output = NULL;
-        DashboardHelper::runCommand(array('/usr/bin/issabel-helper', 'hdmodelreport'), $output);
+        DashboardHelper::runCommand(array('/usr/bin/tlania-helper', 'hdmodelreport'), $output);
         foreach (explode("\n", (string)$output) as $s) {
             $s = trim($s); $l = explode(' ', $s, 2);
             if (count($l) > 1) $hdmodel[$l[0]] = $l[1];
@@ -168,7 +168,7 @@ class Applet_HardDrives
         );
         
         $output = NULL;
-        DashboardHelper::runCommand(array('/usr/bin/issabel-helper', 'dirspacereport'), $output);
+        DashboardHelper::runCommand(array('/usr/bin/tlania-helper', 'dirspacereport'), $output);
         foreach (explode("\n", (string)$output) as $s) {
             $s = trim($s); $l = explode(' ', $s);
             if (count($l) > 2 && isset($listaReporteDir[$l[0]])) {
@@ -191,14 +191,14 @@ class Applet_HardDrives
     {
         global $arrConf;
 
-        $uissabel = FALSE;
-        $pDB = new paloDB($arrConf['issabel_dsn']['settings']);
+        $utlania = FALSE;
+        $pDB = new paloDB($arrConf['tlania_dsn']['settings']);
         if (empty($pDB->errMsg)) {
-            $uissabel = get_key_settings($pDB, 'uissabel');
-            $uissabel = ((int)$uissabel != 0);
+            $utlania = get_key_settings($pDB, 'utlania');
+            $utlania = ((int)$utlania != 0);
         }
         unset($pDB);
-        return $uissabel;
+        return $utlania;
     }
 }
 ?>

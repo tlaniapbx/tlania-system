@@ -6,7 +6,7 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>The option "DHCP Server" allows configuring Issabel so it can assign IP addresses in the network.</p>
+<p>The option "DHCP Server" allows configuring Tlania so it can assign IP addresses in the network.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/hlp_dhcp_server.png" border="0" />
 <p>Figure 1</p></div>

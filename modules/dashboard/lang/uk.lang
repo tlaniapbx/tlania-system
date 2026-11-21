@@ -44,6 +44,6 @@ $arrLangModule=array(
 	"Emails" => "Електронна Пошта",
 	"Voicemails" => "Голосова Пошта",
 	"You haven" => "Внутрішній номер не призначено.",
-	"Issabel Network" => "Мережа Ізабель",
+	"Tlania Network" => "Мережа Ізабель",
 );
 ?>

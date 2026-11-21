@@ -1,8 +1,8 @@
 <?php
 /*
  * Pruebas del port a EL10 de red/DHCP del módulo system:
- *  - setup/usr/share/issabel/privileged/netconfig   (nmcli/hostnamectl)
- *  - setup/usr/share/issabel/privileged/dhcpconfig  (Kea DHCPv4)
+ *  - setup/usr/share/tlania/privileged/netconfig   (nmcli/hostnamectl)
+ *  - setup/usr/share/tlania/privileged/dhcpconfig  (Kea DHCPv4)
  *  - setup/paloSantoNetwork.class.php                (ip -j / nmcli readers)
  *  - modules/dhcp_clientlist: analizador del CSV de concesiones
  *  - modules/ping: constructor de comandos
@@ -41,7 +41,7 @@ function rrmdir($d)
 }
 
 // ---------------------------------------------------------------- stub setup
-$tmp = rtrim(sys_get_temp_dir(), '/').'/issabel-netdhcp-test-'.getmypid();
+$tmp = rtrim(sys_get_temp_dir(), '/').'/tlania-netdhcp-test-'.getmypid();
 @mkdir($tmp, 0700, TRUE);
 $bin = "$tmp/bin";
 @mkdir($bin, 0700);
@@ -62,7 +62,7 @@ if (is_array($fx) && isset($fx[$key])) {
 exit(0);
 STUB;
 file_put_contents("$tmp/stub.php", $stub);
-foreach (array('nmcli', 'ip', 'hostnamectl', 'systemctl', 'kea-dhcp4', 'issabel-helper', 'restorecon') as $c) {
+foreach (array('nmcli', 'ip', 'hostnamectl', 'systemctl', 'kea-dhcp4', 'tlania-helper', 'restorecon') as $c) {
     file_put_contents("$bin/$c", "#!/bin/sh\nexec ".escapeshellarg(PHP_BINARY).' '.escapeshellarg("$tmp/stub.php")." \"\$0\" \"\$@\"\n");
     chmod("$bin/$c", 0755);
 }
@@ -134,17 +134,17 @@ $etc = "$tmp/etc";
 @mkdir($etc, 0700);
 file_put_contents("$etc/hosts", "127.0.0.1   localhost localhost.localdomain\n::1 localhost6\n");
 file_put_contents("$etc/main.cf", "myhostname = old.example.org\n#mydomain = x\ninet_interfaces = all\n");
-$GLOBALS['ISSABEL_PRIV_PATHS'] = array(
+$GLOBALS['TLANIA_PRIV_PATHS'] = array(
     'nmcli' => "$bin/nmcli", 'ip' => "$bin/ip", 'hostnamectl' => "$bin/hostnamectl",
     'systemctl' => "$bin/systemctl", 'restorecon' => "$bin/restorecon",
     'hosts' => "$etc/hosts", 'postfix_main' => "$etc/main.cf",
     'kea-dhcp4' => "$bin/kea-dhcp4", 'kea_conf' => "$etc/kea-dhcp4.conf",
     'kea_lease_dir' => "$tmp/kea", 'network_db' => "$tmp/network.db",
-    'legacy_dhcpd' => array("$etc/dhcpd.conf"), 'issabel_conf' => "$etc/issabel.conf",
+    'legacy_dhcpd' => array("$etc/dhcpd.conf"), 'tlania_conf' => "$etc/tlania.conf",
     'hostname' => "$etc/hostname-proc",
 );
-$NETCONFIG = "$ROOT/setup/usr/share/issabel/privileged/netconfig";
-$DHCPCONFIG = "$ROOT/setup/usr/share/issabel/privileged/dhcpconfig";
+$NETCONFIG = "$ROOT/setup/usr/share/tlania/privileged/netconfig";
+$DHCPCONFIG = "$ROOT/setup/usr/share/tlania/privileged/dhcpconfig";
 
 try {
     load_helper($NETCONFIG);
@@ -241,7 +241,7 @@ if (function_exists('nc_action_ifconf')) {
 echo "--- paloSantoNetwork\n";
 try {
     require_once "$ROOT/setup/paloSantoNetwork.class.php";
-    paloNetwork::$paths = array('ip' => "$bin/ip", 'nmcli' => "$bin/nmcli", 'helper' => "$bin/issabel-helper",
+    paloNetwork::$paths = array('ip' => "$bin/ip", 'nmcli' => "$bin/nmcli", 'helper' => "$bin/tlania-helper",
         'sysfs' => "$tmp/sys", 'resolv' => "$tmp/resolv.conf", 'hostname' => "$etc/hostname-proc");
     file_put_contents("$etc/hostname-proc", "pbx.example.com\n");
     @mkdir("$tmp/sys/eth0/statistics", 0700, TRUE);
@@ -265,12 +265,12 @@ try {
     fixtures($baseFx);
     $pn = new paloNetwork();
     $pn->escribirConfiguracionInterfaseRed('eth0', 'static', '192.168.1.20', '255.255.255.0');
-    check(called(array('issabel-helper', 'netconfig', '--ifconf', '--device', 'eth0', '--bootproto', 'static',
+    check(called(array('tlania-helper', 'netconfig', '--ifconf', '--device', 'eth0', '--bootproto', 'static',
         '--ipaddr', '192.168.1.20', '--netmask', '255.255.255.0')), 'escribirConfiguracionInterfaseRed: helper argv');
     fixtures($baseFx);
     $pn->escribir_configuracion_red_sistema(array('host' => 'pbx.example.com', 'gateway_ip' => '192.168.1.1',
         'gateway_dev' => 'eth0', 'dns_ip_1' => '8.8.8.8', 'dns_ip_2' => ''));
-    check(called(array('issabel-helper', 'netconfig', '--genconf', '--gateway-dev', 'eth0', '--host', 'pbx.example.com',
+    check(called(array('tlania-helper', 'netconfig', '--genconf', '--gateway-dev', 'eth0', '--host', 'pbx.example.com',
         '--gateway', '192.168.1.1', '--dns1', '8.8.8.8')), 'escribir_configuracion_red_sistema: helper argv');
 } catch (Throwable $e) {
     check(FALSE, 'paloSantoNetwork: '.$e->getMessage().' @'.$e->getLine());
@@ -320,7 +320,7 @@ if (function_exists('dc_build_kea_config')) {
     check($s['reservations'] == array(array('hw-address' => '00:04:f2:aa:bb:cc', 'ip-address' => '192.168.1.50', 'hostname' => 'phone-101')),
         'kea: only the valid reservation is emitted (hostile hostname, bad MAC/IP, outside subnet skipped)');
     check(count($warn) == 4, 'kea: four rejected reservations reported');
-    check($s['user-context']['issabel']['ip_start'] == '192.168.1.100' && $s['user-context']['issabel']['lease_time'] == 7200,
+    check($s['user-context']['tlania']['ip_start'] == '192.168.1.100' && $s['user-context']['tlania']['lease_time'] == 7200,
         'kea: GUI settings stored in subnet user-context');
     check(!isset($d['client-classes']) && !isset($s['pools'][0]['client-classes']), 'kea: no client classes without phonesonly');
     $json = json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
@@ -329,9 +329,9 @@ if (function_exists('dc_build_kea_config')) {
     $settings['phonesonly'] = TRUE;
     $cfg = dc_build_kea_config($settings, $iface, array(), array('00:04:F2', '00:15:65', 'zz:zz:zz', "00:0b:82' or 1"), 'example.com', 0, $warn);
     $d = $cfg['Dhcp4'];
-    check(isset($d['client-classes'][0]) && $d['client-classes'][0]['name'] == 'issabel-known-phones'
+    check(isset($d['client-classes'][0]) && $d['client-classes'][0]['name'] == 'tlania-known-phones'
         && $d['client-classes'][0]['test'] == 'substring(pkt4.mac,0,3) == 0x0004f2 or substring(pkt4.mac,0,3) == 0x001565'
-        && $d['subnet4'][0]['pools'][0]['client-classes'] == array('issabel-known-phones'),
+        && $d['subnet4'][0]['pools'][0]['client-classes'] == array('tlania-known-phones'),
         'kea: phonesonly builds a validated MAC-prefix client class');
     // solo teléfonos sin ningún prefijo válido no debe recurrir a un pool abierto a
     // todos los clientes: no se construye ninguna configuración (fallar de forma cerrada)
@@ -357,7 +357,7 @@ if (function_exists('dc_build_kea_config')) {
     $legacy = "subnet 192.168.1.0 netmask 255.255.255.0 {\n\toption routers\t\t\t192.168.1.1;\n".
         "\toption domain-name-servers\t8.8.8.8, 1.1.1.1;\n\toption netbios-name-servers\t192.168.1.5;\n".
         "\tnext-server\t192.168.1.10;\n\tfilename\t\"syslinux/pxelinux.0\";\n".
-        "\tpool {\n\t\trange dynamic-bootp 192.168.1.100 192.168.1.200;\n\t\tallow members of \"issabel-known-phones\";\n\t}\n".
+        "\tpool {\n\t\trange dynamic-bootp 192.168.1.100 192.168.1.200;\n\t\tallow members of \"tlania-known-phones\";\n\t}\n".
         "\tdefault-lease-time 3600;\n}\n";
     $ls = dc_parse_legacy_dhcpd($legacy);
     check($ls == array('ip_start' => '192.168.1.100', 'ip_end' => '192.168.1.200', 'lease_time' => 3600,
@@ -366,11 +366,11 @@ if (function_exists('dc_build_kea_config')) {
         'legacy dhcpd.conf parsed into settings (incl. both DNS and quoted filename)');
 
     // Configuración de extremo a extremo: la validación pasa -> archivo reemplazado, servicio inactivo no reiniciado
-    $db = new PDO('sqlite:'.$GLOBALS['ISSABEL_PRIV_PATHS']['network_db']);
+    $db = new PDO('sqlite:'.$GLOBALS['TLANIA_PRIV_PATHS']['network_db']);
     $db->exec('CREATE TABLE dhcp_conf (id INTEGER PRIMARY KEY, hostname TEXT, ipaddress TEXT, macaddress TEXT)');
     $db->exec("INSERT INTO dhcp_conf (hostname, ipaddress, macaddress) VALUES ('phone-101', '192.168.1.50', '00:04:f2:aa:bb:cc')");
     $db = NULL;
-    $kc = $GLOBALS['ISSABEL_PRIV_PATHS']['kea_conf'];
+    $kc = $GLOBALS['TLANIA_PRIV_PATHS']['kea_conf'];
     file_put_contents($kc, "{\"Dhcp4\": {}}\n");
     chmod($kc, 0640);
     $fx = $baseFx;
@@ -395,13 +395,13 @@ if (function_exists('dc_build_kea_config')) {
     // Kea rechaza la configuración -> se conserva el archivo anterior, se informa el error
     $before = file_get_contents($kc);
     fixtures($fx);
-    $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4-fail";
+    $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4-fail";
     file_put_contents("$bin/kea-dhcp4-fail", "#!/bin/sh\necho 'syntax error' >&2\nexit 1\n");
     chmod("$bin/kea-dhcp4-fail", 0755);
     $ok = dc_configure($s2);
     check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0,
         'configure: invalid config (kea-dhcp4 -t rc 1) leaves the old file untouched');
-    $GLOBALS['ISSABEL_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
+    $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
 
     // El servicio activo se reinicia
     $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
@@ -457,7 +457,7 @@ try {
     }
     check(ping_build_command('rm', 'www.example.org') === NULL, 'ping rejects unknown command');
     check(preg_match('/\$default_host\s*=\s*"";/', file_get_contents("$ROOT/modules/ping/index.php")) === 1,
-        'ping page starts with an empty host (no Issabel host pinged by default)');
+        'ping page starts with an empty host (no Tlania host pinged by default)');
 } catch (Throwable $e) {
     check(FALSE, 'ping: '.$e->getMessage());
 }

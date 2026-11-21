@@ -264,13 +264,13 @@ class paloSantoDHCP_Configuration
     {
         $this->errMsg = '';
         $pipes = NULL;
-        $proc = @proc_open(array('/usr/bin/issabel-helper', 'dhcpconfig', '--refresh'), array(
+        $proc = @proc_open(array('/usr/bin/tlania-helper', 'dhcpconfig', '--refresh'), array(
             0 => array('file', '/dev/null', 'r'),
             1 => array('pipe', 'w'),
             2 => array('pipe', 'w'),
         ), $pipes);
         if (!is_resource($proc)) {
-            $this->errMsg = 'Failed to run issabel-helper';
+            $this->errMsg = 'Failed to run tlania-helper';
             return FALSE;
         }
         $out = stream_get_contents($pipes[1]);

@@ -19,10 +19,10 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
+define('TLANIA_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
-$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/tlania/privileged/backupengine";
 $failures = 0;
 
 /* Stub de la conexión root de MariaDB: registra las sentencias (preparación de la cuenta de restauración) */
@@ -48,7 +48,7 @@ function make_scratch()
 {
     $base = sys_get_temp_dir();
     for ($i = 0; $i < 10; $i++) {
-        $d = $base.'/issabel-restore-safety-test.'.bin2hex(random_bytes(6));
+        $d = $base.'/tlania-restore-safety-test.'.bin2hex(random_bytes(6));
         if (@mkdir($d, 0700)) return $d;
     }
     fwrite(STDERR, "cannot create scratch directory\n");
@@ -207,7 +207,7 @@ $GLOBALS['BACKUP_PLAN'] = array('grp' => array(
     'db_comp' => array('desc' => 'db', 'components' => array(array('type' => 'mysqldb',
         'database' => 'asterisk', 'backupfile' => 'asterisk_mysql.tgz'))),
     'root_comp' => array('desc' => 'root-only', 'components' => array(array('type' => 'dir',
-        'parentdir' => '/usr', 'dirname' => 'issabel-restore-test-missing', 'backupfile' => 'root.tgz'))),
+        'parentdir' => '/usr', 'dirname' => 'tlania-restore-test-missing', 'backupfile' => 'root.tgz'))),
     // árbol privado (el spool de Cyrus): archivos 0600 / directorios 0700
     'priv_comp' => array('desc' => 'private', 'components' => array(array('type' => 'dir',
         'parentdir' => "$live/spool", 'dirname' => 'imap', 'backupfile' => 'imap.tgz', 'private' => TRUE))),
@@ -360,7 +360,7 @@ $rootSql = implode("\n", $GLOBALS['rootconn']->log);
 $GLOBALS['rootconn'] = NULL;
 $log = is_file($runuserLog) ? file_get_contents($runuserLog) : '';
 $mlog = is_file($mysqlLog) ? file_get_contents($mysqlLog) : '';
-$acct = preg_match("/RUNUSER -u $ME -- mysql --user=(issabel_rst_[0-9a-f]{12}) -h localhost asterisk/", $log, $m) ? $m[1] : NULL;
+$acct = preg_match("/RUNUSER -u $ME -- mysql --user=(tlania_rst_[0-9a-f]{12}) -h localhost asterisk/", $log, $m) ? $m[1] : NULL;
 check($r === TRUE && !is_null($acct),
     'mysql client for restored dumps runs as the unprivileged user with the throwaway restore account');
 $pw = preg_match("/CREATE USER '$acct'@'localhost' IDENTIFIED BY '([0-9a-f]{48})'/", $rootSql, $m) ? $m[1] : NULL;
@@ -379,7 +379,7 @@ check($r === FALSE && !is_file("$mysqlLog.stdin"), 'database tarball with unexpe
 reset_live();
 make_backup("$outDir/good2.tar", array('dir_comp', 'root_comp', 'mail_comp'), array(
     'conf.tgz' => tgz(array(array('conf/a.conf', 'f', "restored\n"))),
-    'root.tgz' => tgz(array(array('issabel-restore-test-missing/x', 'f', "x\n")))));
+    'root.tgz' => tgz(array(array('tlania-restore-test-missing/x', 'f', "x\n")))));
 $GLOBALS['BE_RESTORE_USERS'] = array('asterisk-not-me');
 $r = run_restore('good2.tar', 'dir_comp');
 check($r === FALSE && @file_get_contents("$live/etc/conf/old.conf") === "old\n",

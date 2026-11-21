@@ -32,7 +32,7 @@
  * informan como N/A.
  */
 
-// Se ejecuta como root mediante issabel-helper/sudo: nunca confiar en el PATH de quien llama.
+// Se ejecuta como root mediante tlania-helper/sudo: nunca confiar en el PATH de quien llama.
 if (function_exists('posix_geteuid') && posix_geteuid() == 0)
     putenv('PATH=/usr/sbin:/usr/bin');
 

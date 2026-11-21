@@ -57,13 +57,13 @@ class paloSantoDhcpClienList {
     {
         $this->errMsg = '';
         $pipes = NULL;
-        $proc = @proc_open(array('/usr/bin/issabel-helper', 'dhcpconfig', '--dumpleases'), array(
+        $proc = @proc_open(array('/usr/bin/tlania-helper', 'dhcpconfig', '--dumpleases'), array(
             0 => array('file', '/dev/null', 'r'),
             1 => array('pipe', 'w'),
             2 => array('pipe', 'w'),
         ), $pipes);
         if (!is_resource($proc)) {
-            $this->errMsg = 'Failed to run issabel-helper';
+            $this->errMsg = 'Failed to run tlania-helper';
             return array();
         }
         $csv = stream_get_contents($pipes[1]);

@@ -27,7 +27,7 @@ if (stream_resolve_include_path('php-simplepie/autoloader.php') !== FALSE)
 elseif (stream_resolve_include_path('php-simplepie/simplepie.inc') !== FALSE)
     require_once 'php-simplepie/simplepie.inc';
 
-/* Feed del applet: clave issabel_news_channel de settings.db. Vacía o ausente = feed por
+/* Feed del applet: clave tlania_news_channel de settings.db. Vacía o ausente = feed por
  * defecto (las versiones publicadas del proyecto); "off" = applet desactivado. Se descarga en
  * el servidor con un límite de NEWS_FEED_TIMEOUT segundos y queda en caché NEWS_FEED_CACHE
  * segundos, de modo que sin acceso a Internet el dashboard no se cuelga. */
@@ -40,15 +40,15 @@ class Applet_News
     /**
      * URL del feed configurado, NEWS_FEED_DEFAULT si no hay ninguno, o NULL si está
      * desactivado ("off"). Las versiones anteriores guardaban el feed de los servidores de
-     * Issabel: ese valor se borra una vez para seguir el feed por defecto.
+     * Tlania: ese valor se borra una vez para seguir el feed por defecto.
      */
     static function feedUrl($pDB)
     {
-        $channel = trim((string)get_key_settings($pDB, 'issabel_news_channel'));
+        $channel = trim((string)get_key_settings($pDB, 'tlania_news_channel'));
         if (strcasecmp($channel, 'off') == 0) return NULL;
         $host = strtolower((string)parse_url($channel, PHP_URL_HOST));
         if ($channel != '' && preg_match('/(^|\.)issabel\.(org|com)$/', $host)) {
-            set_key_settings($pDB, 'issabel_news_channel', '');
+            set_key_settings($pDB, 'tlania_news_channel', '');
             $channel = '';
         }
         return ($channel == '') ? NEWS_FEED_DEFAULT : $channel;
@@ -63,7 +63,7 @@ class Applet_News
         $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/News/tpl";
 
         global $arrConf;
-        $pDB = new paloDB($arrConf['issabel_dsn']['settings']);
+        $pDB = new paloDB($arrConf['tlania_dsn']['settings']);
         $channel = self::feedUrl($pDB);
         if (is_null($channel)) {
             $smarty->assign(array(

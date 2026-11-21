@@ -49,7 +49,7 @@
 <p>Figura 7</p></div>
 <br />
 <h3>Descargando archivos del servidor FTP</h3>
-<p>Para descargar los archivos de respaldo a nuestro servidor Issabel usted debe arrastrar el archivo desde la sección Servidor FTP hasta la sección Local.</p>
+<p>Para descargar los archivos de respaldo a nuestro servidor Tlania usted debe arrastrar el archivo desde la sección Servidor FTP hasta la sección Local.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP5.png" border="0" />
 <p>Figura 8</p></div>

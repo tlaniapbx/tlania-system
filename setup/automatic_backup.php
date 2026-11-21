@@ -26,7 +26,7 @@
 /* Envoltorio de compatibilidad para archivos cron escritos antes de que backupengine aprendiera
  * --automatic: el backup programado ahora ejecuta directamente el backupengine propiedad de root
  * (véase backupengine --autobackup). */
-$command = array('/usr/share/issabel/privileged/backupengine', '--automatic');
+$command = array('/usr/share/tlania/privileged/backupengine', '--automatic');
 if (function_exists('pcntl_exec')) {
     pcntl_exec($command[0], array_slice($command, 1));
 }

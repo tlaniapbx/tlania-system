@@ -30,11 +30,11 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
+define('TLANIA_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
-$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
-$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/issabel/libs/email';
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/tlania/privileged/backupengine";
+$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/tlania/libs/email';
 $failures = 0;
 
 function check($bCondition, $sLabel)
@@ -200,7 +200,7 @@ function make_tar($sTar, $sDir, array $files)
 
 $SCRATCH = NULL;
 for ($i = 0; $i < 10 && is_null($SCRATCH); $i++) {
-    $d = sys_get_temp_dir().'/issabel-be-fixes-test.'.bin2hex(random_bytes(6));
+    $d = sys_get_temp_dir().'/tlania-be-fixes-test.'.bin2hex(random_bytes(6));
     if (@mkdir($d, 0700)) $SCRATCH = $d;
 }
 if (is_null($SCRATCH)) { fwrite(STDERR, "cannot create scratch directory\n"); exit(1); }
@@ -251,7 +251,7 @@ $dummy = array();
 /* ------------------------------------------------------------------------ */
 /* 1. NEW-1: postrestore_mysql_db nunca crea root@'%'                    */
 /* ------------------------------------------------------------------------ */
-$keys = "$SCRATCH/issabel.conf";
+$keys = "$SCRATCH/tlania.conf";
 file_put_contents($keys, "mysqlrootpwd=R00t pa\$\$\namiadminpwd=ami'pw\n");
 $beSrc = file_get_contents($ENGINE);
 check(!preg_match('/TO\s+root\s+IDENTIFIED/i', $beSrc), 'backupengine has no GRANT ... TO root IDENTIFIED BY (creates root@\'%\')');
@@ -359,7 +359,7 @@ if (function_exists('be_mysql_account_plan')) {
     $r = run_quiet(function () use (&$comp, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp, $wd); });
     $my = read_log($LOGS['mysql']);
     $sql = implode("\n", $fake->log);
-    $scratchDb = preg_match('/CREATE DATABASE `(issabel_restore_mysql_[0-9a-f]+)`/', $sql, $m) ? $m[1] : NULL;
+    $scratchDb = preg_match('/CREATE DATABASE `(tlania_restore_mysql_[0-9a-f]+)`/', $sql, $m) ? $m[1] : NULL;
     check($r === TRUE && !is_null($scratchDb), 'mysql schema restore succeeds through a scratch database');
     check(!is_null($scratchDb) && strpos($my, "[$scratchDb]") !== FALSE && strpos($my, '[mysql]') === FALSE
         && strpos($my, 'DROP TABLE IF EXISTS `user`') !== FALSE,
@@ -376,7 +376,7 @@ if (function_exists('be_mysql_account_plan')) {
     $r = run_quiet(function () use (&$comp, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp, $wd); });
     $sql = implode("\n", $fake->log);
     check($r === FALSE && strpos($sql, 'DROP DATABASE IF EXISTS') !== FALSE
-        && preg_match("/CREATE USER (?!'issabel_rst_)/", $sql) === 0 && strpos($sql, 'GRANT SELECT ON') === FALSE,
+        && preg_match("/CREATE USER (?!'tlania_rst_)/", $sql) === 0 && strpos($sql, 'GRANT SELECT ON') === FALSE,
         'a dump that fails to load is reported, the scratch database dropped and no account touched');
     unlink("$SCRATCH/mysql.fail");
 
@@ -394,7 +394,7 @@ if (function_exists('be_mysql_account_plan')) {
     /* Los volcados no confiables se cargan con una cuenta temporal de MariaDB limitada a la
      * base de datos de destino, nunca como root de MariaDB: GRANT, CREATE USER, FILE o
      * otra base de datos en el volcado fallan. */
-    $acct = preg_match("/CREATE USER '(issabel_rst_[0-9a-f]{12})'@'localhost' IDENTIFIED BY '[0-9a-f]{48}'/", $sql, $m) ? $m[1] : NULL;
+    $acct = preg_match("/CREATE USER '(tlania_rst_[0-9a-f]{12})'@'localhost' IDENTIFIED BY '[0-9a-f]{48}'/", $sql, $m) ? $m[1] : NULL;
     check(!is_null($acct), 'a throwaway restore account is created', $sql);
     check(!is_null($acct) && preg_match("/GRANT ([A-Z ,]+) ON `asterisk`\.\* TO '$acct'@'localhost'$/m", $sql, $g) === 1
         && stripos($g[1], 'ALL') === FALSE && stripos($g[1], 'FILE') === FALSE && stripos($g[1], 'SUPER') === FALSE
@@ -411,7 +411,7 @@ if (function_exists('be_mysql_account_plan')) {
     $GLOBALS['rootconn'] = $fake;
     $r = run_quiet(function () use (&$comp2, $wd) { return restoreComponent_mysqldb('as_db', $comp2, $wd); });
     $sql = implode("\n", $fake->log);
-    check($r === FALSE && preg_match("/DROP USER IF EXISTS 'issabel_rst_[0-9a-f]{12}'@'localhost'/", $sql) === 1,
+    check($r === FALSE && preg_match("/DROP USER IF EXISTS 'tlania_rst_[0-9a-f]{12}'@'localhost'/", $sql) === 1,
         'a failed restore still drops the restore account', $sql);
     unlink("$SCRATCH/mysql.fail");
 
@@ -423,7 +423,7 @@ if (function_exists('be_mysql_account_plan')) {
     $r = run_quiet(function () use (&$comp2, $wd) { return restoreComponent_mysqldb('as_db', $comp2, $wd); });
     $sql = implode("\n", $fake->log);
     check($r === FALSE && trim(read_log($LOGS['mysql'])) === ''
-        && preg_match("/DROP USER IF EXISTS 'issabel_rst_/", $sql) === 1,
+        && preg_match("/DROP USER IF EXISTS 'tlania_rst_/", $sql) === 1,
         'when the restore account cannot be set up the dump is not loaded at all', read_log($LOGS['mysql']));
 
     // GRANT sobre un nombre de base de datos escapa los comodines LIKE _ y %
@@ -438,7 +438,7 @@ if (function_exists('be_mysql_account_plan')) {
     $comp3 = array('type' => 'mysqldb', 'database' => 'mysql', 'backupfile' => 'mysql_mysql.tgz');
     run_quiet(function () use (&$comp3, $wd) { return restoreComponent_mysqldb('system/mysql_db', $comp3, $wd); });
     $my = read_log($LOGS['mysql']);
-    check(preg_match('/\[--user=issabel_rst_[0-9a-f]{12}\]/', $my) === 1 && strpos($my, '[--user=root]') === FALSE,
+    check(preg_match('/\[--user=tlania_rst_[0-9a-f]{12}\]/', $my) === 1 && strpos($my, '[--user=root]') === FALSE,
         'the mysql schema scratch load connects with a restore account, not as root', $my);
 
     /* Volcado del esquema mysql de MariaDB >= 10.4: `user` es una vista cuya definición
@@ -531,8 +531,8 @@ if ($bLibs) {
     $GLOBALS['BE_EMAIL_DB'] = "$SCRATCH/email.db";
     file_put_contents("$SCRATCH/cyrus.conf", "mysqlrootpwd=x\ncyrususerpwd=secret\n");
     file_put_contents("$SCRATCH/imapd.conf", "configdirectory: /var/lib/imap\nvirtdomains: yes\n");
-    $GLOBALS['ISSABEL_PRIV_PATHS'] = array('imap_transport_factory' => 'test_imap_factory',
-        'issabel_conf' => "$SCRATCH/cyrus.conf", 'imapd_conf' => "$SCRATCH/imapd.conf");
+    $GLOBALS['TLANIA_PRIV_PATHS'] = array('imap_transport_factory' => 'test_imap_factory',
+        'tlania_conf' => "$SCRATCH/cyrus.conf", 'imapd_conf' => "$SCRATCH/imapd.conf");
     make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(array(1, 'alice@example.com', 'pw', 100)));
 
     // solo em_db: sin IMAP DELETE
@@ -618,7 +618,7 @@ $db = new PDO("sqlite:$restored2");
 $m = $db->query("SELECT md5_password FROM acl_user WHERE name = 'admin'")->fetchColumn();
 $db = NULL;
 check($ok === TRUE && $m === md5('frombackup'), 'without current credentials the restored admin row is kept as is', $m);
-check(strpos($beSrc, "'issabel456'") === FALSE, 'no fixed default admin password in backupengine');
+check(strpos($beSrc, "'tlania456'") === FALSE, 'no fixed default admin password in backupengine');
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

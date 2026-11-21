@@ -20,15 +20,15 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# Se ejecuta como root (issabel-helper migration). La contraseña de root de MariaDB nunca
+# Se ejecuta como root (tlania-helper migration). La contraseña de root de MariaDB nunca
 # va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
 # directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
-MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
+MYSQL_CNF_DIR=$(mktemp -d /run/tlania-migration.XXXXXX) || {
     echo "Error: cannot create a private directory in /run"
     exit 1
 }
 trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
-MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/issabel.conf | head -n 1)
+MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/tlania.conf | head -n 1)
 MYSQL_DEFAULTS=()
 if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
     # la sintaxis del archivo de opciones no puede contener ambos tipos de comillas
@@ -47,7 +47,7 @@ mysqldump() { command mysqldump "${MYSQL_DEFAULTS[@]}" "$@"; }
 # Ejecutar un comando como el usuario asterisk, solo con argv
 as_asterisk() { setsid -w runuser -u asterisk -- "$@"; }
 
-DATADIR=$(mktemp -d "/var/spool/issabel_migration.$(date +%s).XXXXXX") || {
+DATADIR=$(mktemp -d "/var/spool/tlania_migration.$(date +%s).XXXXXX") || {
     echo "Error: cannot create the migration work directory"
     exit 1
 }
@@ -247,7 +247,7 @@ function restore_asterisksql {
 	mysql -uroot $TEMPDB -e "UPDATE asterisk.featurecodes prod, featurecodes mig SET prod.customcode=mig.customcode WHERE mig.featurename = prod.featurename and mig.customcode <> '';"
 	mysql -uroot $TEMPDB -e "UPDATE asterisk.featurecodes prod, featurecodes mig SET prod.enabled=mig.enabled WHERE mig.featurename = prod.featurename and mig.enabled <> prod.enabled;"
 	#Settings TODO
-	#elect mig.keyword, mig.value from freepbx_settings mig, asterisk.issabelpbx_settings prod where prod.keyword = mig.keyword and prod.value <> mig.value and mig.value NOT REGEXP 'freepbx|angoma|cxpanel' and mig.keyword NOT REGEXP 'ast|http|moduleadmin|authtype|useresmwi|ampmgrpass|cdrdbname|disable_css_autogen';
+	#elect mig.keyword, mig.value from freepbx_settings mig, asterisk.tlaniapbx_settings prod where prod.keyword = mig.keyword and prod.value <> mig.value and mig.value NOT REGEXP 'freepbx|angoma|cxpanel' and mig.keyword NOT REGEXP 'ast|http|moduleadmin|authtype|useresmwi|ampmgrpass|cdrdbname|disable_css_autogen';
 	#Globals TODO
 	echo iax
 	mysql -uroot $TEMPDB -e "TRUNCATE TABLE asterisk.iax;"

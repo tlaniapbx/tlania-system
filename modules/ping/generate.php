@@ -24,12 +24,12 @@ $module_name=basename(getcwd());
 $documentRoot = $_SERVER["DOCUMENT_ROOT"];
 include_once "$documentRoot/libs/paloSantoDB.class.php";
 include_once "$documentRoot/libs/paloSantoACL.class.php";
-session_name("issabelSession");
+session_name("tlaniaSession");
 session_start();
-$issabel_user = (isset($_SESSION["issabel_user"]))?$_SESSION["issabel_user"]:null;
+$tlania_user = (isset($_SESSION["tlania_user"]))?$_SESSION["tlania_user"]:null;
 $pDB = new paloDB("sqlite3:////var/www/db/acl.db");
 $pACL = new paloACL($pDB);
-$isUserAuth = $pACL->isUserAuthorized($issabel_user,"access",$module_name);
+$isUserAuth = $pACL->isUserAuthorized($tlania_user,"access",$module_name);
 unset($_SESSION);
 session_commit();
 if(!$isUserAuth) { die('Unauthorized'); }

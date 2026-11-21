@@ -6,7 +6,7 @@
 # el destino (un rename reemplaza un enlace simbólico, nunca lo sigue) y las lecturas
 # rechazan los enlaces simbólicos.
 # Ejecutar: bash tests/hardware_detector_symlink_test.sh
-HD=$(cd "$(dirname "$0")/.." && pwd)/setup/usr/share/issabel/privileged/hardware_detector
+HD=$(cd "$(dirname "$0")/.." && pwd)/setup/usr/share/tlania/privileged/hardware_detector
 fails=0
 check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then echo "PASS: $d"; else echo "FAIL: $d"; fails=$((fails + 1)); fi; }
 

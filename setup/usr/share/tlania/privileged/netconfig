@@ -26,7 +26,7 @@
 */
 
 /*
- * Helper privilegiado (se ejecuta como root mediante issabel-helper/sudo) para la
+ * Helper privilegiado (se ejecuta como root mediante tlania-helper/sudo) para la
  * configuración de red. Edición EL9+/AlmaLinux 10: los perfiles keyfile de NetworkManager
  * se cambian con nmcli (sin archivos ifcfg, sin network-scripts, sin
  * el comando route), el hostname con hostnamectl. /etc/resolv.conf pertenece
@@ -100,7 +100,7 @@ function nc_path($key)
         'hosts'         => '/etc/hosts',
         'postfix_main'  => '/etc/postfix/main.cf',
     );
-    if (isset($GLOBALS['ISSABEL_PRIV_PATHS'][$key])) return $GLOBALS['ISSABEL_PRIV_PATHS'][$key];
+    if (isset($GLOBALS['TLANIA_PRIV_PATHS'][$key])) return $GLOBALS['TLANIA_PRIV_PATHS'][$key];
     return $defaults[$key];
 }
 

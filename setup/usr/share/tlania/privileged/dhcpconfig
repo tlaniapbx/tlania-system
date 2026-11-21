@@ -25,7 +25,7 @@
 */
 
 /*
- * Helper privilegiado (se ejecuta como root mediante issabel-helper/sudo) para el
+ * Helper privilegiado (se ejecuta como root mediante tlania-helper/sudo) para el
  * servidor DHCP. Edición EL10: ISC dhcpd no está disponible, el servidor es Kea
  * DHCPv4 (kea-dhcp4.service, /etc/kea/kea-dhcp4.conf JSON, concesiones memfile
  * en /var/lib/kea/kea-leases4.csv).
@@ -120,10 +120,10 @@ function dc_path($key)
         'kea_lease_dir' => '/var/lib/kea',
         'network_db'    => '/var/www/db/network.db',
         'legacy_dhcpd'  => array('/etc/dhcp/dhcpd.conf', '/etc/dhcpd.conf'),
-        'issabel_conf'  => '/etc/issabel.conf',
+        'tlania_conf'  => '/etc/tlania.conf',
         'hostname'      => '/proc/sys/kernel/hostname',
     );
-    if (isset($GLOBALS['ISSABEL_PRIV_PATHS'][$key])) return $GLOBALS['ISSABEL_PRIV_PATHS'][$key];
+    if (isset($GLOBALS['TLANIA_PRIV_PATHS'][$key])) return $GLOBALS['TLANIA_PRIV_PATHS'][$key];
     return $defaults[$key];
 }
 
@@ -316,7 +316,7 @@ function dc_load_reservations()
 function dc_load_phone_prefixes()
 {
     $sMysqlRootPass = NULL; // sin contraseña alternativa integrada
-    $sConf = dc_path('issabel_conf');
+    $sConf = dc_path('tlania_conf');
     if (is_readable($sConf)) foreach (file($sConf) as $s) {
         $regs = NULL;
         if (preg_match('/^mysqlrootpwd\s*=\s*(.+)$/D', trim($s), $regs)) {
@@ -404,8 +404,8 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
             $warnings[] = 'phones only: no valid phone MAC prefix (endpoint configurator), configuration refused';
             return NULL;
         }
-        $classes[] = array('name' => 'issabel-known-phones', 'test' => implode(' or ', $tests));
-        $pool['client-classes'] = array('issabel-known-phones');
+        $classes[] = array('name' => 'tlania-known-phones', 'test' => implode(' or ', $tests));
+        $pool['client-classes'] = array('tlania-known-phones');
     }
 
     $subnet = array(
@@ -420,7 +420,7 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
     $stored = $s;
     $stored['ip_start'] = $sIpStart;
     $stored['ip_end'] = $sIpEnd;
-    $subnet['user-context'] = array('issabel' => $stored);
+    $subnet['user-context'] = array('tlania' => $stored);
 
     $dhcp4 = array(
         'interfaces-config' => array('interfaces' => array($iface['ifname'])),
@@ -547,7 +547,7 @@ function dc_configure(array $s)
 }
 
 /**
- * Analiza un dhcpd.conf de ISC heredado generado por versiones anteriores de Issabel y lo convierte en
+ * Analiza un dhcpd.conf de ISC heredado generado por versiones anteriores de Tlania y lo convierte en
  * ajustes. Devuelve NULL cuando no se encuentra un rango utilizable.
  */
 function dc_parse_legacy_dhcpd($sText)
@@ -576,7 +576,7 @@ function dc_parse_legacy_dhcpd($sText)
             $s['ip_end'] = $regs[3];
         } elseif (preg_match('/^\s*default-lease-time\s+(\d+)/', $line, $regs)) {
             $s['lease_time'] = (int)$regs[1];
-        } elseif (strpos($line, 'issabel-known-phones') !== FALSE && preg_match('/^\s*allow\s+members/', $line)) {
+        } elseif (strpos($line, 'tlania-known-phones') !== FALSE && preg_match('/^\s*allow\s+members/', $line)) {
             $s['phonesonly'] = TRUE;
         }
     }
@@ -596,9 +596,9 @@ function dc_read_settings()
         $config = json_decode((string)file_get_contents($sPath), TRUE);
         if (isset($config['Dhcp4']['subnet4']) && is_array($config['Dhcp4']['subnet4'])) {
             foreach ($config['Dhcp4']['subnet4'] as $subnet) {
-                if (!isset($subnet['user-context']['issabel']) || !is_array($subnet['user-context']['issabel'])) continue;
+                if (!isset($subnet['user-context']['tlania']) || !is_array($subnet['user-context']['tlania'])) continue;
                 $s = array_merge(dc_empty_settings(),
-                    array_intersect_key($subnet['user-context']['issabel'], dc_empty_settings()));
+                    array_intersect_key($subnet['user-context']['tlania'], dc_empty_settings()));
                 $s['phonesonly'] = (bool)$s['phonesonly'];
                 if (!is_null($s['lease_time'])) $s['lease_time'] = (int)$s['lease_time'];
                 return (count(dc_check_settings($s)) == 0) ? $s : NULL;

@@ -1,10 +1,10 @@
 <?php
 /*
- * Pruebas de la unidad de hora/mantenimiento de issabel-system: los helpers
+ * Pruebas de la unidad de hora/mantenimiento de tlania-system: los helpers
  * privilegiados dateconfig, rchkconfig, ryum, repoconfig y betachannel, y los
  * módulos time_config, shutdown, currency y applet_admin.
  *
- * Los helpers se ejecutan como root mediante issabel-helper y llaman a rutas absolutas de binarios
+ * Los helpers se ejecutan como root mediante tlania-helper y llaman a rutas absolutas de binarios
  * (/usr/bin/timedatectl, /usr/bin/systemctl, /usr/bin/dnf ...). Cada
  * prueba copia el helper a un directorio temporal, apunta esas rutas a un
  * stub que registra su argv y ejecuta la copia con el PHP CLI.
@@ -15,7 +15,7 @@ error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
 $REPO = dirname(__DIR__);
-$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$PRIV = "$REPO/setup/usr/share/tlania/privileged";
 $fails = 0;
 
 $SCRATCH = rtrim(sys_get_temp_dir(), '/').'/system-time-maint-test.'.bin2hex(random_bytes(6));
@@ -225,7 +225,7 @@ foreach (array(
         array(array('--level', '3', 'asterisk', 'on'), array('systemctl', 'enable', 'asterisk.service')),
         array(array('--level', '3', 'mysqld', 'off'), array('systemctl', 'disable', 'mariadb.service')),
         array(array('enable', 'httpd'), array('systemctl', 'enable', 'httpd.service')),
-        array(array('is-enabled', 'issabeldialer'), array('systemctl', 'is-enabled', 'issabeldialer.service')),
+        array(array('is-enabled', 'tlaniadialer'), array('systemctl', 'is-enabled', 'tlaniadialer.service')),
     ) as $t) {
     $sb->reset();
     list($rc, $out, $err) = runPhp($rk, $t[0]);
@@ -248,9 +248,9 @@ $sb = new Sandbox('ryum');
 $ry = $sb->helper("$PRIV/ryum", array('/usr/bin/dnf' => $sb->stub('dnf')));
 foreach (array(
         array(array('check-update'), array('dnf', '-q', 'check-update')),
-        array(array('install', 'issabel-pbx'), array('dnf', '-y', 'install', 'issabel-pbx')),
-        array(array('update', 'issabel-*'), array('dnf', '-y', 'update', 'issabel-*')),
-        array(array('list', 'issabelPBX'), array('dnf', '-q', 'list', 'issabelPBX')),
+        array(array('install', 'tlania-pbx'), array('dnf', '-y', 'install', 'tlania-pbx')),
+        array(array('update', 'tlania-*'), array('dnf', '-y', 'update', 'tlania-*')),
+        array(array('list', 'tlaniaPBX'), array('dnf', '-q', 'list', 'tlaniaPBX')),
     ) as $t) {
     $sb->reset();
     list($rc, $out, $err) = runPhp($ry, $t[0]);
@@ -264,8 +264,8 @@ ok($rc === 100, 'ryum check-update passes the dnf exit status through (100 = upd
 @unlink("$sb->dir/bin/dnf.rc");
 foreach (array(
         array('install', 'vim'), array('install', '--setopt=gpgcheck=0'), array('install'),
-        array('remove', 'issabel-pbx'), array('install', 'issabel-pbx', 'vim'), array('install', 'issabel pbx'),
-        array('reinstall', 'issabel-pbx'), array(),
+        array('remove', 'tlania-pbx'), array('install', 'tlania-pbx', 'vim'), array('install', 'tlania pbx'),
+        array('reinstall', 'tlania-pbx'), array(),
     ) as $args) {
     $sb->reset();
     list($rc, $out, $err) = runPhp($ry, $args);
@@ -278,21 +278,21 @@ foreach (array(
 $sb = new Sandbox('repoconfig');
 $rd = "$sb->dir/yum.repos.d";
 mkdir($rd);
-$issabelRepo = "[issabel-cinco]\nname=Issabel\nbaseurl=http://example/\nenabled=0\n\n[issabel-cinco-beta]\nname=Beta\nbaseurl=http://example/beta\n";
+$tlaniaRepo = "[tlania-cinco]\nname=Tlania\nbaseurl=http://example/\nenabled=0\n\n[tlania-cinco-beta]\nname=Beta\nbaseurl=http://example/beta\n";
 $baseRepo = "[baseos]\nname=BaseOS\nenabled=1\n\n[crb]\nname=CRB\nenabled=0\n";
-file_put_contents("$rd/Issabel5.repo", $issabelRepo);
+file_put_contents("$rd/Issabel5.repo", $tlaniaRepo);
 file_put_contents("$rd/almalinux.repo", $baseRepo);
 $rp = $sb->helper("$PRIV/repoconfig", array('/etc/yum.repos.d/' => "$rd/"));
-list($rc, $out, $err) = runPhp($rp, array('issabel-cinco'));
+list($rc, $out, $err) = runPhp($rp, array('tlania-cinco'));
 $after = file_get_contents("$rd/Issabel5.repo");
-ok($rc === 0 && noPhpMessages($err), "repoconfig issabel-cinco: exit 0 ($err)");
-ok(preg_match('/\[issabel-cinco\]\n(?:[^\[]*\n)?enabled=1\n/', $after) === 1, 'repoconfig: issabel-cinco enabled');
-ok(preg_match('/\[issabel-cinco-beta\][^\[]*enabled=0\n/', $after) === 1, 'repoconfig: unlisted issabel-cinco-beta disabled');
-ok(file_get_contents("$rd/almalinux.repo") === $baseRepo, 'repoconfig: non-Issabel repositories are left untouched');
-foreach (array(array('baseos'), array('issabel;x'), array('--setopt'), array("issabel-cinco\nenabled=1")) as $args) {
-    file_put_contents("$rd/Issabel5.repo", $issabelRepo);
+ok($rc === 0 && noPhpMessages($err), "repoconfig tlania-cinco: exit 0 ($err)");
+ok(preg_match('/\[tlania-cinco\]\n(?:[^\[]*\n)?enabled=1\n/', $after) === 1, 'repoconfig: tlania-cinco enabled');
+ok(preg_match('/\[tlania-cinco-beta\][^\[]*enabled=0\n/', $after) === 1, 'repoconfig: unlisted tlania-cinco-beta disabled');
+ok(file_get_contents("$rd/almalinux.repo") === $baseRepo, 'repoconfig: non-Tlania repositories are left untouched');
+foreach (array(array('baseos'), array('tlania;x'), array('--setopt'), array("tlania-cinco\nenabled=1")) as $args) {
+    file_put_contents("$rd/Issabel5.repo", $tlaniaRepo);
     list($rc, $out, $err) = runPhp($rp, $args);
-    ok($rc !== 0 && file_get_contents("$rd/Issabel5.repo") === $issabelRepo
+    ok($rc !== 0 && file_get_contents("$rd/Issabel5.repo") === $tlaniaRepo
         && file_get_contents("$rd/almalinux.repo") === $baseRepo, 'repoconfig rejects '.json_encode($args));
 }
 
@@ -302,16 +302,16 @@ foreach (array(array('baseos'), array('issabel;x'), array('--setopt'), array("is
 $sb = new Sandbox('betachannel');
 $bc = $sb->helper("$PRIV/betachannel", array('/usr/bin/dnf' => $sb->stub('dnf')));
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-enabled', 'issabel-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-enabled', 'tlania-cinco-beta')),
     "betachannel --enable: exit 0 and dnf config-manager --set-enabled ($err)");
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-disabled', 'issabel-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta'), array('dnf', '-q', 'config-manager', '--set-disabled', 'tlania-cinco-beta')),
     'betachannel --disable: dnf config-manager --set-disabled');
 $sb->reset();
-$sb->stubOutput('dnf', "============ repo: issabel-cinco-beta ============\nenabled = 1\nname = Beta\n");
+$sb->stubOutput('dnf', "============ repo: tlania-cinco-beta ============\nenabled = 1\nname = Beta\n");
 list($rc, $out, $err) = runPhp($bc, array('--status'));
-ok($rc === 0 && trim($out) === 'enabled' && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta')),
+ok($rc === 0 && trim($out) === 'enabled' && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta')),
     'betachannel --status: enabled from config-manager --dump');
 $sb->stubOutput('dnf', "enabled = 0\n");
 list($rc, $out, $err) = runPhp($bc, array('--status'));
@@ -322,12 +322,12 @@ list($rc, $out, $err) = runPhp($bc, array('--status'));
 ok($rc === 0 && trim($out) === 'disabled', 'betachannel --status: unknown repo reads as disabled');
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc !== 0 && strpos($err, 'not configured') !== FALSE, 'betachannel --enable: a repository that does not exist is reported');
-/* EL10: los repositorios EL8 de Issabel (issabel-cinco-beta) ya no están
+/* EL10: los repositorios EL8 de Tlania (tlania-cinco-beta) ya no están
  * instalados; deshabilitar un repositorio que no existe ya es el
  * estado solicitado, no un error (el "guardar" de la GUI fallaba en un servidor real). */
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'issabel-cinco-beta')),
+ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-cinco-beta')),
     'betachannel --disable: missing repository is already disabled (no set call)');
 $sb->reset();
 list($rc, $out, $err) = runPhp($bc, array());

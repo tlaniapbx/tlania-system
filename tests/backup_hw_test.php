@@ -1,7 +1,7 @@
 <?php
 /*
  * Pruebas de los helpers de backup/restauración, migración, limpieza de cron y detección de
- * hardware del módulo system de Issabel (tarea Y3, specs S4 S6).
+ * hardware del módulo system de Tlania (tarea Y3, specs S4 S6).
  *
  * Ejecutar: php tests/backup_hw_test.php
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
@@ -12,10 +12,10 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
+define('TLANIA_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
-$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$PRIV = "$REPO/setup/usr/share/tlania/privileged";
 $failures = 0;
 
 /* Stub de la conexión root de MariaDB: registra las sentencias (preparación de la cuenta de restauración) */
@@ -41,7 +41,7 @@ function make_scratch()
 {
     $base = sys_get_temp_dir();
     for ($i = 0; $i < 10; $i++) {
-        $d = $base.'/issabel-backup-hw-test.'.bin2hex(random_bytes(6));
+        $d = $base.'/tlania-backup-hw-test.'.bin2hex(random_bytes(6));
         if (@mkdir($d, 0700)) return $d;
     }
     fwrite(STDERR, "cannot create scratch directory\n");
@@ -100,7 +100,7 @@ $HOSTILE_NAMES = array('a b.tar', '--checkpoint-action=exec=x.tar', '../x.tar', 
 $backupDir = "$SCRATCH/backup";
 mkdir($backupDir);
 foreach (array('a b.tar', '--checkpoint-action=exec=x.tar', 'x.tar;id', 'x.tar$(id)',
-    'issabelbackup-20240101010101-ab.tar', 'elastix-old.tgz', 'other.tar.gz') as $f) {
+    'tlaniabackup-20240101010101-ab.tar', 'elastix-old.tgz', 'other.tar.gz') as $f) {
     touch("$backupDir/$f");
 }
 touch("$SCRATCH/x.tar");
@@ -117,17 +117,17 @@ if (function_exists('migration_resolve_backup')) {
     }
     check(migration_resolve_backup("$SCRATCH/x.tar", $backupDir) === FALSE,
         'migration rejects an absolute path outside the backup directory');
-    $real = migration_resolve_backup('issabelbackup-20240101010101-ab.tar', $backupDir);
-    check($real === realpath("$backupDir/issabelbackup-20240101010101-ab.tar"),
+    $real = migration_resolve_backup('tlaniabackup-20240101010101-ab.tar', $backupDir);
+    check($real === realpath("$backupDir/tlaniabackup-20240101010101-ab.tar"),
         'migration resolves a valid backup name inside the backup directory');
-    check(migration_resolve_backup("$backupDir/issabelbackup-20240101010101-ab.tar", $backupDir) === $real,
+    check(migration_resolve_backup("$backupDir/tlaniabackup-20240101010101-ab.tar", $backupDir) === $real,
         'migration still accepts the absolute path form inside the backup directory');
-    check(migration_command($real, FALSE) === array('/usr/sbin/issabel_migration.sh', '-b', $real),
+    check(migration_command($real, FALSE) === array('/usr/sbin/tlania_migration.sh', '-b', $real),
         'migration passes the backup path as one argv element');
-    check(migration_command($real, TRUE) === array('/usr/sbin/issabel_migration.sh', '-d', '-b', $real),
+    check(migration_command($real, TRUE) === array('/usr/sbin/tlania_migration.sh', '-d', '-b', $real),
         'migration passes -d as its own argv element');
     $tgz = migration_resolve_backup('elastix-old.tgz', $backupDir);
-    check(is_string($tgz) && migration_command($tgz, FALSE) === array('/usr/sbin/issabel_migration_fpbx.sh', '-b', $tgz),
+    check(is_string($tgz) && migration_command($tgz, FALSE) === array('/usr/sbin/tlania_migration_fpbx.sh', '-b', $tgz),
         'migration routes .tgz backups to the FreePBX migration script');
 }
 check(strpos(file_get_contents("$PRIV/migration"), 'passthru(') === FALSE,
@@ -143,7 +143,7 @@ if (is_file($BRLIB)) {
     foreach ($HOSTILE_NAMES as $name) {
         check(!backup_restore_is_valid_name($name), 'backup_restore rejects name '.json_encode($name));
     }
-    check(backup_restore_is_valid_name('issabelbackup-20240101010101-ab.tar'), 'backup_restore accepts a generated backup name');
+    check(backup_restore_is_valid_name('tlaniabackup-20240101010101-ab.tar'), 'backup_restore accepts a generated backup name');
     check(backup_restore_is_valid_name('20240101-010101-abc.tar.aes256'), 'backup_restore accepts an encrypted cloud backup name');
     check(backup_restore_sanitize_upload_name('a b;id.tar') === 'a_b_id.tar', 'upload name with blanks/metacharacters is sanitised');
     check(backup_restore_sanitize_upload_name('../../etc/x.tar') === 'x.tar', 'upload name loses its directory part');
@@ -153,18 +153,18 @@ if (is_file($BRLIB)) {
     check(backup_restore_sanitize_upload_name('.tar') === FALSE, 'upload with an empty base name is refused');
     check(backup_restore_resolve($backupDir, 'link.tar') === FALSE, 'backup_restore refuses a symlink leaving the backup directory');
     check(backup_restore_resolve($backupDir, 'x.tar;id') === FALSE, 'backup_restore resolve refuses an invalid name');
-    check(backup_restore_resolve($backupDir, 'issabelbackup-20240101010101-ab.tar') === realpath("$backupDir/issabelbackup-20240101010101-ab.tar"),
+    check(backup_restore_resolve($backupDir, 'tlaniabackup-20240101010101-ab.tar') === realpath("$backupDir/tlaniabackup-20240101010101-ab.tar"),
         'backup_restore resolves a valid existing backup');
 
     // la extracción de miembros de tar nunca pasa por una shell
     $tarSrc = "$SCRATCH/tarsrc";
     mkdir("$tarSrc/backup", 0755, TRUE);
-    file_put_contents("$tarSrc/backup/versions.xml", '<versions><program id="issabelpbx" ver="2.11.0" rel="1"/></versions>');
+    file_put_contents("$tarSrc/backup/versions.xml", '<versions><program id="tlaniapbx" ver="2.11.0" rel="1"/></versions>');
     $hostileArchive = "$SCRATCH/it's \$(touch PWNED) x.tar";
     list($rc) = run_argv(array('tar', '-C', $tarSrc, '-cf', $hostileArchive, 'backup'));
     check($rc == 0, 'fixture tarball created');
     $s = backup_restore_tar_member($hostileArchive, 'backup/versions.xml');
-    check(is_string($s) && strpos($s, 'issabelpbx') !== FALSE, 'tar member read from an archive whose path has shell metacharacters');
+    check(is_string($s) && strpos($s, 'tlaniapbx') !== FALSE, 'tar member read from an archive whose path has shell metacharacters');
     check(!file_exists(getcwd().'/PWNED') && !file_exists("$SCRATCH/PWNED"), 'archive path was not interpreted by a shell');
     check(backup_restore_tar_member($hostileArchive, './manifest') === '', 'missing tar member yields an empty string');
 }
@@ -303,7 +303,7 @@ $log = is_file($argLog) ? file_get_contents($argLog) : '';
 check($ok === TRUE, 'restoreComponent_mysqldb succeeds against the stub mysql');
 $rlog = is_file("$argLog.runuser") ? file_get_contents("$argLog.runuser") : '';
 check($log !== '' && strpos($log.$rlog, 'S3cr') === FALSE, 'mysql argv never contains the MariaDB root password');
-check(preg_match("/RUNUSER -u $ME -- mysql --user=issabel_rst_[0-9a-f]{12} /", $rlog) === 1
+check(preg_match("/RUNUSER -u $ME -- mysql --user=tlania_rst_[0-9a-f]{12} /", $rlog) === 1
     && strpos($rlog, '--user=root') === FALSE,
     'mysql restores the untrusted dump as the unprivileged user with the throwaway restore account');
 $GLOBALS['rootconn'] = NULL;
@@ -342,10 +342,10 @@ $outDir = "$SCRATCH/outbackups";
 mkdir($outDir);
 ob_start();
 $ok = function_exists('action_runBackup') ? action_runBackup(array(array(
-    array('--backupfile', 'issabelbackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
+    array('--backupfile', 'tlaniabackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
     array('--components', 'all')), array())) : FALSE;
 ob_end_clean();
-$tarball = "$outDir/issabelbackup-20240101010101-ab.tar";
+$tarball = "$outDir/tlaniabackup-20240101010101-ab.tar";
 check($ok === TRUE && is_file($tarball), 'backup writes the tarball into the backup directory');
 check(is_dir("$SCRATCH/workbase") && count(glob("$SCRATCH/workbase/*")) == 0,
     'backup working tree lives in the work base and is removed afterwards');
@@ -360,7 +360,7 @@ file_put_contents("$srcParent/conf dir/a.conf", "changed\n");
 file_put_contents("$srcParent/conf dir/extra.conf", "extra\n");
 ob_start();
 $ok = function_exists('action_runRestore') ? action_runRestore(array(array(
-    array('--backupfile', 'issabelbackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
+    array('--backupfile', 'tlaniabackup-20240101010101-ab.tar'), array('--tmpdir', $outDir),
     array('--components', 'dir_comp')), array())) : FALSE;
 ob_end_clean();
 check($ok === TRUE && file_get_contents("$srcParent/conf dir/a.conf") === "original\n"
@@ -371,7 +371,7 @@ check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is 
 symlink($tarball, "$outDir/link.tar");
 /* La CLI solo acepta /var/www/backup como --tmpdir: este envoltorio ejecuta el
  * main del helper permitiendo en su lugar el directorio de backups temporal. */
-$cli = array(PHP_BINARY, '-r', 'define("ISSABEL_HELPER_NO_MAIN", TRUE); require $argv[1];'
+$cli = array(PHP_BINARY, '-r', 'define("TLANIA_HELPER_NO_MAIN", TRUE); require $argv[1];'
     .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); exit(be_main(array_merge(array($argv[1]), array_slice($argv, 3))));',
     '--', "$PRIV/backupengine", $outDir);
 list($rc, $out, $err) = run_argv(array_merge($cli, array('--restore', '--tmpdir', $outDir,
@@ -390,10 +390,10 @@ if (function_exists('be_is_valid_backup_filename')) {
     foreach ($HOSTILE_NAMES as $name) {
         check(!be_is_valid_backup_filename($name), 'backupengine rejects --backupfile '.json_encode($name));
     }
-    check(be_is_valid_backup_filename('issabelbackup-20240101010101-ab.tar'), 'backupengine accepts a generated backup name');
+    check(be_is_valid_backup_filename('tlaniabackup-20240101010101-ab.tar'), 'backupengine accepts a generated backup name');
 }
 check(function_exists('be_autobackup_cron') && strpos(be_autobackup_cron('daily'), '/var/www/') === FALSE
-    && strpos(be_autobackup_cron('daily'), 'root /usr/share/issabel/privileged/backupengine --automatic') !== FALSE,
+    && strpos(be_autobackup_cron('daily'), 'root /usr/share/tlania/privileged/backupengine --automatic') !== FALSE,
     'automatic backup cron runs the root-owned backupengine, not a file under /var/www');
 check(function_exists('be_autobackup_cron') && be_autobackup_cron('off') === '', 'automatic backup off writes an empty cron');
 $beSrc = file_get_contents("$PRIV/backupengine");
@@ -454,14 +454,14 @@ check(strpos($abSrc, 'system(') === FALSE && strpos($abSrc, '--automatic') !== F
     'automatic_backup.php delegates to backupengine --automatic without a shell');
 check(strpos(file_get_contents("$REPO/setup/usr/sbin/switch_wanpipe_media"), "(int)\$span['span_num']") !== FALSE,
     'switch_wanpipe_media builds wanpipe paths from an integer span number');
-foreach (array('issabel_migration.sh', 'issabel_migration_fpbx.sh') as $f) {
+foreach (array('tlania_migration.sh', 'tlania_migration_fpbx.sh') as $f) {
     $s = file_get_contents("$REPO/setup/usr/sbin/$f");
     check(strpos($s, '-p$MYSQLPWD') === FALSE, "$f keeps the MariaDB password off argv");
     check(preg_match('/^\s*(su -|\/var\/lib\/asterisk\/bin\/retrieve_conf)/m', $s) === 0, "$f runs retrieve_conf through runuser as asterisk");
     check(strpos($s, 'password_sha1 = sha1(') === FALSE,
-        "$f never derives the issabelPBX admin password from the web password hash (sha1 of the MD5, or of '' once it is cleared)");
-    check(stripos($s, 'cloud.issabel') === FALSE && stripos($s, 'cloud2.issabel') === FALSE,
-        "$f does not point MODULE_REPO back at the Issabel module repository (Tlania T3.2)");
+        "$f never derives the tlaniaPBX admin password from the web password hash (sha1 of the MD5, or of '' once it is cleared)");
+    check(stripos($s, 'cloud.tlania') === FALSE && stripos($s, 'cloud2.tlania') === FALSE,
+        "$f does not point MODULE_REPO back at the Tlania module repository (Tlania T3.2)");
     list($rc) = run_argv(array('bash', '-n', "$REPO/setup/usr/sbin/$f"));
     check($rc == 0, "$f is valid bash");
 }

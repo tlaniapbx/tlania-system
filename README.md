@@ -13,7 +13,7 @@ Usa como núcleo el software de PBX de código abierto [Asterisk©](http://www.a
 System
 ----
 
-Módulos de sistema de la interfaz de Issabel: red, DHCP, fecha y hora, apagado, respaldos
+Módulos de sistema de la interfaz de Tlania: red, DHCP, fecha y hora, apagado, respaldos
 (backup y restore), repositorios y canal beta, panel (dashboard), detección de hardware,
 moneda y ping.
 
@@ -21,7 +21,7 @@ Modernización (rama `modernization`)
 ----
 
 Este fork porta el módulo a **AlmaLinux 10 + PHP 8.5 (Remi) + MariaDB 11.8 + systemd**,
-junto con los forks `framework`, `firstboot`, `config_helpers`, `issabelPBX` y `pbx`.
+junto con los forks `framework`, `firstboot`, `config_helpers`, `tlaniaPBX` y `pbx`.
 
 **Servicios del sistema en EL10:**
 
@@ -56,7 +56,7 @@ junto con los forks `framework`, `firstboot`, `config_helpers`, `issabelPBX` y `
   tiene permisos sobre la base que se restaura (nunca como root): un volcado alterado no
   puede crear cuentas, dar permisos, escribir archivos ni tocar otras bases.
 - Un nombre de respaldo subido nunca llega a un shell: se guarda como
-  `issabelbackup-<fecha>-up.tar`.
+  `tlaniabackup-<fecha>-up.tar`.
 
 **Empaquetado:** dependencias por paquete (no por ruta), `mariadb-any`, sin SysV ni archivos
 en `/tmp` como root, y el RPM ya no reclama directorios del framework.
@@ -86,8 +86,8 @@ GPLv2 or Later
 
 ### jQuery 3 (noviembre 2026)
 
-Requiere `issabel-framework >= 5.0.0-11` (jQuery 3.7.1, jQuery UI 1.14.2). Se reemplazó jquery.ibutton por un interruptor on/off propio compatible con jQuery 3 y se modernizó el código jQuery de los módulos (flot, facebox y jquery-filestyle parchados).
-- Canal beta: en EL10 no hay repositorio beta de Issabel; desactivarlo ya no da error y activarlo informa que no está configurado.
+Requiere `tlania-framework >= 5.0.0-11` (jQuery 3.7.1, jQuery UI 1.14.2). Se reemplazó jquery.ibutton por un interruptor on/off propio compatible con jQuery 3 y se modernizó el código jQuery de los módulos (flot, facebox y jquery-filestyle parchados).
+- Canal beta: en EL10 no hay repositorio beta de Tlania; desactivarlo ya no da error y activarlo informa que no está configurado.
 - `hardware_detector` (corre como root) ya no sigue enlaces simbólicos en `/etc/asterisk` (que es de `asterisk`): escribe con un archivo temporal que renombra encima y lee con `O_NOFOLLOW`.
 - DHCP "solo teléfonos" sin ningún prefijo MAC de teléfono válido se rechaza; antes dejaba el rango abierto a cualquier equipo.
 - Respaldo de correo: incluye `/etc/sasl2/sasldb2`; la restauración acepta cuentas sin contraseña en `email.db` (desde email_admin 5.0.0-12 solo están en `sasldb2`); los respaldos viejos siguen recreando las contraseñas desde `email.db` y después se borran esas copias en claro.

@@ -1,5 +1,5 @@
 /*
- * onoff_switch.js - minimal on/off switch for Issabel module checkboxes.
+ * onoff_switch.js - minimal on/off switch for Tlania module checkboxes.
  *
  * Replaces jquery.ibutton 2.0 (+ jquery.metadata), which relied on browser
  * sniffing and other APIs removed in jQuery 3. The real checkbox stays in the page

@@ -7,7 +7,7 @@
 
 <h1>{$node_name}</h1>
 
-<p>La opción "Fecha/Hora" del menú "Preferencias"en Issabel permite configurar la hora, la fecha y la zona horaria del servidor.</p>
+<p>La opción "Fecha/Hora" del menú "Preferencias"en Tlania permite configurar la hora, la fecha y la zona horaria del servidor.</p>
 <p>Para modificar esta información haga click en el botón "Aplicar Cambios".</p>
 <p>Cambiar solo la zona horaria mantiene la sincronización automática de la hora (NTP). Fijar la fecha u hora a mano desactiva la sincronización NTP para que el reloj conserve el valor ingresado; ejecute <code>timedatectl set-ntp true</code> para reactivarla.</p>
 <br />

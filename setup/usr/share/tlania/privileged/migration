@@ -24,7 +24,7 @@
 require_once 'Console/Getopt.php';
 
 /* Runs the Elastix/FreePBX migration scripts on a backup tarball kept in the
- * directorio de backups. Se invoca como root mediante issabel-helper: el nombre del backup es
+ * directorio de backups. Se invoca como root mediante tlania-helper: el nombre del backup es
  * no confiable. Debe ser un nombre de archivo simple (o una ruta absoluta) que se resuelva
  * a un archivo regular directamente dentro del directorio de backups, y llega al
  * script de migración como un único elemento argv, nunca mediante una shell. */
@@ -84,8 +84,8 @@ function migration_resolve_backup($sName, $sBackupDir)
 function migration_command($sReal, $bDahdi)
 {
     $sScript = preg_match('/\.tgz$/', $sReal)
-        ? MIGRATION_SCRIPT_DIR.'/issabel_migration_fpbx.sh'
-        : MIGRATION_SCRIPT_DIR.'/issabel_migration.sh';
+        ? MIGRATION_SCRIPT_DIR.'/tlania_migration_fpbx.sh'
+        : MIGRATION_SCRIPT_DIR.'/tlania_migration.sh';
     $command = array($sScript);
     if ($bDahdi) $command[] = '-d';
     $command[] = '-b';
@@ -102,4 +102,4 @@ if (!function_exists('error_exit')) {
 }
 
 // El código principal se ejecuta al final para que exista el error_exit() declarado condicionalmente
-if (!defined('ISSABEL_HELPER_NO_MAIN')) exit(migration_main());
+if (!defined('TLANIA_HELPER_NO_MAIN')) exit(migration_main());

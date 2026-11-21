@@ -26,7 +26,7 @@
 
 /*
  * systemctl restringido: habilitar, deshabilitar o consultar el estado de arranque de una
- * lista fija de servicios. Se ejecuta como root mediante issabel-helper.
+ * lista fija de servicios. Se ejecuta como root mediante tlania-helper.
  *
  *  rchkconfig enable|disable|is-enabled SERVICE
  *  rchkconfig --level N SERVICE on|off   (sintaxis chkconfig heredada; N en 1-5
@@ -45,7 +45,7 @@ $services = array(
     'mysqld'        => 'mariadb.service',
     'mariadb'       => 'mariadb.service',
     'httpd'         => 'httpd.service',
-    'issabeldialer' => 'issabeldialer.service',
+    'tlaniadialer' => 'tlaniadialer.service',
 );
 
 $args = array_slice($argv, 1);

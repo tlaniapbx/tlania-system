@@ -4,7 +4,7 @@
  * (port de email_admin, odd/tasks/email_admin-el10.md tarea Es).
  *
  * La restauración usa las bibliotecas de email_admin propiedad de root
- * (/usr/share/issabel/libs/email: cyradm.php, emailValidate.php,
+ * (/usr/share/tlania/libs/email: cyradm.php, emailValidate.php,
  * emailHelper.php), nunca el árbol web escribible por asterisk. Todo dominio,
  * cuenta, alias, cuota y contraseña leído de email.db (actual o
  * restaurado) se valida antes de llegar a IMAP (cyradm), saslpasswd2 o
@@ -12,7 +12,7 @@
  * los componentes de correo se omiten con una advertencia.
  *
  * Las bibliotecas de email_admin se copian de EMAIL_LIB_DIR (por defecto: el
- * checkout hermano ../tlania-email_admin/setup/usr/share/issabel/libs/email); las
+ * checkout hermano ../tlania-email_admin/setup/usr/share/tlania/libs/email); las
  * comprobaciones que las necesitan se informan como FAIL cuando faltan.
  * IMAP pasa por un transporte falso que responde OK y registra los comandos;
  * runuser/setsid/postconf/saslpasswd2/reconstruct/cyr_quota/systemctl son
@@ -28,11 +28,11 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
+define('TLANIA_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
-$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/issabel/privileged/backupengine";
-$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/issabel/libs/email';
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/tlania/privileged/backupengine";
+$LIBSRC = getenv('EMAIL_LIB_DIR') ?: dirname($REPO).'/tlania-email_admin/setup/usr/share/tlania/libs/email';
 $failures = 0;
 
 function check($bCondition, $sLabel)
@@ -120,7 +120,7 @@ function make_email_db($sPath, array $domains, array $accounts, array $aliases)
 
 $SCRATCH = NULL;
 for ($i = 0; $i < 10 && is_null($SCRATCH); $i++) {
-    $d = sys_get_temp_dir().'/issabel-email-restore-test.'.bin2hex(random_bytes(6));
+    $d = sys_get_temp_dir().'/tlania-email-restore-test.'.bin2hex(random_bytes(6));
     if (@mkdir($d, 0700)) $SCRATCH = $d;
 }
 if (is_null($SCRATCH)) { fwrite(STDERR, "cannot create scratch directory\n"); exit(1); }
@@ -189,7 +189,7 @@ check(strpos($beSrc, 'include_path') === FALSE
     && !preg_match('#\b(?:require|include)(?:_once)?\s*\(?\s*[\'"](?:/var/www/html|libs/)#', $beSrc),
     'backupengine sets no include path and loads no code from /var/www/html');
 check(strpos($beSrc, "libs/cyradm.php") === FALSE, 'backupengine does not require libs/cyradm.php from the include path');
-check(strpos($beSrc, '/usr/share/issabel/libs/email') !== FALSE, 'backupengine loads the email libraries from /usr/share/issabel/libs/email');
+check(strpos($beSrc, '/usr/share/tlania/libs/email') !== FALSE, 'backupengine loads the email libraries from /usr/share/tlania/libs/email');
 check(strpos($beSrc, '/usr/lib/cyrus-imapd/') === FALSE, 'no el8 /usr/lib/cyrus-imapd tool paths');
 check(stripos($beSrc, "'PASS'  =>  'palosanto'") === FALSE && stripos($beSrc, 'palosanto\'') === FALSE,
     'no built-in Cyrus admin password');
@@ -219,11 +219,11 @@ $GLOBALS['BE_EMAIL_TOOLS'] = array(
 $GLOBALS['BE_EMAIL_DB'] = "$SCRATCH/email.db";
 $GLOBALS['BE_EMAIL_SPOOL'] = "$SCRATCH/spool";
 $GLOBALS['BE_EMAIL_SASLDB'] = "$SCRATCH/sasldb2";
-file_put_contents("$SCRATCH/issabel.conf", "mysqlrootpwd=x\ncyrususerpwd=secret\n");
+file_put_contents("$SCRATCH/tlania.conf", "mysqlrootpwd=x\ncyrususerpwd=secret\n");
 file_put_contents("$SCRATCH/imapd.conf", "configdirectory: /var/lib/imap\nvirtdomains: yes\n");
-$GLOBALS['ISSABEL_PRIV_PATHS'] = array(
+$GLOBALS['TLANIA_PRIV_PATHS'] = array(
     'imap_transport_factory' => 'test_imap_factory',
-    'issabel_conf' => "$SCRATCH/issabel.conf",
+    'tlania_conf' => "$SCRATCH/tlania.conf",
     'imapd_conf' => "$SCRATCH/imapd.conf",
 );
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(array(1, 'alice@example.com', 'pw', 100)), array());
@@ -326,7 +326,7 @@ check(strpos($imap, 'CREATE "user/alice@example.com"') !== FALSE
 check(strpos($imap, 'victim') === FALSE && strpos($imap, 'bob') === FALSE && strpos($imap, '-d@') === FALSE
     && strpos($imap, 'carol') === FALSE && strpos($imap, 'erin') === FALSE,
     'hostile names never reach the IMAP command stream');
-check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE, 'IMAP admin password read from issabel.conf');
+check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE, 'IMAP admin password read from tlania.conf');
 // las filas rechazadas se eliminan del email.db restaurado (como su propietario, asterisk)
 $db = new PDO('sqlite:'.$SCRATCH.'/email.db');
 $left = array(

@@ -121,7 +121,7 @@ function _moduleContent(&$smarty, $module_name)
                     $year, $month, $day, $_POST['ServerDate_Hour'],
                     $_POST['ServerDate_Minute'], $_POST['ServerDate_Second']);
                 $output = $ret_val = NULL;
-                exec('/usr/bin/issabel-helper dateconfig --datetime '.escapeshellarg($fecha).' 2>&1',
+                exec('/usr/bin/tlania-helper dateconfig --datetime '.escapeshellarg($fecha).' 2>&1',
                     $output, $ret_val);
 
                 if ($ret_val == 0) {
@@ -133,7 +133,7 @@ function _moduleContent(&$smarty, $module_name)
             }
 
             if ($bValido && $sZonaNueva != $sZonaActual) {
-                $sComando = '/usr/bin/issabel-helper dateconfig'.
+                $sComando = '/usr/bin/tlania-helper dateconfig'.
                     ' --timezone '.escapeshellarg($sZonaNueva).
                     ' 2>&1';
                 $output = $ret = NULL;

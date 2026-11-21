@@ -41,7 +41,7 @@ function _moduleContent(&$smarty, $module_name) {
     $smarty->assign("title",_tr("Shutdown"));
     if(isset($_POST['submit_accept'])) {
         $ipaddr = $_SERVER['REMOTE_ADDR'];
-        $user = isset($_SESSION['issabel_user']) ? $_SESSION['issabel_user'] : 'unknown';
+        $user = isset($_SESSION['tlania_user']) ? $_SESSION['tlania_user'] : 'unknown';
         $mode = isset($_POST['shutdown_mode']) ? $_POST['shutdown_mode'] : '';
         $cmd = shutdown_command($mode);
         $smarty->assign("SHUTDOWN_PROGRESS", _tr("Shutdown in progress"));

@@ -29,12 +29,12 @@ class PaloSantoDHCP
     var $errMsg = '';
 
     /**
-     * Ejecuta issabel-helper dhcpconfig con un arreglo argv (sin shell).
+     * Ejecuta tlania-helper dhcpconfig con un arreglo argv (sin shell).
      * Devuelve array(código de salida, stdout, stderr).
      */
     private function runHelper(array $args)
     {
-        return self::runCommand(array_merge(array('/usr/bin/issabel-helper', 'dhcpconfig'), $args));
+        return self::runCommand(array_merge(array('/usr/bin/tlania-helper', 'dhcpconfig'), $args));
     }
 
     private static function runCommand(array $argv)

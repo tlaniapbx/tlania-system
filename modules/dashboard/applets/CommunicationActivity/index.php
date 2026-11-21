@@ -22,7 +22,7 @@
   $Id: index.php, Fri 26 Mar 2021 08:39:15 AM EDT, nicolas@issabel.com
 */
 global $arrConf;
-// paloSantoTrunk.class.php comes from issabel-reports, which is not ported to
+// paloSantoTrunk.class.php comes from tlania-reports, which is not ported to
 // EL10 todavía: sin él, las troncales se leen directamente de la tabla trunks.
 if (is_file("{$arrConf['basePath']}/libs/paloSantoTrunk.class.php"))
     require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
@@ -346,7 +346,7 @@ class Applet_CommunicationActivity
         return $trunks;
     }
 
-    /* Alternativa para getTrunks() (issabel-reports) en bases de datos de IssabelPBX 2.6+:
+    /* Alternativa para getTrunks() (tlania-reports) en bases de datos de TlaniaPBX 2.6+:
      * los mismos valores "TECH/channelid", con ZAP asignado a DAHDI y los marcadores AMP:, CUSTOM/
      * y $OUTNUM$@ eliminados. */
     private function _readTrunkTable($pDB)

@@ -1,12 +1,12 @@
 #!/bin/bash
-# Comprobaciones estáticas de empaquetado de issabel-system en EL10 (AlmaLinux 10, dnf, systemd).
+# Comprobaciones estáticas de empaquetado de tlania-system en EL10 (AlmaLinux 10, dnf, systemd).
 # Uso: bash tests/packaging_test.sh   (desde cualquier lugar; termina con 1 ante cualquier FAIL)
 set -u
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SPEC=$REPO/issabel-system.spec
+SPEC=$REPO/tlania-system.spec
 INSTALLER=$REPO/setup/installer.php
-PRIV=$REPO/setup/usr/share/issabel/privileged
+PRIV=$REPO/setup/usr/share/tlania/privileged
 
 fails=0
 pass() { echo "PASS: $*"; }
@@ -34,7 +34,7 @@ for pkg in yum dhcp dhcp-server chkconfig net-tools dahdi wanpipe openfire hylaf
 done
 # tampoco dependencias débiles de paquetes solo de el8: dnf trae sus builds de el8,
 # cuya clave SHA1 EL10 rechaza
-for pkg in dahdi dahdi-tools wanpipe openfire hylafax issabel-fax issabel-agenda php-simplepie; do
+for pkg in dahdi dahdi-tools wanpipe openfire hylafax tlania-fax tlania-agenda php-simplepie; do
     refute "spec: no Requires/Recommends on el8-only $pkg" \
         grep -Eq "^(Requires|Recommends)(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
@@ -42,7 +42,7 @@ for pkg in kea NetworkManager iproute chrony at hdparm lshw util-linux procps-ng
            cyrus-sasl dnf dnf-plugins-core coreutils tar rpm php-cli php-soap; do
     check "spec: requires $pkg" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
-for pkg in postfix php-pecl-imap cyrus-imapd issabel-email_admin; do
+for pkg in postfix php-pecl-imap cyrus-imapd tlania-email_admin; do
     check "spec: $pkg is a Recommends" grep -Eq "^Recommends:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
     refute "spec: $pkg is not a hard Requires" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
 done
@@ -59,9 +59,9 @@ refute "spec: no /tmp/ paths" grep -q '/tmp/' "$BODY"
 refute "spec: no new_module" grep -q 'new_module' "$BODY"
 check "spec: %pre queryformat is escaped" grep -q "queryformat='%%{VERSION}-%%{RELEASE}'" "$BODY"
 refute "spec: no unescaped queryformat" grep -q "queryformat='%{VERSION}" "$BODY"
-check "spec: %post merges menus" grep -q 'issabel-menumerge' <<<"$POST"
-check "spec: %post installs databases with issabel-dbprocess" grep -q 'issabel-dbprocess "install"' <<<"$POST"
-check "spec: %post updates databases with issabel-dbprocess" grep -q 'issabel-dbprocess "update"' <<<"$POST"
+check "spec: %post merges menus" grep -q 'tlania-menumerge' <<<"$POST"
+check "spec: %post installs databases with tlania-dbprocess" grep -q 'tlania-dbprocess "install"' <<<"$POST"
+check "spec: %post updates databases with tlania-dbprocess" grep -q 'tlania-dbprocess "update"' <<<"$POST"
 refute "spec: %post runs no PHP installer as root" grep -Eq '^[^#]*php[[:space:]]+[^ ]*installer\.php' <<<"$POST"
 check "spec: genconf_parameters is only written when absent" \
     grep -Eq '\[ (! -e|! -f) /etc/dahdi/genconf_parameters \]' <<<"$POST"
@@ -79,7 +79,7 @@ refute "%files: does not claim /var/www/backup as a directory" \
 check "%files: lists this package's modules" grep -Eq '^/var/www/html/modules/\*' <<<"$FILES"
 check "%files: lists paloSantoNetwork.class.php" grep -q '/var/www/html/libs/paloSantoNetwork.class.php' <<<"$FILES"
 check "%files: privileged helpers are 0755 root:root" \
-    grep -Eq '^%attr\(0?755, *root, *root\) /usr/share/issabel/privileged/\*' <<<"$FILES"
+    grep -Eq '^%attr\(0?755, *root, *root\) /usr/share/tlania/privileged/\*' <<<"$FILES"
 refute "%files: module code is not owned by asterisk" grep -Eq 'asterisk.*/var/www/html/modules' <<<"$FILES"
 refute "spec: does not create /etc/dahdi in the payload" grep -Eq '(BUILD_ROOT|buildroot\})/etc/dahdi' "$BODY"
 
@@ -116,7 +116,7 @@ check "spec: requires mariadb-any (works with mariadb 10.11 and mariadb11.8)" \
     grep -Eq '^Requires:[[:space:]]*mariadb-any([[:space:]]|$)' "$BODY"
 refute "spec: no bare Requires on mariadb (conflicts with mariadb11.8)" \
     grep -Eq '^Requires:[[:space:]]*mariadb([[:space:]]|$)' "$BODY"
-check "spec: owns /var/lib/issabel" grep -Eq '^%dir %attr\(0755, root, root\) /var/lib/issabel$' <<<"$FILES"
+check "spec: owns /var/lib/tlania" grep -Eq '^%dir %attr\(0755, root, root\) /var/lib/tlania$' <<<"$FILES"
 
 # --- herramientas RPM opcionales ---
 if command -v rpmspec >/dev/null 2>&1; then
@@ -128,8 +128,8 @@ fi
 echo "----"
 # ping: su mensaje "Invalid host" está traducido
 check "ping: es.lang translates Invalid host" grep -q '"Invalid host"=> "Host inválido"' "$REPO/modules/ping/lang/es.lang"
-# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (issabel.conf editado a mano)
-for m in issabel_migration.sh issabel_migration_fpbx.sh; do
+# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (tlania.conf editado a mano)
+for m in tlania_migration.sh tlania_migration_fpbx.sh; do
     check "$m: mysqlrootpwd read with optional spaces around =" sh -c "printf 'mysqlrootpwd = s3 cr3t\n' | sed -n \"\$(grep -o \"s/^\\[\\[:space:\\]\\]\\*mysqlrootpwd[^']*//p\" '$REPO/setup/usr/sbin/$m' | head -1)\" | grep -qx 's3 cr3t'"
 done
 

@@ -22,8 +22,8 @@
 */
 
 /*
- * Instalador del módulo issabel-system. Cada paso de instalación de este módulo lo
- * gestionan los scriptlets del RPM (issabel-menumerge, issabel-dbprocess), por lo que
+ * Instalador del módulo tlania-system. Cada paso de instalación de este módulo lo
+ * gestionan los scriptlets del RPM (tlania-menumerge, tlania-dbprocess), por lo que
  * aquí no queda nada por hacer; el archivo se conserva para los cargadores de módulos que
  * lo esperan. Nunca debe ejecutarse como root.
  *

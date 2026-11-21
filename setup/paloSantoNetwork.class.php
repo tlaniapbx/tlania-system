@@ -31,7 +31,7 @@ class paloNetwork
     public static $paths = array(
         'ip'        => '/usr/sbin/ip',
         'nmcli'     => '/usr/bin/nmcli',
-        'helper'    => '/usr/bin/issabel-helper',
+        'helper'    => '/usr/bin/tlania-helper',
         'sysfs'     => '/sys/class/net',
         'resolv'    => '/etc/resolv.conf',
         'hostname'  => '/proc/sys/kernel/hostname',
@@ -313,14 +313,14 @@ class paloNetwork
         return $arrResult;
     }
 
-    // Ejecuta issabel-helper con un arreglo argv; establece errMsg ante un fallo
+    // Ejecuta tlania-helper con un arreglo argv; establece errMsg ante un fallo
     private function runHelper(array $args)
     {
         $this->errMsg = '';
         list($ret, $out, $err) = self::runCommand(array_merge(array('helper'), $args));
         if ($ret != 0) {
             $this->errMsg = trim($err.$out);
-            if ($this->errMsg == '') $this->errMsg = 'issabel-helper failed';
+            if ($this->errMsg == '') $this->errMsg = 'tlania-helper failed';
             return FALSE;
         }
         return TRUE;

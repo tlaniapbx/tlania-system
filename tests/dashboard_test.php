@@ -16,7 +16,7 @@ ob_start();
 
 $REPO = dirname(__DIR__);
 $DASH = "$REPO/modules/dashboard";
-$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$PRIV = "$REPO/setup/usr/share/tlania/privileged";
 
 $failures = 0;
 function check($name, $cond, $detail = '')
@@ -251,12 +251,12 @@ class FakeSmarty {
     function fetch($t) { return "fetched:".basename($t); }
 }
 $arrConf = array(
-    'issabel_dsn' => array('acl' => 'sqlite3:///nonexistent/acl.db', 'settings' => 'sqlite3:///nonexistent/settings.db'),
-    'issabel_dbdir' => "$TMP/db",
+    'tlania_dsn' => array('acl' => 'sqlite3:///nonexistent/acl.db', 'settings' => 'sqlite3:///nonexistent/settings.db'),
+    'tlania_dbdir' => "$TMP/db",
     'basePath' => $INC,
 );
 mkdir("$TMP/db");
-$_SESSION = array('issabel_user' => 'admin');
+$_SESSION = array('tlania_user' => 'admin');
 $_SERVER['SCRIPT_FILENAME'] = "$TMP/index.php";
 
 require_once "$DASH/libs/DashboardHelper.class.php";
@@ -306,7 +306,7 @@ check('ProcessesStatus: systemctl is-active argv with fixed unit names',
     count($active) == 1 && $active[0] == array('systemctl', 'is-active', '--', 'asterisk.service', 'postfix.service', 'mariadb.service', 'httpd.service'),
     json_encode($calls));
 check('ProcessesStatus: no pidof/service calls', count(argv_calls('pidof')) == 0);
-$_SESSION['issabel_user'] = 'admin';
+$_SESSION['tlania_user'] = 'admin';
 
 // Un servicio del núcleo no instalado informa Not_exists.
 unlink("$UNITS/postfix.service");
@@ -367,7 +367,7 @@ check('Calendar: calendar.db absent shows no events, no db opened', $r['status']
  * mantenimiento para PHP 8). Las gráficas del dashboard se dibujan en el navegador
  * (medidores JustGage, gráfica de rendimiento flot) a partir de datos JSON; los
  * endpoints de medidores del lado servidor, ya muertos, se eliminaron. CommunicationActivity sin
- * issabel-reports.
+ * tlania-reports.
  * ------------------------------------------------------------------- */
 $jpgraphRefs = array();
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
@@ -420,7 +420,7 @@ check('SystemResources: gauges drawn and refreshed in the browser', strpos($js, 
     && strpos($js, "action:\t\t'updateStatus'") !== FALSE, '');
 check('no graph drawn server side', count($GLOBALS['graphDrawn']) == 0);
 $ca = file_get_contents("$DASH/applets/CommunicationActivity/index.php");
-check('CommunicationActivity: paloSantoTrunk (issabel-reports) is optional',
+check('CommunicationActivity: paloSantoTrunk (tlania-reports) is optional',
     preg_match('/if \(is_file\("\{\$arrConf\[\'basePath\'\]\}\/libs\/paloSantoTrunk\.class\.php"\)\)/', $ca)
     && strpos($ca, "function_exists('getTrunks')") !== FALSE);
 
@@ -438,7 +438,7 @@ if (!file_exists('/usr/sbin/dahdi_hardware')) {
 
 /* ---------------------------------------------------------------------
  * TelephonyHardware (Tlania T3.4): solo detección local, sin el registro de tarjetas
- * por el webservice SOAP de Issabel.
+ * por el webservice SOAP de Tlania.
  * ------------------------------------------------------------------- */
 require_once "$DASH/applets/TelephonyHardware/index.php";
 check('TelephonyHardware: no remote registration WSDL', !defined('WEBSERVICE_CARD_REGISTRATION')
@@ -452,7 +452,7 @@ check('TelephonyHardware: registration JavaScript removed', !file_exists("$DASH/
     && strpos($tpl, 'javascript.js') === FALSE);
 
 /* ---------------------------------------------------------------------
- * News (Tlania T3.3): feed configurable (clave issabel_news_channel), por defecto las
+ * News (Tlania T3.3): feed configurable (clave tlania_news_channel), por defecto las
  * versiones del proyecto, descarga en el servidor con 3 s de límite y caché, "off" lo
  * desactiva; sin red el applet responde enseguida con un error y no se cuelga.
  * ------------------------------------------------------------------- */
@@ -477,8 +477,8 @@ function news_run($channel, $fail = FALSE) {
     SimplePie::$log = array(); SimplePie::$fail = $fail;
     $GLOBALS['fakeSettingsWrites'] = array();
     $GLOBALS['fakeSettingsDefault'] = '';
-    if (is_null($channel)) unset($GLOBALS['fakeSettings']['issabel_news_channel']);
-    else $GLOBALS['fakeSettings']['issabel_news_channel'] = $channel;
+    if (is_null($channel)) unset($GLOBALS['fakeSettings']['tlania_news_channel']);
+    else $GLOBALS['fakeSettings']['tlania_news_channel'] = $channel;
     $sm = new FakeSmarty();
     $t0 = microtime(TRUE);
     $r = json_decode((new Applet_News())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
@@ -487,8 +487,8 @@ function news_run($channel, $fail = FALSE) {
 require_once "$DASH/applets/News/index.php";
 $NEWS_DEFAULT = 'https://github.com/tlaniapbx/tlania-distro/releases.atom';
 $news = file_get_contents("$DASH/applets/News/index.php");
-check('News: no Issabel feed or website left in the applet (license header aside)', strpos($news, 'cloud.issabel') === FALSE
-    && strpos($news, "'http://www.issabel") === FALSE);
+check('News: no Tlania feed or website left in the applet (license header aside)', strpos($news, 'cloud.tlania') === FALSE
+    && strpos($news, "'http://www.tlania") === FALSE);
 
 list($r, $sm) = news_run('');
 $url = simplepie_calls('set_feed_url');
@@ -509,9 +509,9 @@ check('News: missing setting -> default feed', count($url) == 1 && $url[0][1][0]
 
 list($r) = news_run('https://cloud.issabel'.'.org/news.php');
 $url = simplepie_calls('set_feed_url');
-check('News: upgraded system with the old Issabel feed -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT,
+check('News: upgraded system with the old Tlania feed -> default feed', count($url) == 1 && $url[0][1][0] === $NEWS_DEFAULT,
     json_encode($url));
-check('News: old Issabel feed setting is cleared once', $GLOBALS['fakeSettingsWrites'] === array(array('issabel_news_channel', '')),
+check('News: old Tlania feed setting is cleared once', $GLOBALS['fakeSettingsWrites'] === array(array('tlania_news_channel', '')),
     json_encode($GLOBALS['fakeSettingsWrites']));
 
 list($r) = news_run('https://example.org/feed.xml');

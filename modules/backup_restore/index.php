@@ -27,7 +27,7 @@ include_once dirname(__FILE__)."/libs/backupFiles.lib.php";
 
 function _moduleContent(&$smarty, $module_name)
 {
-//include issabel framework
+//include tlania framework
     include_once "libs/paloSantoValidar.class.php";
     include_once "libs/misc.lib.php";
     include_once "libs/paloSantoForm.class.php";
@@ -151,14 +151,14 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
 
     $core_dir=dirname(__FILE__)."/../../admin/modules/core/module.xml";
     $xml = is_readable($core_dir) ? @simplexml_load_file($core_dir) : FALSE;
-    $issabelPBX_current_version = ($xml !== FALSE) ? (string)$xml->version : '';
-    $partes = explode(".",$issabelPBX_current_version);
-    $issabelPBX_current_version = implode(".",array_slice($partes,0,2));
+    $tlaniaPBX_current_version = ($xml !== FALSE) ? (string)$xml->version : '';
+    $partes = explode(".",$tlaniaPBX_current_version);
+    $tlaniaPBX_current_version = implode(".",array_slice($partes,0,2));
 
     if(is_array($nombre_archivos) && $total>0){
         foreach($nombre_archivos as $key => $nombre_archivo) {
 
-            // Control to see if its an old elastix system to migrate, or a new issabel system to restore
+            // Control to see if its an old elastix system to migrate, or a new tlania system to restore
             $versions    = '';
             $manifest    = '';
             $migrate     = 0;
@@ -183,18 +183,18 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
                     $decrypt=1;
                 }
 
-                // Obtener la versión de issabelPBX del backup
+                // Obtener la versión de tlaniaPBX del backup
                 $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
                 if ($xml !== FALSE && isset($xml->program)) {
-                    $issabelPBX_backup_version = '';
+                    $tlaniaPBX_backup_version = '';
                     foreach ($xml->program as $program) {
-                        if ((string)$program['id'] == 'issabelpbx') {
-                            $issabelPBX_backup_version = (string)$program['ver'];
+                        if ((string)$program['id'] == 'tlaniapbx') {
+                            $tlaniaPBX_backup_version = (string)$program['ver'];
                         }
                     }
-                    $partes = explode(".",$issabelPBX_backup_version);
-                    $issabelPBX_backup_version = implode(".",array_slice($partes,0,2));
-                    if(version_compare($issabelPBX_backup_version,$issabelPBX_current_version,'!=')) {
+                    $partes = explode(".",$tlaniaPBX_backup_version);
+                    $tlaniaPBX_backup_version = implode(".",array_slice($partes,0,2));
+                    if(version_compare($tlaniaPBX_backup_version,$tlaniaPBX_current_version,'!=')) {
                         $migrateold = 1;
                     }
                 }
@@ -207,7 +207,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
             $arrTmp[1] = "<a href='?menu=$module_name&action=download_file&file_name=".rawurlencode($nombre_archivo)."&rawmode=yes'>$nombre_html</a>";
             $fecha="";
             // se parsea el archivo para obtener la fecha
-            if(preg_match("/\w*-\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}-\w{2}\.\w*/",$nombre_archivo)){ //issabelbackup-20110720122759-p7.tar
+            if(preg_match("/\w*-\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}-\w{2}\.\w*/",$nombre_archivo)){ //tlaniabackup-20110720122759-p7.tar
                 $arrMatchFile = preg_split("/-/",$nombre_archivo);
                 $data  = $arrMatchFile[1];
                 $fecha = substr($data,-8,2)."/".substr($data,-10,2)."/".substr($data,0,4)." ".substr($data,-6,2).":".substr($data,-4,2 ).":".substr($data,-2,2);
@@ -327,7 +327,7 @@ function downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup
     $file_name = getParameter("file_name");
     if (basename($file_name) != $file_name) {
         $bArchivoValido = FALSE;
-    } elseif (!preg_match('/(^issabel)backup-\d{14}-\w{2}\.tar$/', $file_name)) {
+    } elseif (!preg_match('/(^tlania)backup-\d{14}-\w{2}\.tar$/', $file_name)) {
         $bArchivoValido = FALSE;
     }
 
@@ -513,7 +513,7 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
     }
     $archivo_post = basename($archivo_post);
 
-    if (!preg_match('/(^issabel|^cloud)backup-\d{14}-\w{2}\.tar$/', $archivo_post)) {
+    if (!preg_match('/(^tlania|^cloud)backup-\d{14}-\w{2}\.tar$/', $archivo_post)) {
         Header("Location: ?menu=$module_name");
         return NULL;
     }
@@ -563,11 +563,11 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     $clavesSeleccion = array_intersect($clavesBackup, array_keys($_POST));
 
     // Ejecución del comando en sí
-    $sArchivoBackup = 'issabelbackup-'.date('YmdHis').'-'.substr(session_id(), 0, 1).substr(session_id(), -1, 1).'.tar';
+    $sArchivoBackup = 'tlaniabackup-'.date('YmdHis').'-'.substr(session_id(), 0, 1).substr(session_id(), -1, 1).'.tar';
     $sDirBackup = '/var/www/backup';
     $sOpcionesBackup = implode(',', $clavesSeleccion);
     $sOutput = '';
-    $retval = backup_restore_run(array('/usr/bin/issabel-helper', 'backupengine', '--backup',
+    $retval = backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--backup',
         '--backupfile', $sArchivoBackup, '--tmpdir', $sDirBackup,
         '--components', $sOpcionesBackup), $sOutput, TRUE);
     $output = explode("\n", rtrim($sOutput, "\n"));
@@ -605,7 +605,7 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         // Ejecución del comando en sí
         $sOpcionesBackup = implode(',', $clavesSeleccion);
         $sOutput = '';
-        $retval = backup_restore_run(array('/usr/bin/issabel-helper', 'backupengine', '--restore',
+        $retval = backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore',
             '--backupfile', (string)$_POST['backup_file'], '--tmpdir', $path_backup,
             '--components', $sOpcionesBackup), $sOutput, TRUE);
         $output = explode("\n", rtrim($sOutput, "\n"));
@@ -690,7 +690,7 @@ function runPackageVersionCompare($path_backup, $smarty, $backup_file)
         $smarty->assign('ERROR_MSG', _tr("Backup file path can't be empty"));
         return NULL;
     }
-    if (!preg_match('/(^issabel|cloud)backup-\d{14}-\w{2}\.tar$/', $backup_file)) {
+    if (!preg_match('/(^tlania|cloud)backup-\d{14}-\w{2}\.tar$/', $backup_file)) {
         $smarty->assign('ERROR_MSG', _tr('Invalid backup filename'));
         return NULL;
     }
@@ -756,12 +756,12 @@ function boxAlert($smarty, $local_templates_dir, $versionList_current, $versionL
 function getValueofBackupOption($valueOp)
 {
     $arrayOptions = array(
-        "endpoint" => array("issabel-pbx"),
-        "fax" => array("issabel-fax"),
-        "email" => array("issabel","issabel-email_admin"),
-        "asterisk" => array("asterisk","dahdi","wanpipe-util","issabelpbx","issabel"),
-        "otros" => array("issabel-vtigercrm","issabel-a2billing","issabel","issabel-pbx","issabel-sugarcrm-addon"),
-        "otros_new" => array("issabel-pbx","issabel-agenda")
+        "endpoint" => array("tlania-pbx"),
+        "fax" => array("tlania-fax"),
+        "email" => array("tlania","tlania-email_admin"),
+        "asterisk" => array("asterisk","dahdi","wanpipe-util","tlaniapbx","tlania"),
+        "otros" => array("tlania-vtigercrm","tlania-a2billing","tlania","tlania-pbx","tlania-sugarcrm-addon"),
+        "otros_new" => array("tlania-pbx","tlania-agenda")
     );
     $arrayResult = array();
     foreach($arrayOptions as $key => $value) {
@@ -792,10 +792,10 @@ function viewDetail($smarty, $module_name, $local_templates_dir, $path_backup)
 
 function getVersionPrograms_SYSTEM()
 {
-    $packageList = array('asterisk', 'dahdi', 'wanpipe-util', 'issabelPBX',
-        'issabel', 'issabel-pbx', 'issabel-email_admin', 'issabel-agenda',
-        'issabel-fax', 'issabel-vtigercrm', 'issabel-a2billing',
-        'issabel-sugarcrm-addon');
+    $packageList = array('asterisk', 'dahdi', 'wanpipe-util', 'tlaniaPBX',
+        'tlania', 'tlania-pbx', 'tlania-email_admin', 'tlania-agenda',
+        'tlania-fax', 'tlania-vtigercrm', 'tlania-a2billing',
+        'tlania-sugarcrm-addon');
     $output = $retval = NULL;
     exec("rpm -q --queryformat '%{name} %{version} %{release}\\n' ".implode(' ', $packageList),
         $output, $retval);
@@ -808,7 +808,7 @@ function getVersionPrograms_SYSTEM()
 
             // Esto es necesario por compatibilidad con la implementación de backup anterior
             $sPackageName = $fields[0];
-            if ($sPackageName == 'issabelPBX') $sPackageName = 'issabelpbx';
+            if ($sPackageName == 'tlaniaPBX') $sPackageName = 'tlaniapbx';
 
             $arrPro[$sPackageName] = array(
                 'version'   =>  $fields[1],
@@ -1119,7 +1119,7 @@ function upload_backup_file($smarty, $dir_backup) {
         }
 
         // nunca guardar la subida con el nombre bruto proporcionado por el cliente; las subidas
-        // .tar simples reciben el nombre issabelbackup-<YmdHis>-up.tar que aceptan las
+        // .tar simples reciben el nombre tlaniabackup-<YmdHis>-up.tar que aceptan las
         // acciones de restaurar y eliminar
         $sName = backup_restore_upload_target_name($_FILES['upload_backup_file']['name']);
         if ($sName === FALSE) {

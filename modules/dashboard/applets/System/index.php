@@ -29,7 +29,7 @@ class Applet_System
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
          * que otras operaciones ajax puedan funcionar. */
-        $issabeluser = $_SESSION['issabel_user'];
+        $tlaniauser = $_SESSION['tlania_user'];
         session_commit();
         
         $respuesta = array(
@@ -44,7 +44,7 @@ class Applet_System
         if (!function_exists('imap_open')) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('IMAP support not installed');
-        } elseif (!file_exists("{$arrConf['issabel_dbdir']}/email.db")) {
+        } elseif (!file_exists("{$arrConf['tlania_dbdir']}/email.db")) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Email service not installed');
         }
@@ -55,9 +55,9 @@ class Applet_System
         }
 
         // Leer credenciales a partir del usuario y el perfil asociado
-        $dbAcl = new paloDB($arrConf["issabel_dsn"]["acl"]);
+        $dbAcl = new paloDB($arrConf["tlania_dsn"]["acl"]);
         $pACL  = new paloACL($dbAcl);
-        $userId  = $pACL->getIdUser($issabeluser);
+        $userId  = $pACL->getIdUser($tlaniauser);
         $mailCred = $this->leerPropiedadesWebmail($dbAcl, $userId);
         if (!is_array($mailCred) || !isset($mailCred['login'], $mailCred['domain'])) {
         	$respuesta['status'] = 'error';
@@ -127,7 +127,7 @@ class Applet_System
         global $arrConf;
 
         // email_admin (cyrus) puede no estar instalado (D7)
-        $sDBFile = "{$arrConf['issabel_dbdir']}/email.db";
+        $sDBFile = "{$arrConf['tlania_dbdir']}/email.db";
         if (!file_exists($sDBFile)) return FALSE;
         $pDB = new paloDB("sqlite3:///$sDBFile");
 

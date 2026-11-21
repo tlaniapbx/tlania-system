@@ -29,7 +29,7 @@
 # Además, este script puede configurar opcionalmente el soporte de mISDN.
 
 #
-# Se ejecuta como root mediante issabel-helper. Los servicios se manejan con systemctl y
+# Se ejecuta como root mediante tlania-helper. Los servicios se manejan con systemctl y
 # los comandos se ejecutan directamente (sin eval). DAHDI, wanpipe y mISDN no están
 # empaquetados para EL10: cuando faltan las herramientas de DAHDI o los módulos del kernel, el
 # script lo informa y termina sin tocar ningún servicio ni archivo.
@@ -180,7 +180,7 @@ fi
 # Clean out previous dahdi configuration. TODO: back up configuration instead...
 rm -f /etc/dahdi/system.conf /etc/asterisk/dahdi-channels.conf
 if [ -e /etc/asterisk/chan_dahdi.conf ] || [ -L /etc/asterisk/chan_dahdi.conf ]; then
-    if ! hd_read /etc/asterisk/chan_dahdi.conf | hd_write /etc/asterisk/chan_dahdi.conf.issabelsave \
+    if ! hd_read /etc/asterisk/chan_dahdi.conf | hd_write /etc/asterisk/chan_dahdi.conf.tlaniasave \
             || [ -L /etc/asterisk/chan_dahdi.conf ]; then
         echo >&2 "HWDETECT: /etc/asterisk/chan_dahdi.conf is not a regular file, refusing to continue"
         exit 1
@@ -304,7 +304,7 @@ fi
 
 # Al detectar tarjetas Sangoma, la utilidad wancfg_dahdi escribe un archivo chan_dahdi.conf
 # que no hace #include de dahdi-channels.conf ni de chan_dahdi_additional.conf.
-# Esto rompe los canales que no son Sangoma y el soporte de IssabelPBX salvo que se corrija aquí.
+# Esto rompe los canales que no son Sangoma y el soporte de TlaniaPBX salvo que se corrija aquí.
 # Esta implementación NO elimina las configuraciones de canales encontradas en
 # chan_dahdi.conf y colocadas allí por wancfg_dahdi, pero parece que la
 # configuración de canal es inofensiva al repetirse en dahdi-channels.conf.

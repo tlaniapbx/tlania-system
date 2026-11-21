@@ -23,7 +23,7 @@
   $Id: paloSantoFTPBackup.class.php, Fri 28 Feb 2025 02:13:08 PM EST, nicolas@issabel.com
 */
 
-define ('ISSABEL_BACKUP_DIR', '/var/www/backup');
+define ('TLANIA_BACKUP_DIR', '/var/www/backup');
 
 class paloSantoFTPBackup {
     private $_DB;
@@ -155,7 +155,7 @@ class paloSantoFTPBackup {
     	$ftpconn = $this->_abrirConexionFTP();
         if (is_null($ftpconn)) return FALSE;
         
-        $sRutaLocal = ISSABEL_BACKUP_DIR.'/'.$sNombreArchivo;
+        $sRutaLocal = TLANIA_BACKUP_DIR.'/'.$sNombreArchivo;
         $bExito = ftp_put($ftpconn, $sNombreArchivo, $sRutaLocal, FTP_BINARY);
         ftp_close($ftpconn);
         if (!$bExito) $this->errMsg = _tr('Problem uploading').' '.$sNombreArchivo;
@@ -181,7 +181,7 @@ class paloSantoFTPBackup {
         $ftpconn = $this->_abrirConexionFTP();
         if (is_null($ftpconn)) return FALSE;
         
-        $sRutaLocal = ISSABEL_BACKUP_DIR.'/'.$sNombreArchivo;
+        $sRutaLocal = TLANIA_BACKUP_DIR.'/'.$sNombreArchivo;
         $bExito = ftp_get($ftpconn, $sRutaLocal, $sNombreArchivo, FTP_BINARY);
         ftp_close($ftpconn);
         if (!$bExito) $this->errMsg = _tr('Problem downloading').' '.$sNombreArchivo;
@@ -271,7 +271,7 @@ class paloSantoFTPBackup {
         return true;
     }
     
-    // Ejecuta un comando de issabel-helper dado como argv (sin shell); devuelve el código de salida
+    // Ejecuta un comando de tlania-helper dado como argv (sin shell); devuelve el código de salida
     private function _runHelper(array $command, &$output)
     {
         $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
@@ -291,7 +291,7 @@ class paloSantoFTPBackup {
         if ($id == 1) {  //automatic backup
             $time = strtolower((string)$time);
             if (!in_array($time, array('daily', 'monthly', 'weekly'))) $time = 'off';
-            $retval = $this->_runHelper(array('/usr/bin/issabel-helper', 'backupengine', '--autobackup', $time), $output);
+            $retval = $this->_runHelper(array('/usr/bin/tlania-helper', 'backupengine', '--autobackup', $time), $output);
             if ($retval != 0) {
             	$this->errMsg = _tr('Unabled write file').' - '.implode("\n", $output);
                 return FALSE;
@@ -306,7 +306,7 @@ class paloSantoFTPBackup {
                 return FALSE;
             }
             //crear cron para borrado
-            $retval = $this->_runHelper(array('/usr/bin/issabel-helper', 'create_rm_crons', '--backups', (string)$time), $output);
+            $retval = $this->_runHelper(array('/usr/bin/tlania-helper', 'create_rm_crons', '--backups', (string)$time), $output);
             if ($retval != 0) {
                 $this->errMsg = _tr('Unabled write file').' - '.implode("\n", $output);
                 return FALSE;

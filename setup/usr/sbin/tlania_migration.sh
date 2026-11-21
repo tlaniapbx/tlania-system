@@ -20,15 +20,15 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# Se ejecuta como root (issabel-helper migration). La contraseña de root de MariaDB nunca
+# Se ejecuta como root (tlania-helper migration). La contraseña de root de MariaDB nunca
 # va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
 # directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
-MYSQL_CNF_DIR=$(mktemp -d /run/issabel-migration.XXXXXX) || {
+MYSQL_CNF_DIR=$(mktemp -d /run/tlania-migration.XXXXXX) || {
     echo "Error: cannot create a private directory in /run"
     exit 1
 }
 trap 'rm -rf -- "$MYSQL_CNF_DIR"' EXIT
-MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/issabel.conf | head -n 1)
+MYSQLPWD=$(sed -n 's/^[[:space:]]*mysqlrootpwd[[:space:]]*=[[:space:]]*//p' /etc/tlania.conf | head -n 1)
 MYSQL_DEFAULTS=()
 if [[ $MYSQLPWD == *\"* && $MYSQLPWD == *\'* ]]; then
     # la sintaxis del archivo de opciones no puede contener ambos tipos de comillas
@@ -47,12 +47,12 @@ mysqldump() { command mysqldump "${MYSQL_DEFAULTS[@]}" "$@"; }
 # Ejecutar un comando como el usuario asterisk, solo con argv
 as_asterisk() { setsid -w runuser -u asterisk -- "$@"; }
 
-DATADIR=$(mktemp -d "/var/spool/issabel_migration.$(date +%s).XXXXXX") || {
+DATADIR=$(mktemp -d "/var/spool/tlania_migration.$(date +%s).XXXXXX") || {
     echo "Error: cannot create the migration work directory"
     exit 1
 }
 TEMPDB=migration_asterisk_$RANDOM
-#DATADIR="/var/spool/issabel_migration"
+#DATADIR="/var/spool/tlania_migration"
 #BACKUPFILE=$1
 PARSED_OPTIONS=$(getopt -n "$0"  -o dhb: --long "dadhi,help,backup-file:"  -- "$@")
 alias cp=cp
@@ -130,7 +130,7 @@ function restore_asterisksql {
     sed -i -e s/freepbx_log/issabelpbx_log/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql    
     mysql -uroot asterisk < $DATADIR/backup/mysqldb_asterisk/asterisk.sql
     # sin repositorio de módulos en línea: los módulos se actualizan con dnf (Tlania T3.2)
-    echo "update issabelpbx_settings set value='',defaultval='',emptyok=1 where keyword='MODULE_REPO';" | mysql -uroot asterisk
+    echo "update tlaniapbx_settings set value='',defaultval='',emptyok=1 where keyword='MODULE_REPO';" | mysql -uroot asterisk
     if ! [ -f $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql ] 
         then
                 return 1
@@ -160,7 +160,7 @@ function restore_sqlite_dbs {
         mv $DATADIR/backup/acl.db $DATADIR/backup/acl.db.bkp
     fi
     # el acl.db del backup se apartó antes, por lo que la contraseña web actual
-    # del administrador se mantiene tal cual. El administrador de issabelPBX (ampusers) conserva su propia
+    # del administrador se mantiene tal cual. El administrador de tlaniaPBX (ampusers) conserva su propia
     # contraseña: antes se establecía como sha1(md5_password), es decir, como el
     # propio hash, y md5_password ahora es '' para la mayoría de usuarios (password_hash con sal).
     for i in $(ls $DATADIR/backup/*.db 2>/dev/null)
@@ -519,19 +519,19 @@ else
     print 'SKIP'
     echo
 fi
-#update issabel.conf
-AMIPWD=$(echo "select value from issabelpbx_settings where keyword = 'AMPMGRPASS' limit 1" | mysql -s -N -uroot asterisk)
+#update tlania.conf
+AMIPWD=$(echo "select value from tlaniapbx_settings where keyword = 'AMPMGRPASS' limit 1" | mysql -s -N -uroot asterisk)
 # AMIPWD proviene de la base de datos restaurada: nunca dejar que llegue a sed ni a una shell
 if [ -n "$AMIPWD" ] && [[ $AMIPWD != *$'\n'* ]]; then
-    ISSABEL_CONF_TMP=$(mktemp /etc/.issabel.conf.XXXXXX) \
+    TLANIA_CONF_TMP=$(mktemp /etc/.tlania.conf.XXXXXX) \
     && AMIPWD=$AMIPWD awk '/^amiadminpwd=/ { print "amiadminpwd=" ENVIRON["AMIPWD"]; next } { print }' \
-        /etc/issabel.conf > "$ISSABEL_CONF_TMP" \
-    && cat "$ISSABEL_CONF_TMP" > /etc/issabel.conf
-    rm -f -- "$ISSABEL_CONF_TMP"
+        /etc/tlania.conf > "$TLANIA_CONF_TMP" \
+    && cat "$TLANIA_CONF_TMP" > /etc/tlania.conf
+    rm -f -- "$TLANIA_CONF_TMP"
 fi
 #restore_mysqldb
 /usr/sbin/asterisk -rx "core restart now" 2>&1 > /dev/null
-#trato de acomodar modulos de issabelPBX
+#trato de acomodar modulos de tlaniaPBX
 /usr/sbin/amportal a ma delete fw_fop &> /dev/null
 /usr/sbin/amportal a ma delete sipstation &> /dev/null
 /usr/sbin/amportal a ma delete irc &> /dev/null
@@ -541,7 +541,7 @@ for count in {1..5}
 do
     for i in $(/usr/sbin/amportal a ma list | grep -E 'Broken|Disabled' | cut -d" " -f1)
     do
-        echo "Updating IssabelPBX module: $i"
+        echo "Updating TlaniaPBX module: $i"
         /usr/sbin/amportal a ma download $i &> /dev/null
         /usr/sbin/amportal a ma install $i &> /dev/null
         /usr/sbin/amportal a ma enable $i &> /dev/null

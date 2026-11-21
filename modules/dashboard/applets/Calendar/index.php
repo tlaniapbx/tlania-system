@@ -34,7 +34,7 @@ class Applet_Calendar
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
          * que otras operaciones ajax puedan funcionar. */
-        $issabeluser = $_SESSION['issabel_user'];
+        $tlaniauser = $_SESSION['tlania_user'];
         session_commit();
         
         $respuesta = array(
@@ -44,9 +44,9 @@ class Applet_Calendar
         
         // Leer credenciales a partir del usuario y el perfil asociado
         global $arrConf;
-        $dbAcl = new paloDB($arrConf["issabel_dsn"]["acl"]);
+        $dbAcl = new paloDB($arrConf["tlania_dsn"]["acl"]);
         $pACL  = new paloACL($dbAcl);
-        $userId  = $pACL->getIdUser($issabeluser);
+        $userId  = $pACL->getIdUser($tlaniauser);
         
         $listaEventos = $this->_leerRegistrosEventos($userId);
         $listaEventosDias = $this->_expandirRegistrosEventos($listaEventos);
@@ -70,7 +70,7 @@ class Applet_Calendar
         global $arrConf;
 
         // El módulo agenda puede no estar instalado (D7)
-        $sDBFile = "{$arrConf['issabel_dbdir']}/calendar.db";
+        $sDBFile = "{$arrConf['tlania_dbdir']}/calendar.db";
         if (!file_exists($sDBFile)) return array();
         $db = new paloDB("sqlite3:///$sDBFile");
         $sql = <<<SQL_EVENTOS

@@ -228,7 +228,7 @@ class PaloSantoHardwareDetection
         }
 
         // solo argv: las opciones son banderas fijas elegidas a partir de las casillas del formulario
-        $command = array('/usr/bin/issabel-helper', 'hardware_detector');
+        $command = array('/usr/bin/tlania-helper', 'hardware_detector');
         if ($there_is_sangoma_card == "true") $command[] = '-t';
         if ($there_is_misdn_card == "true") $command[] = '-m';
         if ($chk_dahdi_replace == "true") $command[] = '-o';
@@ -393,7 +393,7 @@ class PaloSantoHardwareDetection
     function refreshDahdiConfiguration()
     {
         $this->errMsg = '';
-        $sComando = '/usr/bin/issabel-helper dahdiconfig --refresh 2>&1';
+        $sComando = '/usr/bin/tlania-helper dahdiconfig --refresh 2>&1';
         $output = $ret = NULL;
         exec($sComando, $output, $ret);
         if ($ret != 0) {

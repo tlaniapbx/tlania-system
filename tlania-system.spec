@@ -1,20 +1,20 @@
 %define modname system
-Name: issabel-system
-Summary: Issabel System Module
+Name: tlania-system
+Summary: Tlania System Module
 Version: 5.0.0
 Release: 26
 License: GPL-2.0-only AND GPL-3.0-or-later
 Group:   Applications/System
-Source0: issabel-%{modname}-%{version}.tar.gz
+Source0: tlania-%{modname}-%{version}.tar.gz
 BuildArch: noarch
 
-# %%pre: rpm -q; %%post: issabel-menumerge, issabel-dbprocess
+# %%pre: rpm -q; %%post: tlania-menumerge, tlania-dbprocess
 Requires(pre): coreutils
 Requires(pre): rpm
-Requires(post): issabel-framework >= 5.0.0-11
+Requires(post): tlania-framework >= 5.0.0-11
 Requires(post): coreutils
-Requires(preun): issabel-framework >= 5.0.0-11
-Requires: issabel-framework >= 5.0.0-11
+Requires(preun): tlania-framework >= 5.0.0-11
+Requires: tlania-framework >= 5.0.0-11
 Conflicts: elastix-agenda < 2.2.0-1
 Conflicts: elastix-pbx <= 2.4.0-15
 Obsoletes: elastix-system
@@ -29,7 +29,7 @@ Requires: php-soap
 # Remi lo distribuye como php-pecl-imap. Los applets se degradan sin él.
 Recommends: php-pecl-imap
 # Applet News del dashboard: no hay paquete SimplePie para EL10 (solo el repositorio
-# el8 de issabel, cuya clave SHA1 EL10 rechaza); el applet se degrada sin él.
+# el8 de tlania, cuya clave SHA1 EL10 rechaza); el applet se degrada sin él.
 Suggests: php-simplepie
 
 # commands: date stat du rm chown df tar
@@ -77,18 +77,18 @@ Requires: mariadb-any
 Requires: cyrus-sasl
 
 # Correo: netconfig y los respaldos usan postfix y cyrus-imapd cuando están presentes;
-# el respaldo/restauración de email necesita las bibliotecas propiedad de root de issabel-email_admin
+# el respaldo/restauración de email necesita las bibliotecas propiedad de root de tlania-email_admin
 # (se omite con una advertencia cuando no está instalado).
 Recommends: postfix
 Recommends: cyrus-imapd
-Recommends: issabel-email_admin
+Recommends: tlania-email_admin
 
 # DAHDI, wanpipe, mISDN, openfire y hylafax no tienen paquetes para EL10: el
 # detector de hardware y las listas de servicios se degradan sin ellos, por lo que no
 # son dependencias (ni siquiera débiles: dnf traería sus builds el8).
 
 %description
-Issabel System Module
+Tlania System Module
 
 %prep
 %setup -n %{name}-%{version}
@@ -96,7 +96,7 @@ Issabel System Module
 %install
 rm -rf %{buildroot}
 
-# Archivos provistos por todos los módulos de Issabel
+# Archivos provistos por todos los módulos de Tlania
 mkdir -p %{buildroot}/var/www/html/libs/
 mkdir -p %{buildroot}/var/www/backup
 rm -rf modules/userlist/
@@ -105,42 +105,42 @@ mv modules/ %{buildroot}/var/www/html/
 install -m 0644 setup/paloSantoNetwork.class.php %{buildroot}/var/www/html/libs/
 # automatic_backup.php ya no se instala en /var/www/backup escribible por
 # asterisk: cron ejecuta el backupengine --automatic propiedad de root
-install -d -m 0700 %{buildroot}/var/lib/issabel/backupengine
+install -d -m 0700 %{buildroot}/var/lib/tlania/backupengine
 rm -f setup/paloSantoNetwork.class.php setup/automatic_backup.php
 
-# Helpers privilegiados (se ejecutan como root mediante issabel-helper, que requiere
+# Helpers privilegiados (se ejecutan como root mediante tlania-helper, que requiere
 # 0755 root:root)
-install -d %{buildroot}/usr/share/issabel/privileged/
-install -m 0755 setup/usr/share/issabel/privileged/* %{buildroot}/usr/share/issabel/privileged/
+install -d %{buildroot}/usr/share/tlania/privileged/
+install -m 0755 setup/usr/share/tlania/privileged/* %{buildroot}/usr/share/tlania/privileged/
 
-# switch_wanpipe_media, issabel_migration*.sh
+# switch_wanpipe_media, tlania_migration*.sh
 install -d %{buildroot}/usr/sbin/
 install -m 0755 setup/usr/sbin/* %{buildroot}/usr/sbin/
 rm -rf setup/usr
 
 # La siguiente carpeta debe contener todos los datos que requiere el instalador,
 # que no pueden ser manejados por RPM.
-install -d %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
-mv setup/ menu.xml %{buildroot}/usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
+install -d %{buildroot}/usr/share/tlania/module_installer/%{name}-%{version}-%{release}/
+mv setup/ menu.xml %{buildroot}/usr/share/tlania/module_installer/%{name}-%{version}-%{release}/
 
 %pre
-mkdir -p /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/
-touch /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
+mkdir -p /usr/share/tlania/module_installer/%{name}-%{version}-%{release}/
+touch /usr/share/tlania/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
 if [ $1 -eq 2 ]; then
-    rpm -q --queryformat='%%{VERSION}-%%{RELEASE}' %{name} > /usr/share/issabel/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
+    rpm -q --queryformat='%%{VERSION}-%%{RELEASE}' %{name} > /usr/share/tlania/module_installer/%{name}-%{version}-%{release}/preversion_%{modname}.info
 fi
 
 %post
-pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
+pathModule="/usr/share/tlania/module_installer/%{name}-%{version}-%{release}"
 preversion=$(cat "$pathModule/preversion_%{modname}.info" 2>/dev/null)
 rm -f "$pathModule/preversion_%{modname}.info"
 
-# Agregar el módulo a los menús de Issabel.
-issabel-menumerge "$pathModule/menu.xml"
+# Agregar el módulo a los menús de Tlania.
+tlania-menumerge "$pathModule/menu.xml"
 
 if [ $1 -eq 1 ]; then #install
     # La base de datos del instalador
-    issabel-dbprocess "install" "$pathModule/setup/db"
+    tlania-dbprocess "install" "$pathModule/setup/db"
 
     # DAHDI es opcional (sin paquete para EL10). Cuando dahdi-tools está instalado y
     # aún no tiene genconf_parameters, seleccionar oslec como cancelador de eco por defecto.
@@ -150,14 +150,14 @@ if [ $1 -eq 1 ]; then #install
             "context_lines from-pstn" "context_phones default" > /etc/dahdi/genconf_parameters
     fi
 elif [ $1 -eq 2 ]; then #update
-    issabel-dbprocess "update" "$pathModule/setup/db" "$preversion"
+    tlania-dbprocess "update" "$pathModule/setup/db" "$preversion"
 fi
 
 # Los respaldos automáticos solían ejecutar /var/www/backup/automatic_backup.php como root
 # desde cron, un archivo que el usuario asterisk puede reemplazar: apuntar las entradas existentes
 # al helper propiedad de root (mismo horario)
 if [ -f /etc/cron.d/automatic_backup.cron ] && grep -q '/var/www/backup/automatic_backup.php' /etc/cron.d/automatic_backup.cron; then
-    sed -i 's#root[[:space:]].*/var/www/backup/automatic_backup\.php.*$#root /usr/share/issabel/privileged/backupengine --automatic#' /etc/cron.d/automatic_backup.cron
+    sed -i 's#root[[:space:]].*/var/www/backup/automatic_backup\.php.*$#root /usr/share/tlania/privileged/backupengine --automatic#' /etc/cron.d/automatic_backup.cron
 fi
 rm -f /var/www/backup/automatic_backup.php
 
@@ -165,23 +165,23 @@ rm -f /var/www/backup/automatic_backup.php
 # arriba), por lo que el RPM no lo ejecuta.
 
 %preun
-pathModule="/usr/share/issabel/module_installer/%{name}-%{version}-%{release}"
+pathModule="/usr/share/tlania/module_installer/%{name}-%{version}-%{release}"
 if [ $1 -eq 0 ] ; then # Validation for desinstall this rpm
   echo "Delete System menus"
-  issabel-menuremove "%{modname}"
+  tlania-menuremove "%{modname}"
 
   echo "Dump and delete %{name} databases"
-  issabel-dbprocess "delete" "$pathModule/setup/db"
+  tlania-dbprocess "delete" "$pathModule/setup/db"
 fi
 
 %files
 %defattr(-, root, root, -)
 /var/www/html/modules/*
 /var/www/html/libs/paloSantoNetwork.class.php
-%dir %attr(0755, root, root) /var/lib/issabel
-%dir %attr(0700, root, root) /var/lib/issabel/backupengine
-/usr/share/issabel/module_installer/*
-%attr(0755, root, root) /usr/share/issabel/privileged/*
+%dir %attr(0755, root, root) /var/lib/tlania
+%dir %attr(0700, root, root) /var/lib/tlania/backupengine
+/usr/share/tlania/module_installer/*
+%attr(0755, root, root) /usr/share/tlania/privileged/*
 %attr(0755, root, root) /usr/sbin/*
 
 %changelog

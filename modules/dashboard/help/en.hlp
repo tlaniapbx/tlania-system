@@ -7,9 +7,9 @@
 
 <h1>{$node_name}</h1>
 
-<p>The option "Dashboard" of menu "System" in Issabel is a visualization tool that shows a general view of the system and gives a faster access to administrative actions in order to allow the user an easy administration of the server such as "System Resources", "Processes Status", "Hard Drives", "Performance Graphics", "Communication Activity", and so on. Below a short description of each one.
+<p>The option "Dashboard" of menu "System" in Tlania is a visualization tool that shows a general view of the system and gives a faster access to administrative actions in order to allow the user an easy administration of the server such as "System Resources", "Processes Status", "Hard Drives", "Performance Graphics", "Communication Activity", and so on. Below a short description of each one.
 </p>
-<p><b>System Resources: </b>Here shows general information about the system where Issabel is running.</p>
+<p><b>System Resources: </b>Here shows general information about the system where Tlania is running.</p>
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/help/system_resources.png" border="0" />
 <p>Figure 1</p>
 </div>
@@ -29,12 +29,12 @@
 <p>Figure 4</p>
 </div>
 <br />
-<p><b>News: </b>Shows the latest releases of the project (or the feed set in the issabel_news_channel setting; "off" disables it).</p>
+<p><b>News: </b>Shows the latest releases of the project (or the feed set in the tlania_news_channel setting; "off" disables it).</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/news.png" border="0">
 <p>Figure 5</p>
 </div>
 <br />
-<p><b>Communication Activity: </b>This applet shows the number of extensions, trunks and calls currently on Issabel server.</p>
+<p><b>Communication Activity: </b>This applet shows the number of extensions, trunks and calls currently on Tlania server.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/communication_activity.png" border="0" />
 <p>Figure 6</p>
 </div>
@@ -69,7 +69,7 @@
 <p>Figure 12</p>
 </div>
 <br />
-<p><b>Telephony Hardware: </b>It shows a general view of the installed telephony devices on Issabel server.</p>
+<p><b>Telephony Hardware: </b>It shows a general view of the installed telephony devices on Tlania server.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/telephony_hardware.png" border="0" />
 <p>Figure 13</p>
 </div>

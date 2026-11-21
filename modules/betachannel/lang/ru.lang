@@ -22,8 +22,8 @@
 global $arrLangModule;
 $arrLangModule=array(
 "Beta Channel"=>"бета-канал",
-"Issabel Beta repository is now %s" => "Бета-репозиторий Issabel теперь %s",
-"Problem setting Issabel Beta repository to %s state." => "Проблема установки бета-репозитория Issabel в состояние %s.",
+"Tlania Beta repository is now %s" => "Бета-репозиторий Tlania теперь %s",
+"Problem setting Tlania Beta repository to %s state." => "Проблема установки бета-репозитория Tlania в состояние %s.",
 "enabled"=>"включен",
 "disabled"=>"отключен",
 "Dismiss"=>"Отклонить",

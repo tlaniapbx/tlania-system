@@ -7,7 +7,7 @@
 
 <h1>{$node_name}</h1>
 
-<p>The option “Date/Time” of the Menu “Preferences” in Issabel lets us configure the Date, Hour and Timezone for the Issabel Web Interface.</p>
+<p>The option “Date/Time” of the Menu “Preferences” in Tlania lets us configure the Date, Hour and Timezone for the Tlania Web Interface.</p>
 <p>Select the new date, hour and timezone and click on the “Apply changes” button.</p>
 <p>Changing only the timezone keeps automatic time synchronization (NTP). Setting the date or time by hand turns NTP synchronization off, so the clock keeps the value you entered; run <code>timedatectl set-ntp true</code> to turn it back on.</p>
 <br />

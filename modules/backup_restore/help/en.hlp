@@ -7,14 +7,14 @@
 
 <h1>{$node_name}</h1>
 
-<p>The option "Backup/Restore" of the menu "System" allows you to back up and restore the configuration of Issabel. If you have made a backup any time before this will appear in the list <i>(Figure 1)</i>. To download a backup from the list, just click on the name of the tar file. </p>
+<p>The option "Backup/Restore" of the menu "System" allows you to back up and restore the configuration of Tlania. If you have made a backup any time before this will appear in the list <i>(Figure 1)</i>. To download a backup from the list, just click on the name of the tar file. </p>
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/hlp_backup_restore.png" border="0" />
 <p>Figure 1</p></div>
 <br />
 
 <h2>Perform a Backup</h2>
 
-<p>To create a backup just click on "Perform a Backup" button. Select all the configurations you want to back up from Issabel and click on "Process" button.</p>
+<p>To create a backup just click on "Perform a Backup" button. Select all the configurations you want to back up from Tlania and click on "Process" button.</p>
 <br />
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/hlp_backup.png" border="0" />
 <p>Figure 2</p></div>
@@ -49,7 +49,7 @@
 <p>Figure 7</p></div>
 <br />
 <h3>Downloading files from FTP server</h3>
-<p>To download backup files to Issabel Server just drag the file from Server FTP section to Local section.</p>
+<p>To download backup files to Tlania Server just drag the file from Server FTP section to Local section.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/hlp_FTP5.png" border="0" />
 <p>Figure 8</p></div>

@@ -26,7 +26,7 @@
 
 /*
  * Configuración de fecha, hora y zona horaria (EL10/systemd). Se ejecuta como root mediante
- * issabel-helper; cada argumento se valida y los comandos se ejecutan solo con argv
+ * tlania-helper; cada argumento se valida y los comandos se ejecutan solo con argv
  * (sin shell).
  *
  *  --timezone ZONE        timedatectl set-timezone ZONE y luego el

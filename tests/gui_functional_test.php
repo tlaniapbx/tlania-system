@@ -59,14 +59,14 @@ class FakeDB
 require_once "$BR/libs/paloSantoFTPBackup.class.php";
 
 /* 1. obtainFiles(): nombres .tar locales sin avisos de PHP */
-$SCRATCH = sys_get_temp_dir().'/issabel-gui-functional-test.'.bin2hex(random_bytes(6));
+$SCRATCH = sys_get_temp_dir().'/tlania-gui-functional-test.'.bin2hex(random_bytes(6));
 mkdir($SCRATCH, 0700);
-foreach (array('issabelbackup-20260101010101-ab.tar', 'other.txt') as $f) touch("$SCRATCH/$f");
+foreach (array('tlaniabackup-20260101010101-ab.tar', 'other.txt') as $f) touch("$SCRATCH/$f");
 $db = new FakeDB();
 $ftp = new paloSantoFTPBackup($db);
 $phpErrors = array();
 $files = $ftp->obtainFiles($SCRATCH);
-check($files === array('issabelbackup-20260101010101-ab.tar'), 'obtainFiles: lists the .tar file names only');
+check($files === array('tlaniabackup-20260101010101-ab.tar'), 'obtainFiles: lists the .tar file names only');
 check(count($phpErrors) == 0, 'obtainFiles: no PHP notices'.(count($phpErrors) ? ' ('.$phpErrors[0].')' : ''));
 foreach (scandir($SCRATCH) as $f) if ($f != '.' && $f != '..') unlink("$SCRATCH/$f");
 rmdir($SCRATCH);

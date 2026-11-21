@@ -136,7 +136,7 @@ class Applet_ProcessesStatus
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Invalid process action');
         } else {
-            $pDBACL = new paloDB($arrConf['issabel_dsn']['acl']);
+            $pDBACL = new paloDB($arrConf['tlania_dsn']['acl']);
             if (!empty($pDBACL->errMsg)) {
                 $respuesta['status'] = 'error';
                 $respuesta['message'] = "ERROR DE DB: $pDBACL->errMsg";
@@ -145,7 +145,7 @@ class Applet_ProcessesStatus
                 if (!empty($pACL->errMsg)) {
                     $respuesta['status'] = 'error';
                     $respuesta['message'] = "ERROR DE ACL: $pACL->errMsg";
-                } elseif (!$pACL->isUserAdministratorGroup($_SESSION['issabel_user'])) {
+                } elseif (!$pACL->isUserAdministratorGroup($_SESSION['tlania_user'])) {
                     $respuesta['status'] = 'error';
                     $respuesta['message'] = _tr('Process control restricted to administrators');
                 } else {
@@ -154,7 +154,7 @@ class Applet_ProcessesStatus
                     // El nombre de la unidad proviene de la lista fija de arriba, nunca de la petición
                     $sUnit = $this->_unitForService($sServicio);
                     if (($sAccion == 'off') || ($sAccion == 'on')) {
-                        DashboardHelper::runCommand(array('/usr/bin/issabel-helper',
+                        DashboardHelper::runCommand(array('/usr/bin/tlania-helper',
                             'rchkconfig', '--level', '3', $sUnit, $sAccion));
 
                         $arrServices = $this->getStatusServices();
@@ -189,7 +189,7 @@ class Applet_ProcessesStatus
         'Postfix'   =>  array(array('postfix'),             'Email Service',             FALSE),
         'MySQL'     =>  array(array('mariadb', 'mysqld'),   'Database Service',          FALSE),
         'Apache'    =>  array(array('httpd'),               'Web Server',                FALSE),
-        'Dialer'    =>  array(array('issabeldialer'),       'Call Center CE',            TRUE),
+        'Dialer'    =>  array(array('tlaniadialer'),       'Call Center CE',            TRUE),
     );
 
     /* Unidad instalada para una clave de servicio, o el nombre del primer candidato. */

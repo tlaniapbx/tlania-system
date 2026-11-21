@@ -16,10 +16,10 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
-define('ISSABEL_HELPER_NO_MAIN', TRUE);
+define('TLANIA_HELPER_NO_MAIN', TRUE);
 
 $REPO = dirname(__DIR__);
-$PRIV = "$REPO/setup/usr/share/issabel/privileged";
+$PRIV = "$REPO/setup/usr/share/tlania/privileged";
 $BR = "$REPO/modules/backup_restore";
 $failures = 0;
 
@@ -61,7 +61,7 @@ set_error_handler(function ($no, $str, $file, $line) use (&$phpErrors) {
     return TRUE;
 });
 
-$SCRATCH = sys_get_temp_dir().'/issabel-live-fixes-test.'.bin2hex(random_bytes(6));
+$SCRATCH = sys_get_temp_dir().'/tlania-live-fixes-test.'.bin2hex(random_bytes(6));
 mkdir($SCRATCH, 0700);
 print "scratch: $SCRATCH\n";
 
@@ -73,12 +73,12 @@ $ts = mktime(1, 2, 3, 4, 5, 2026);
 $hasUploadName = function_exists('backup_restore_upload_target_name');
 check($hasUploadName, 'backup_restore: upload target name helper exists');
 if ($hasUploadName) {
-    check(backup_restore_upload_target_name('my backup.tar', $ts) === 'issabelbackup-20260405010203-up.tar',
-        'plain .tar upload is stored as issabelbackup-<YmdHis>-up.tar');
-    check(backup_restore_upload_target_name('../../x;id.tar', $ts) === 'issabelbackup-20260405010203-up.tar',
+    check(backup_restore_upload_target_name('my backup.tar', $ts) === 'tlaniabackup-20260405010203-up.tar',
+        'plain .tar upload is stored as tlaniabackup-<YmdHis>-up.tar');
+    check(backup_restore_upload_target_name('../../x;id.tar', $ts) === 'tlaniabackup-20260405010203-up.tar',
         'hostile .tar upload name gets the generated name');
-    check(backup_restore_upload_target_name('issabelbackup-20240101010101-ab.tar', $ts) === 'issabelbackup-20240101010101-ab.tar',
-        'upload already named like an Issabel backup keeps its name');
+    check(backup_restore_upload_target_name('tlaniabackup-20240101010101-ab.tar', $ts) === 'tlaniabackup-20240101010101-ab.tar',
+        'upload already named like a Tlania backup keeps its name');
     check(backup_restore_upload_target_name('elastixbackup-20240101010101-ab.tar', $ts) === 'elastixbackup-20240101010101-ab.tar',
         'Elastix backup upload keeps its name (migration)');
     check(backup_restore_upload_target_name('20170627-125546-1498578946-13.0.192.9-1829244042.tgz', $ts)
@@ -88,13 +88,13 @@ if ($hasUploadName) {
     check(backup_restore_upload_target_name('other.tgz', $ts) === FALSE, 'unknown .tgz upload is refused');
     check(backup_restore_upload_target_name('evil.php', $ts) === FALSE, 'non-backup upload is still refused');
     // Nombres que acepta el formulario de restauración de la GUI
-    $restoreRegex = '/(^issabel|^cloud)backup-\d{14}-\w{2}\.tar$/';
+    $restoreRegex = '/(^tlania|^cloud)backup-\d{14}-\w{2}\.tar$/';
     check(preg_match($restoreRegex, backup_restore_upload_target_name('x.tar', $ts)) === 1,
         'generated upload name passes the restore form validation');
     check(backup_restore_is_managed_name(backup_restore_upload_target_name('x.tar', $ts)),
         'generated upload name passes the delete validation');
-    check(!backup_restore_is_managed_name('x.tar') && !backup_restore_is_managed_name('../issabelbackup-20240101010101-ab.tar')
-        && !backup_restore_is_managed_name('issabelbackup-20240101010101-ab.tar;id'),
+    check(!backup_restore_is_managed_name('x.tar') && !backup_restore_is_managed_name('../tlaniabackup-20240101010101-ab.tar')
+        && !backup_restore_is_managed_name('tlaniabackup-20240101010101-ab.tar;id'),
         'delete validation refuses unmanaged and hostile names');
 }
 $indexSrc = file_get_contents("$BR/index.php");
@@ -135,7 +135,7 @@ mkdir("$SCRATCH/cron.d");
 $cron = "$SCRATCH/cron.d/automatic_backup.cron";
 $GLOBALS['BE_AUTOBACKUP_CRON'] = $cron;
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'daily')), array()));
-check($r === TRUE && @file_get_contents($cron) === "59 23 * * * root /usr/share/issabel/privileged/backupengine --automatic\n",
+check($r === TRUE && @file_get_contents($cron) === "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n",
     'autobackup daily writes the cron entry');
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
 check($r === TRUE && !file_exists($cron), 'autobackup off removes the cron file (no 0-byte file left)');
@@ -184,10 +184,10 @@ function run_engine($fn, array $opts)
 }
 
 $outDir = "$live/var/www/backup";
-$r = run_engine('action_runBackup', array(array('--backupfile', 'issabelbackup-20260101010101-ab.tar'),
+$r = run_engine('action_runBackup', array(array('--backupfile', 'tlaniabackup-20260101010101-ab.tar'),
     array('--tmpdir', $outDir), array('--components', $components)));
 check($r === TRUE, 'backup with absent optional components (dahdi, faxes, tftpboot, fop) succeeds (rc 0)');
-$tar = "$outDir/issabelbackup-20260101010101-ab.tar";
+$tar = "$outDir/tlaniabackup-20260101010101-ab.tar";
 $list = array();
 if (is_file($tar)) exec('tar -tf '.escapeshellarg($tar), $list);
 check(in_array('backup/etc.asterisk.tgz', $list), 'present component is still in the backup');
@@ -213,9 +213,9 @@ exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage
 exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/tftpboot.tgz").' tftpboot');
 exec('tar -C '.escapeshellarg("$SCRATCH/mk/src").' -czf '.escapeshellarg("$stage/fw_fop.tgz").' fw_fop/op.cfg');
 // etc.asterisk.tgz se deja fuera: solo hay partes opcionales en este backup
-exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010102-ab.tar").' backup');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/tlaniabackup-20260101010102-ab.tar").' backup');
 $GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = 'no';
-$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010102-ab.tar'),
+$r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010102-ab.tar'),
     array('--tmpdir', $outDir), array('--components', $components)));
 check($r === TRUE, 'restore with optional targets absent on this system succeeds (rc 0)');
 check(!file_exists("$live/etc/dahdi") && !file_exists("$live/var/www/faxes") && !file_exists("$live/tftpboot")
@@ -230,14 +230,14 @@ $xml2 = '<?xml version="1.0"?><raiz><options id="grp"><option>mail_comp</option>
 file_put_contents("$stage/a_options.xml", $xml2);
 mkdir("$live/var/www/html/admin/modules/fw_fop");
 file_put_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg", "old\n");
-exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010103-ab.tar").' backup');
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/tlaniabackup-20260101010103-ab.tar").' backup');
 $stubDir = "$SCRATCH/stubs";
 mkdir($stubDir);
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nwhile [ \$# -gt 0 ] && [ \"\$1\" != \"--\" ]; do shift; done\nshift\nexec \"\$@\"\n");
 file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
 chmod("$stubDir/runuser", 0755); chmod("$stubDir/setsid", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
-$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010103-ab.tar'),
+$r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010103-ab.tar'),
     array('--tmpdir', $outDir), array('--components', 'mail_comp,fop_config')));
 check($r === TRUE && @file_get_contents("$live/var/www/html/admin/modules/fw_fop/op.cfg") === "cfg\n",
     'refused email component is skipped with a warning: the other components restore and the restore succeeds');
@@ -245,14 +245,14 @@ check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree rem
 
 /* Aborted restore (invalid manifest): working tree removed */
 file_put_contents("$stage/a_options.xml", 'not xml');
-exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010104-ab.tar").' backup');
-$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010104-ab.tar'),
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/tlaniabackup-20260101010104-ab.tar").' backup');
+$r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010104-ab.tar'),
     array('--tmpdir', $outDir), array('--components', 'fop_config')));
 check(is_string($r) && strpos($r, 'invalid a_options.xml') !== FALSE, 'restore with an invalid manifest aborts');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'aborted restore removes its working tree');
 unlink("$stage/a_options.xml");
-exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/issabelbackup-20260101010105-ab.tar").' backup');
-$r = run_engine('action_runRestore', array(array('--backupfile', 'issabelbackup-20260101010105-ab.tar'),
+exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/tlaniabackup-20260101010105-ab.tar").' backup');
+$r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010105-ab.tar'),
     array('--tmpdir', $outDir), array('--components', 'fop_config')));
 check(is_string($r) && strpos($r, 'missing a_options.xml') !== FALSE && count(glob("$SCRATCH/workbase/restore.*")) == 0,
     'restore without a manifest aborts and removes its working tree');

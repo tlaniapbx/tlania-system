@@ -43,7 +43,7 @@ class Applet_SystemResources
             'LABEL_MEMORYUSE'   =>  _tr('Memory usage'),
         ));
 
-        $lastdata = DashboardHelper::previousWebLogin(glob('/var/log/issabel/audit.log*'));
+        $lastdata = DashboardHelper::previousWebLogin(glob('/var/log/tlania/audit.log*'));
         if (is_null($lastdata)) {
             $lastlogin = _tr('No last login info');
         } else {
