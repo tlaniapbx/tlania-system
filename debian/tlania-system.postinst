@@ -64,8 +64,13 @@ case "$1" in
             stock_md5=$(dpkg-query -W -f='${Conffiles}\n' kea-dhcp4-server 2>/dev/null | awk '$1 ~ /\/kea-dhcp4\.conf$/ {print $2}')
             cur_md5=$(md5sum < "$KEA_STOCK" | cut -d' ' -f1)
             if [ -n "$stock_md5" ] && [ "$stock_md5" != "$cur_md5" ]; then
-                cp "$KEA_STOCK" "$KEA_TLANIA.tmp.$$" && chmod 0644 "$KEA_TLANIA.tmp.$$" && \
-                    mv "$KEA_TLANIA.tmp.$$" "$KEA_TLANIA"
+                # /etc/kea may be writable by _kea: the copy is built in root-owned /etc
+                # (mktemp, exclusive) and renamed in; a rename replaces a link, never follows it
+                kea_tmp=$(mktemp /etc/.tlania-kea.XXXXXX) && \
+                    cat "$KEA_STOCK" > "$kea_tmp" && chmod 0644 "$kea_tmp" && \
+                    mv -T "$kea_tmp" "$KEA_TLANIA" && \
+                    echo "tlania-system: DHCP settings copied from $KEA_STOCK to $KEA_TLANIA, which kea-dhcp4-server now reads; edit them from the web interface (Network > DHCP)" >&2
+                [ -z "${kea_tmp:-}" ] || rm -f "$kea_tmp"
             fi
         fi
 

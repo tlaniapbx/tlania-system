@@ -54,6 +54,20 @@ case "$1" in
         ;;
 esac
 
+# remove/purge: dpkg deleted the kea-dhcp4-server drop-in; reload so kea-dhcp4 reads its own
+# kea-dhcp4.conf again instead of a stale ExecStart (the Tlania DHCP settings stay in
+# /etc/kea/tlania-dhcp4.conf until purge)
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ]; then
+            systemctl --system daemon-reload >/dev/null 2>&1 || true
+        fi
+        if [ "$1" = remove ] && [ -f /etc/kea/tlania-dhcp4.conf ]; then
+            echo "tlania-system: kea-dhcp4-server no longer reads /etc/kea/tlania-dhcp4.conf (kept); copy it to /etc/kea/kea-dhcp4.conf to keep serving those DHCP settings" >&2
+        fi
+        ;;
+esac
+
 #DEBHELPER#
 
 exit 0

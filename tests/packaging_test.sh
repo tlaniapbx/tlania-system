@@ -133,7 +133,7 @@ chmod 0755 "$T/bin/dpkg-query"
 relocate() { # <script> <root>
     sed -n '1,/^#DEBHELPER#/p' "$T/ctl/$1" | sed \
         -e "s|/var/lib/tlania|$2/var/lib/tlania|g" -e "s|/etc/dahdi|$2/etc/dahdi|g" \
-        -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" -e "s|/etc/kea/|$2/etc/kea/|g" \
+        -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" -e "s|/etc/kea/|$2/etc/kea/|g" -e "s|mktemp /etc/\.tlania-kea|mktemp $2/etc/.tlania-kea|g" \
         -e "s|\([ -]\)/var/www/backup\([ \"]\)|\1$2/var/www/backup\2|g" -e 's|command -v dpkg-trigger|false|'
 }
 mkroot() { # <name> -> root path
@@ -230,6 +230,16 @@ KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.
 check "upgrade: a link at tlania-dhcp4.conf is not followed" '[ ! -e "$r/victim/k" ]'
 check "postinst reloads systemd so the kea drop-in takes effect (R3-dropin-no-reload)" \
     'grep -q "systemctl --system daemon-reload" "$T/ctl/postinst"'
+# gentle-ai R1-kea-postinst-tmp-symlink: /etc/kea may be writable by _kea, so the copy is
+# built in root-owned /etc with mktemp and renamed in with mv -T (a rename never follows a link)
+check "kea copy: no predictable temporary name, mktemp outside /etc/kea, rename with mv -T" \
+    '! grep -q "tmp\.\$\$" "$T/ctl/postinst" && grep -q "mktemp /etc/\.tlania-kea" "$T/ctl/postinst" && grep -q "mv -T" "$T/ctl/postinst"'
+r=$(mkroot keanotice); echo '{"Dhcp4":{}}' > "$r/etc/kea/kea-dhcp4.conf"
+KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
+check "kea copy: a notice names both files (R4-kea-copy-diverges)" \
+    'grep -q "tlania-dhcp4.conf" "$r/postinst.err" && grep -q "kea-dhcp4.conf" "$r/postinst.err"'
+check "postrm reloads systemd on remove and purge so kea drops the drop-in (R3-postrm-no-daemon-reload)" \
+    'grep -q "systemctl --system daemon-reload" "$T/ctl/postrm"'
 
 # purge: generated files go, user data stays
 purge_case() { # <name> <genconf content> <restore point: 0|1>

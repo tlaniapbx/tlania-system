@@ -1758,8 +1758,11 @@ function action_runAutoBackupAdmin($opt)
     // the dotted name of older releases is removed only after the new schedule is in place;
     // unlink() removes a link itself, never its target
     $sLegacy = be_autobackup_legacy_cron_file();
+    // the new schedule is what counts: a dotted file that cannot be removed is reported and
+    // left (Debian cron never runs it)
     $removeLegacy = function () use ($sLegacy, $sCronFile) {
-        if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy))) return unlink($sLegacy);
+        if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy)) && !@unlink($sLegacy))
+            fwrite(STDERR, "WARN: could not remove the old cron file $sLegacy (not run by Debian cron)\n");
         return TRUE;
     };
     // off: eliminar el archivo cron (un archivo vacío en /etc/cron.d es ruido)
