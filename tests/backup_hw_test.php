@@ -562,7 +562,7 @@ check(preg_match("/is_dir\\('\\/usr\\/lib64\\/asterisk\\/modules'\\)/", file_get
 /* ------------------------------------------------------------------------ */
 /* T14.5: migration scripts restore EL-era archives into the platform paths     */
 /* ------------------------------------------------------------------------ */
-/* The archives of an old Elastix/Issabel/FreePBX backup keep their member names (tftpboot.tgz,
+/* The archives of an old EL-era backup (Elastix family, FreePBX) keep their member names (tftpboot.tgz,
  * var.spool.imap.tgz: the source format); the directories they are restored into, and the local
  * copy taken before the migration, are the current system's: dir.tftp_root, dir.cyrus_partition. */
 $MIG = "$SCRATCH/migration";

@@ -25,14 +25,21 @@
  * Tlania beta channel switch (T14.2). Runs as root through tlania-helper; the GUI
  * (modules/betachannel/libs/TlaniaBetaChannel.class.php) calls exactly this CLI.
  *
- * --enable | --disable   sets the "Enabled:" field of the deb822 stanza whose "Suites:" is the
- *                        testing suite (apt.testing_suite) in the Tlania sources file
- *                        (file.apt_sources); nothing else in the file changes
+ * --enable | --disable   sets the "Enabled:" field of the binary deb822 stanzas ("Types:" contains
+ *                        the word "deb") whose "Suites:" list contains the testing suite
+ *                        (apt.testing_suite) in the Tlania sources file (file.apt_sources);
+ *                        nothing else in the file changes: a deb-src stanza of the same suite is
+ *                        left alone, the line endings (LF or CRLF, final newline or not) are kept
  * --status               prints "enabled" or "disabled"
+ *
+ * "Enabled:" is read as apt (3.0) reads it, see beta_apt_bool(). A stanza whose "Suites:" also
+ * carries another suite (tlania-13 next to the testing suite) is never toggled: that would switch
+ * the other suite too; the action fails with a message and the file is left alone.
  *
  * The file is replaced atomically (temporary file in the same directory, then rename) keeping
  * its mode and owner. A missing file or stanza: --disable already holds, --enable fails,
- * --status prints "disabled". A malformed file is never rewritten. No program is run.
+ * --status prints "disabled". A malformed file (including a folded "Enabled:" field, which apt
+ * reads as neither yes nor no) is never rewritten. No program is run.
  */
 // Platform layer (T14.1): root-owned copy only, never the web root
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
@@ -64,11 +71,12 @@ function beta_platform() {
 }
 
 /*
- * Parse deb822 text into stanzas. Each stanza: array('suites' => value of Suites: or NULL,
- * 'enabled' => array(line index, value) or NULL, 'last' => index of its last line). Lines keep
- * their end of line. Returns FALSE (with the reason in $sError) for a malformed file: a line
- * that is neither a field, a continuation, a comment nor blank, a continuation without a field,
- * or a repeated field in one stanza.
+ * Parse deb822 text into stanzas. Each stanza: array('suites' => list of the words of Suites:,
+ * 'types' => list of the words of Types:, 'enabled' => array(line index, value) or NULL,
+ * 'last' => index of its last line). Lines keep their end of line. Returns FALSE (with the reason
+ * in $sError) for a malformed file: a line that is neither a field, a continuation, a comment nor
+ * blank, a continuation without a field, a folded Enabled: field, or a repeated field in one
+ * stanza.
  */
 function beta_parse(array $lines, &$sError) {
     $stanzas = array();
@@ -77,7 +85,7 @@ function beta_parse(array $lines, &$sError) {
     foreach ($lines as $i => $sRaw) {
         $sLine = rtrim($sRaw, "\r\n");
         if (trim($sLine) === '') {
-            if (!is_null($cur)) $stanzas[] = $cur;
+            if (!is_null($cur)) $stanzas[] = beta_stanza($cur);
             $cur = NULL;
             $sField = NULL;
             continue;
@@ -88,6 +96,11 @@ function beta_parse(array $lines, &$sError) {
                 $sError = 'line '.($i + 1).': continuation without a field';
                 return FALSE;
             }
+            if ($sField == 'enabled') {
+                $sError = 'line '.($i + 1).': folded Enabled: field (apt reads it as neither yes nor no)';
+                return FALSE;
+            }
+            $cur['values'][$sField] .= ' '.trim($sLine);
             $cur['last'] = $i;
             continue;
         }
@@ -95,25 +108,71 @@ function beta_parse(array $lines, &$sError) {
             $sError = 'line '.($i + 1).': not a "Field: value" line';
             return FALSE;
         }
-        if (is_null($cur)) $cur = array('suites' => NULL, 'enabled' => NULL, 'last' => $i, 'fields' => array());
+        if (is_null($cur)) $cur = array('enabled' => NULL, 'last' => $i, 'values' => array());
         $sField = strtolower($m[1]);
-        if (isset($cur['fields'][$sField])) {
+        if (isset($cur['values'][$sField])) {
             $sError = 'line '.($i + 1).": repeated field {$m[1]}";
             return FALSE;
         }
-        $cur['fields'][$sField] = TRUE;
+        $cur['values'][$sField] = trim($m[2]);
         $cur['last'] = $i;
-        if ($sField == 'suites') $cur['suites'] = trim($m[2]);
         if ($sField == 'enabled') $cur['enabled'] = array($i, trim($m[2]));
     }
-    if (!is_null($cur)) $stanzas[] = $cur;
+    if (!is_null($cur)) $stanzas[] = beta_stanza($cur);
     return $stanzas;
 }
 
-// deb822 boolean as apt reads it: these words are false, anything else is true
+function beta_words($sValue) {
+    return preg_split('/[ \t]+/', trim($sValue), -1, PREG_SPLIT_NO_EMPTY);
+}
+
+function beta_stanza(array $cur) {
+    return array(
+        'suites'  => beta_words(isset($cur['values']['suites']) ? $cur['values']['suites'] : ''),
+        'types'   => beta_words(isset($cur['values']['types']) ? $cur['values']['types'] : ''),
+        'enabled' => $cur['enabled'],
+        'last'    => $cur['last'],
+    );
+}
+
+/*
+ * A deb822 boolean as apt 3.0 reads it (StringToBool(value, true), measured with
+ * apt-get update --print-uris in debian:13): when strtol(value, base 0) consumes the whole value
+ * and its result, truncated to a 32-bit int, is 0 or 1, that is the answer; otherwise the words
+ * no/false/without/off/disable (any case) are false, yes/true/with/on/enable are true, and
+ * anything else, the empty value included, is true (the default of "Enabled:").
+ */
+function beta_apt_bool($sValue) {
+    if (preg_match('/^([+-]?)(?:0[xX]([0-9a-fA-F]+)|0[bB]([01]+)|(0[0-7]*)|([1-9][0-9]*))$/D', $sValue, $m)) {
+        if (isset($m[2]) && $m[2] !== '') { $base = 16; $sDigits = $m[2]; }
+        elseif (isset($m[3]) && $m[3] !== '') { $base = 2; $sDigits = $m[3]; }
+        elseif (isset($m[4]) && $m[4] !== '') { $base = 8; $sDigits = $m[4]; }
+        else { $base = 10; $sDigits = $m[5]; }
+        // magnitude with strtol's clamping: past PHP_INT_MAX (= LONG_MAX) it saturates
+        $iMag = 0;
+        $bOverflow = FALSE;
+        foreach (str_split(strtolower($sDigits)) as $c) {
+            $d = (int)base_convert($c, 36, 10);
+            if ($iMag > intdiv(PHP_INT_MAX - $d, $base)) { $bOverflow = TRUE; break; }
+            $iMag = $iMag * $base + $d;
+        }
+        if ($m[1] === '-') {
+            // LONG_MIN (and anything past it) truncates to int 0
+            $iLow = $bOverflow ? 0 : ((-$iMag) & 0xFFFFFFFF);
+        } else {
+            // LONG_MAX truncates to int -1
+            $iLow = $bOverflow ? 0xFFFFFFFF : ($iMag & 0xFFFFFFFF);
+        }
+        if ($iLow === 0) return FALSE;
+        if ($iLow === 1) return TRUE;
+    }
+    $sWord = strtolower($sValue);
+    if (in_array($sWord, array('no', 'false', 'without', 'off', 'disable'), TRUE)) return FALSE;
+    return TRUE;
+}
+
 function beta_is_enabled($stanza) {
-    return is_null($stanza['enabled'])
-        || !in_array(strtolower($stanza['enabled'][1]), array('no', 'false', 'without', 'off', 'disable', '0'), TRUE);
+    return is_null($stanza['enabled']) || beta_apt_bool($stanza['enabled'][1]);
 }
 
 /* Lines of the file (FALSE when it cannot be used) and its stanzas for the suite. A missing
@@ -137,7 +196,10 @@ function beta_load($sFile, $sSuite, &$lines, &$sError) {
         $sError = "malformed $sFile: $sError";
         return FALSE;
     }
-    return array_values(array_filter($stanzas, function ($st) use ($sSuite) { return $st['suites'] === $sSuite; }));
+    // binary stanzas ("Types:" has the word "deb") whose Suites: list contains the suite
+    return array_values(array_filter($stanzas, function ($st) use ($sSuite) {
+        return in_array('deb', $st['types'], TRUE) && in_array($sSuite, $st['suites'], TRUE);
+    }));
 }
 
 // Atomic replace keeping mode and owner
@@ -174,14 +236,30 @@ function action_enableBeta($bEnable) {
     $bChanged = FALSE;
     $sValue = $bEnable ? 'yes' : 'no';
     $append = array();
+    // end of line of the file: that of its first line that has one (LF when none has)
+    $sFileEol = "\n";
+    foreach ($lines as $sLine) {
+        if (substr($sLine, -1) == "\n") { $sFileEol = (substr($sLine, -2) == "\r\n") ? "\r\n" : "\n"; break; }
+    }
     foreach ($stanzas as $stanza) {
         if (beta_is_enabled($stanza) == $bEnable) continue;
+        $others = array_values(array_diff($stanza['suites'], array($sSuite)));
+        if (count($others) > 0) {
+            fwrite(STDERR, "ERR: the stanza of $sSuite in $sFile also carries ".implode(' ', $others)
+                .": switching it would switch that suite too; edit the file by hand\n");
+            return FALSE;
+        }
         if (is_null($stanza['enabled'])) {
-            // no field means enabled: add "Enabled: no" after the stanza's last line
+            // no field means enabled: add "Enabled: no" after the stanza's last line, with the
+            // line's own end of line; a last line without one (end of file) gets the file's, and
+            // the new field then ends the file without a newline, as the file did
             $sLast = $lines[$stanza['last']];
-            $sEol = (substr($sLast, -2) == "\r\n") ? "\r\n" : "\n";
-            if (substr($sLast, -1) != "\n") $lines[$stanza['last']] .= $sEol;
-            $append[$stanza['last']] = "Enabled: $sValue$sEol";
+            if (substr($sLast, -1) == "\n") {
+                $append[$stanza['last']] = "Enabled: $sValue".((substr($sLast, -2) == "\r\n") ? "\r\n" : "\n");
+            } else {
+                $lines[$stanza['last']] .= $sFileEol;
+                $append[$stanza['last']] = "Enabled: $sValue";
+            }
         } else {
             $i = $stanza['enabled'][0];
             $lines[$i] = preg_replace('/^([^:]+:[ \t]*)[^\r\n]*?([ \t]*\r?\n?)$/D', '${1}'.$sValue.'${2}', $lines[$i]);

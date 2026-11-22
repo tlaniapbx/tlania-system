@@ -1,0 +1,32 @@
+# Tlania package repository (APT, deb822 format). The repository metadata (InRelease) is
+# signed with the Tlania release key, fingerprint A6D2 4829 7AB2 E6CE E70A  5C5E 755F C777 9BC9 9E1A,
+# installed by the tlania-archive-keyring package. The operating system packages come from
+# the Debian mirrors; Tlania does not mirror them.
+#
+# Tlania 0.1.0 alpha (proof of concept) is published only in tlania-13-testing; the stable
+# suite tlania-13 stays disabled and empty until the first non-alpha release (D21).
+# A channel is switched by changing "Enabled:" in its stanza; upgrades of tlania-release
+# keep local changes to this file.
+
+Types: deb
+URIs: https://tlaniapbx.github.io/tlania-repo/debian
+Suites: tlania-13-testing
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/tlania-archive-keyring.pgp
+Enabled: yes
+
+Types: deb
+URIs: https://tlaniapbx.github.io/tlania-repo/debian
+Suites: tlania-13
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/tlania-archive-keyring.pgp
+Enabled: no
+
+Types: deb-src
+URIs: https://tlaniapbx.github.io/tlania-repo/debian
+Suites: tlania-13-testing
+Components: main
+Signed-By: /usr/share/keyrings/tlania-archive-keyring.pgp
+Enabled: no

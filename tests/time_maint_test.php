@@ -462,6 +462,173 @@ foreach (array(array(), array('--enable', '--disable'), array('--bogus')) as $ar
     ok($rc !== 0 && $out === '' && strpos($err, 'No action specified') !== FALSE, 'betachannel rejects '.json_encode($args));
 }
 
+// Phase 14 verifier F2: the shipped tlania.sources (tlania-release) as fixture; its deb-src stanza
+// of the testing suite stays byte-identical, only the binary (Types: deb) stanza changes
+$shipped = file_get_contents(__DIR__.'/fixtures/tlania.sources');
+$shippedOff = preg_replace('/(Suites: '.preg_quote($suite, '/').'\n(?:[^\n]+\n)*?)Enabled: yes\n/', '${1}Enabled: no'."\n", $shipped, 1);
+ok(substr_count($shipped, "Suites: $suite\n") === 2 && $shippedOff !== $shipped
+    && substr_count($shippedOff, "Enabled: no\n") === substr_count($shipped, "Enabled: no\n") + 1,
+    'fixture: the shipped tlania.sources has a deb and a deb-src stanza of the testing suite');
+file_put_contents($sources, $shipped);
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "enabled\n", 'betachannel --status: shipped file reads as enabled');
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === $shipped, "betachannel --enable on the shipped file: nothing changes, deb-src stays disabled ($err)");
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $shippedOff, "betachannel --disable on the shipped file: only the binary stanza changes ($err)");
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "disabled\n", 'betachannel --status: shipped file after --disable');
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === $shipped, "betachannel --disable then --enable: the shipped bytes again ($err)");
+// a source-only stanza of the testing suite alone is not the channel
+$srcOnly = "Types: deb-src\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\nEnabled: no\n";
+file_put_contents($sources, $srcOnly);
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc !== 0 && file_get_contents($sources) === $srcOnly && strpos($err, 'not configured') !== FALSE,
+    'betachannel --enable: a deb-src-only stanza is not the channel and is left alone');
+// "Types: deb deb-src" carries the binary type: it is the channel
+$both = "Types: deb deb-src\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\nEnabled: no\n";
+file_put_contents($sources, $both);
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $both),
+    "betachannel --enable: a 'Types: deb deb-src' stanza is the channel ($err)");
+
+// Phase 14 verifier F8: "Enabled:" read as apt 3.0.4 reads it (StringToBool: strtol base 0 over the
+// whole value, its int in {0,1}; else no/false/without/off/disable are false, anything else true),
+// each spelling measured with apt-get update --print-uris in debian:13
+// one "value|apt reading" per line (a table, not PHP literals: '0x0' must stay a string)
+$aptTable = <<<'EOT'
+yes|true
+no|false
+true|true
+false|false
+1|true
+0|false
+on|true
+off|false
+with|true
+without|false
+enable|true
+disable|false
+YES|true
+No|false
+Off|false
+DISABLE|false
+Without|false
+00|false
+0x0|false
+0X0|false
+-0|false
++0|false
+000000|false
+0b0|false
+0x00000000000000000000|false
+4294967296|false
+0x100000000|false
+-4294967296|false
+-9223372036854775808|false
+-99999999999999999999|false
++1|true
+2|true
+-1|true
+01|true
+0x1|true
+010|true
+4294967297|true
+-4294967295|true
+0x100000001|true
+9223372036854775807|true
+9223372036854775808|true
+99999999999999999999|true
+18446744073709551616|true
+08|true
+0x|true
+0xg|true
+0o0|true
++-0|true
+1e0|true
+0 0|true
+foo|true
+|true
+EOT;
+$aptBool = array();
+foreach (explode("\n", $aptTable) as $row) {
+    list($v, $b) = explode('|', $row);
+    $aptBool[] = array($v, $b === 'true');
+}
+foreach ($aptBool as $row) {
+    list($v, $bApt) = $row;
+    $text = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\nEnabled: $v\n";
+    file_put_contents($sources, $text);
+    list($rc, $out) = runPhp($bc, array('--status'));
+    $okStatus = ($rc === 0 && $out === ($bApt ? "enabled\n" : "disabled\n"));
+    list($rc1, , $err1) = runPhp($bc, array($bApt ? '--enable' : '--disable'));
+    $okSame = ($rc1 === 0 && file_get_contents($sources) === $text);
+    list($rc2, , $err2) = runPhp($bc, array($bApt ? '--disable' : '--enable'));
+    $okFlip = ($rc2 === 0 && file_get_contents($sources) === str_replace("Enabled: $v\n", 'Enabled: '.($bApt ? 'no' : 'yes')."\n", $text));
+    ok($okStatus && $okSame && $okFlip, "betachannel: 'Enabled: $v' is ".($bApt ? 'true' : 'false')
+        ." as in apt (status ".trim($out).", same-state action leaves the bytes, the other one writes ".($bApt ? 'no' : 'yes').") $err1$err2");
+}
+
+// Phase 14 verifier F9: a folded "Enabled:" (continuation line) is malformed: refused, untouched
+foreach (array("Enabled:\n yes\n", "Enabled: no\n yes\n", "Enabled: yes\n\tno\n") as $folded) {
+    $text = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n$folded";
+    file_put_contents($sources, $text);
+    foreach (array('--enable', '--disable') as $action) {
+        list($rc, $out, $err) = runPhp($bc, array($action));
+        ok($rc !== 0 && file_get_contents($sources) === $text && strpos($err, 'malformed') !== FALSE && strpos($err, 'Enabled') !== FALSE,
+            "betachannel $action: folded Enabled: refused, file untouched (".json_encode($folded).")");
+    }
+}
+// other fields may still be folded (deb822): a folded Components: is accepted
+$foldedOk = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n contrib\nEnabled: no\n";
+file_put_contents($sources, $foldedOk);
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $foldedOk),
+    "betachannel --enable: a folded Components: field is still accepted ($err)");
+
+// Phase 14 verifier F10: a Suites: list that contains the testing suite counts; a stanza that also
+// carries another suite (the stable one) is never toggled, since that would switch it too
+$multi = "Types: deb\nURIs: https://repo.example/tlania\nSuites: tlania-13 $suite\nComponents: main\nEnabled: no\n";
+file_put_contents($sources, $multi);
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "disabled\n", 'betachannel --status: a multi-suite stanza with the testing suite is the channel');
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc !== 0 && file_get_contents($sources) === $multi && strpos($err, 'tlania-13') !== FALSE && strpos($err, 'not configured') === FALSE,
+    "betachannel --enable: refuses to toggle a stanza that also carries tlania-13 ($err)");
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $multi, 'betachannel --disable: a multi-suite stanza already disabled needs no change');
+$multiOn = str_replace('Enabled: no', 'Enabled: yes', $multi);
+file_put_contents($sources, $multiOn);
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "enabled\n", 'betachannel --status: an enabled multi-suite stanza reads as enabled');
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc !== 0 && file_get_contents($sources) === $multiOn, "betachannel --disable: refuses a multi-suite stanza ($err)");
+// a Suites: list folded over two lines is read whole
+$foldedSuites = "Types: deb\nURIs: https://repo.example/tlania\nSuites:\n $suite\nComponents: main\nEnabled: no\n";
+file_put_contents($sources, $foldedSuites);
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $foldedSuites),
+    "betachannel --enable: a folded Suites: field is read whole ($err)");
+// line endings are kept: CRLF stays CRLF and no final newline is added when the file has none
+$crlfNoEol = "Types: deb\r\nURIs: https://repo.example/tlania\r\nSuites: $suite\r\nComponents: main";
+file_put_contents($sources, $crlfNoEol);
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $crlfNoEol."\r\nEnabled: no",
+    'betachannel --disable: CRLF file without a final newline gets "\r\nEnabled: no", no bare LF, no final newline ('
+    .json_encode(file_get_contents($sources)).')');
+list($rc, $out, $err) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === $crlfNoEol."\r\nEnabled: yes", 'betachannel --enable: the same file keeps CRLF and no final newline');
+$lfNoEol = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main";
+file_put_contents($sources, $lfNoEol);
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $lfNoEol."\nEnabled: no", 'betachannel --disable: LF file without a final newline gets "\nEnabled: no"');
+$crlfEol = "Types: deb\r\nURIs: https://repo.example/tlania\r\nSuites: $suite\r\nComponents: main\r\n";
+file_put_contents($sources, $crlfEol);
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $crlfEol."Enabled: no\r\n", 'betachannel --disable: CRLF file with a final newline gets "Enabled: no\r\n"');
+unlink($sources);
+
 /* ------------------------------------------------------------------ */
 /* módulos (solo funciones; la GUI se cubre con la ejecución en vivo)        */
 /* ------------------------------------------------------------------ */
