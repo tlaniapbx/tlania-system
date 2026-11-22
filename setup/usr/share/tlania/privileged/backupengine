@@ -2773,6 +2773,164 @@ function be_legacy_dialplan_messages($sLevelTag, $sEtcDir, $reader = NULL)
 }
 
 // Procesamiento personalizado antes de restaurar las bases de datos de asterisk
+/* ---- name migration of a restored backup of the old product (T18.4, D7/D18) ---------------
+ *
+ * A backup taken before the rename (its archive name keeps the old prefix, accepted by
+ * be_is_valid_backup_filename) carries the old names in its data: the MariaDB tables of D7 and
+ * the data rows of D18. The statements and their runner are installed by
+ * tlania-framework under BE_MIGRATION_DIR (be_migration_dir()) and are the same files tlania-import uses (phase 18
+ * invariant 2): this file never keeps a second list. They run after as_db is loaded (before
+ * retrieve_conf and module_admin, D45) and again after as_config_files; the SQLite ones run on
+ * the restored menu.db/acl.db. Every statement has a guard, so a Tlania backup changes nothing.
+ */
+define('BE_MIGRATION_DIR', '/usr/share/tlania/migration');
+
+// Statement directory ($GLOBALS['BE_MIGRATION_DIR'] overrides it in the tests)
+function be_migration_dir()
+{
+    return isset($GLOBALS['BE_MIGRATION_DIR']) ? $GLOBALS['BE_MIGRATION_DIR'] : BE_MIGRATION_DIR;
+}
+
+// The statement runner, or NULL (ERR line) when it is missing or unsafe to load as root
+function be_name_migration_load($sLevelTag)
+{
+    $sClass = be_migration_dir().'/TlaniaNameMigration.class.php';
+    try {
+        if (!class_exists('TlaniaNameMigration', FALSE)) {
+            if (!is_file($sClass)) throw new RuntimeException("$sClass is not installed (tlania-framework)");
+            // root loads only a root-owned file that nobody else can write
+            $st = stat($sClass);
+            if (posix_geteuid() == 0 && ($st['uid'] != 0 || ($st['mode'] & 0022)))
+                throw new RuntimeException("$sClass is not root-owned or is writable by others");
+            require_once $sClass;
+        }
+        return new TlaniaNameMigration(be_migration_dir());
+    } catch (RuntimeException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: name migration statements unavailable: ".$e->getMessage()."\n");
+        return NULL;
+    }
+}
+
+// Output of the runner: failures to stderr as ERR, the rest as INFO
+function be_name_migration_say($sLevelTag, $s)
+{
+    if (preg_match('/^(FAIL|ROLLBACK) /', $s)) {
+        fwrite(STDERR, "ERR: $sLevelTag: names: $s\n");
+    } else {
+        print "INFO: $sLevelTag: names: $s\n";
+    }
+}
+
+/* Both names of a D7 table exist after loading an old-name backup over a Tlania system: the
+ * backup's dump recreated the old-name table, and the live tlaniapbx_x is the one it replaces
+ * (a backup taken with the new name would have dropped it with its own DROP TABLE). The live
+ * table is dropped only when it is strictly older than the restored one; otherwise (both came
+ * from the backup, or no creation time) the restore refuses and leaves both. */
+function be_name_migration_replace_stale($sLevelTag, PDO $conn, TlaniaNameMigration $m, $sDb)
+{
+    foreach ($m->statements('mariadb', $sDb) as $s) {
+        if (!$s['rename']) continue;
+        $sth = $conn->prepare('SELECT table_name, UNIX_TIMESTAMP(create_time) FROM information_schema.tables'
+            .' WHERE table_schema = ? AND table_name IN (?, ?)');
+        $sth->execute(array($sDb, $s['from'], $s['to']));
+        $times = array();
+        foreach ($sth->fetchAll(PDO::FETCH_NUM) as $r) $times[$r[0]] = $r[1];
+        if (count($times) < 2) continue;
+        $tOld = $times[$s['from']];
+        $tNew = $times[$s['to']];
+        if (is_null($tOld) || is_null($tNew) || !((float)$tNew < (float)$tOld)) {
+            fwrite(STDERR, "ERR: $sLevelTag: $sDb has both {$s['from']} and {$s['to']} and the restored one cannot be"
+                ." told apart by its creation time: nothing renamed, both kept\n");
+            return FALSE;
+        }
+        $conn->exec('DROP TABLE '.be_mysql_ident($sDb).'.'.be_mysql_ident($s['to']));
+        print "INFO: $sLevelTag: names: the live $sDb.{$s['to']} is replaced by the restored {$s['from']}\n";
+    }
+    return TRUE;
+}
+
+// Apply the MariaDB statements to the restored databases; FALSE when one fails
+function be_name_migration_mariadb($sLevelTag, $conn = NULL)
+{
+    $m = be_name_migration_load($sLevelTag);
+    if (is_null($m)) return FALSE;
+    $m->out = function ($s) use ($sLevelTag) { be_name_migration_say($sLevelTag, $s); };
+    try {
+        if (is_null($conn)) $conn = be_mysql_root_pdo();
+        foreach ($m->databases('mariadb') as $sDb) {
+            $sth = $conn->prepare('SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = ?');
+            $sth->execute(array($sDb));
+            if ((int)$sth->fetchColumn() == 0) continue;
+            if (!be_name_migration_replace_stale($sLevelTag, $conn, $m, $sDb)) return FALSE;
+            $sum = $m->runMariaDb($conn, $sDb);
+            if (!$sum['ok']) return FALSE;
+        }
+    } catch (Exception $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: names: ".$e->getMessage()."\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* Apply the SQLite statements to the restored files of a component that have statements
+ * (menu.db, acl.db). The files live in /var/www/db, writable by asterisk: the runner runs as
+ * asterisk, never as root. */
+function be_name_migration_sqlite($sLevelTag, array $backupComponent)
+{
+    $m = be_name_migration_load($sLevelTag);
+    if (is_null($m)) return FALSE;
+    $argv = array(PHP_BINARY, be_migration_dir().'/tlania-name-migration');
+    foreach ($backupComponent['components'] as $c) {
+        if ($c['type'] != 'sqlitedb' || !is_string($c['path'])) continue;
+        if (!in_array(basename($c['path']), $m->databases('sqlite'), TRUE) || !is_file($c['path'])) continue;
+        $argv[] = '--sqlite';
+        $argv[] = $c['path'];
+    }
+    if (count($argv) == 2) return TRUE;
+    $output = NULL;
+    $rc = be_run(be_asterisk_argv($argv), $output);
+    foreach ($output as $s) be_name_migration_say($sLevelTag, $s);
+    if ($rc != 0) fwrite(STDERR, "ERR: $sLevelTag: names: the SQLite statements failed (exit $rc)\n");
+    return $rc == 0;
+}
+
+/* /etc/asterisk of an old-name backup: the administrator's overrides are in the overrides file
+ * of the old name, Tlania includes extensions_override_tlaniapbx.conf. The
+ * content is carried to the new name when that file is absent or holds only comments; the old
+ * file stays (the restored extensions.conf may include it). Read and written as asterisk. */
+function be_name_migration_etc($sLevelTag, $sEtcDir)
+{
+    $sOld = $sEtcDir.'/extensions_override_issabelpbx.conf';
+    $sNew = $sEtcDir.'/extensions_override_tlaniapbx.conf';
+    if (!is_file($sOld) || is_link($sOld)) return TRUE;
+    $sContent = be_user_read('asterisk', $sOld);
+    if ($sContent === FALSE) {
+        fwrite(STDERR, "ERR: $sLevelTag: names: cannot read $sOld\n");
+        return FALSE;
+    }
+    $effective = function ($s) {
+        return trim(preg_replace('/^\s*(;.*)?$/m', '', $s)) !== '';
+    };
+    if (!$effective($sContent)) return TRUE;
+    $sCurrent = (file_exists($sNew) || is_link($sNew)) ? be_user_read('asterisk', $sNew) : '';
+    if ($sCurrent === FALSE) {
+        fwrite(STDERR, "ERR: $sLevelTag: names: cannot read $sNew\n");
+        return FALSE;
+    }
+    if ($sCurrent === $sContent) return TRUE;
+    if ($effective($sCurrent)) {
+        fwrite(STDERR, "WARN: $sLevelTag: names: $sOld and $sNew both hold overrides and differ;"
+            ." $sNew is kept, merge $sOld by hand\n");
+        return TRUE;
+    }
+    if (!be_asterisk_write($sNew, $sContent)) {
+        fwrite(STDERR, "ERR: $sLevelTag: names: cannot write $sNew\n");
+        return FALSE;
+    }
+    print "INFO: $sLevelTag: names: the dialplan overrides of $sOld are now in $sNew\n";
+    return TRUE;
+}
+
 function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     // asterisk debe detenerse para poder reemplazar astdb.sqlite3
@@ -2784,6 +2942,10 @@ function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 // Procesamiento personalizado después de restaurar las bases de datos de asterisk
 function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
+    /* An old-name backup's tables and rows: rename them right after the
+     * load, before retrieve_conf, module_admin and the settings update below read them (D45) */
+    $bNames = be_name_migration_mariadb($sLevelTag);
+
     $keysFromFPBX = array('AMPDBHOST', 'AMPDBUSER', 'AMPDBPASS', 'PRE_RELOAD',
         'AMPBIN', 'FOPRUN', 'POST_RELOAD', 'ASTETCDIR');
     $keysFromAsterisk = array('astlogdir');
@@ -2923,7 +3085,7 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     // Por último, reiniciar todo (amportal y su motor son propiedad de root)
     be_run(array('/usr/sbin/amportal', 'restart'), $output, array('stdout' => '/dev/null'));
 
-    return TRUE;
+    return $bNames;
 }
 
 /* Module directory of restored Asterisk configuration: both locations an older backup may carry
@@ -2938,6 +3100,11 @@ function be_asterisk_module_path_fix($s)
 // Procesamiento personalizado después de restaurar los archivos de configuración de asterisk
 function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir)
 {
+    // the name statements again (no-op unless something re-created an old name), then the
+    // overrides file of an old-name /etc/asterisk
+    $bNames = be_name_migration_mariadb($sLevelTag);
+    if (!be_name_migration_etc($sLevelTag, '/etc/asterisk')) $bNames = FALSE;
+
     /* Workaround for Elastix bug #164: the module directory of the backup may differ from this
      * system's (32/64-bit EL, /usr/lib64 on EL x86_64 vs /usr/lib on Debian). */
     $bModuleFix = TRUE;
@@ -3068,7 +3235,7 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
     }
 
 
-    return TRUE;
+    return $bNames;
 }
 
 function change_ami_password(&$content, $sNewPassword)
@@ -4135,7 +4302,9 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $adminpwd;
-    return be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
+    // D18 rows of the restored menu.db/acl.db (menu ids, Meet description) before the admin row
+    $bNames = be_name_migration_sqlite($sLevelTag, $backupComponent);
+    return be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd) && $bNames;
 }
 
 /* Credenciales web actuales del administrador de $sDb: array(md5_password, password_hash),

@@ -1,0 +1,426 @@
+<?php
+/*
+ * Restore of an Issabel 5 GUI backup (issabelbackup-*.tar, the shape of the T0.6 backup of the
+ * reference VM) on Tlania Debian (T18.4): the backup's members with EL paths land in the Debian
+ * paths of the platform layer, and the name migration statements of D7/D18 (the files of
+ * tlania-framework additionals/usr/share/tlania/migration, the same ones tlania-import runs) are
+ * applied after as_db is loaded, again after as_config_files, and on the restored menu.db/acl.db.
+ *
+ * Fixture: tests/fixtures/issabel5/make_backup.php builds a synthetic backup (no real data).
+ * Sections:
+ *   1 file names, platform targets and the restore of the EL members (no database needed)
+ *   2 menu.db/acl.db statements through action_runRestore of the synthetic tar
+ *   3 the /etc/asterisk overrides file (extensions_override_issabelpbx.conf)
+ *   4 MariaDB: as_db load + postrestore_as_db (statements before retrieve_conf), the stale live
+ *     table, the second run of postrestore_as_config_files, a Tlania backup left unchanged
+ *     (needs mariadbd, mariadb-install-db, the mariadb client and pdo_mysql; SKIP otherwise)
+ *   5 the real T0.6 backup when TLANIA_T06_DIR names its directory (SKIP otherwise, as in CI)
+ *
+ * Run: php tests/backup_issabel5_restore_test.php   (exit 1 when a check fails)
+ * Optional: BACKUPENGINE=/path/to/backupengine, TLANIA_MIGRATION_DIR=/path/to/migration,
+ *           TLANIA_T06_DIR=/path/to/t0-2026-11-20 (private copy; nothing of it is printed).
+ * runuser/setsid are stubs that run the command as the current user and log argv; systemctl is a
+ * stub. Scratch state lives in a private directory under the system temp dir, removed at the end.
+ */
+error_reporting(E_ALL);
+ini_set('display_errors', 'stderr');
+define('TLANIA_HELPER_NO_MAIN', TRUE);
+
+$REPO = dirname(__DIR__);
+$ENGINE = getenv('BACKUPENGINE') ?: "$REPO/setup/usr/share/tlania/privileged/backupengine";
+$MIGDIR = getenv('TLANIA_MIGRATION_DIR') ?: dirname($REPO).'/tlania-framework/additionals/usr/share/tlania/migration';
+require __DIR__.'/platform_fixture.php';
+$failures = 0;
+$skips = 0;
+
+function check($ok, $label)
+{
+    global $failures;
+    print ($ok ? 'PASS' : 'FAIL').": $label\n";
+    if (!$ok) $failures++;
+}
+
+function skip($label)
+{
+    global $skips;
+    print "SKIP: $label\n";
+    $skips++;
+}
+
+function rm_tree($d)
+{
+    if (is_link($d) || is_file($d)) { unlink($d); return; }
+    if (!is_dir($d)) return;
+    foreach (scandir($d) as $e) if ($e !== '.' && $e !== '..') rm_tree("$d/$e");
+    rmdir($d);
+}
+
+function run_argv(array $argv, $env = NULL)
+{
+    $p = proc_open($argv, array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, NULL, $env);
+    $out = stream_get_contents($pipes[1]);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return array(proc_close($p), $out, $err);
+}
+
+// Run $fn capturing stdout (INFO lines) and stderr (ERR/WARN lines written with fwrite(STDERR))
+function quiet($fn)
+{
+    ob_start();
+    $r = $fn();
+    $out = ob_get_clean();
+    return array($r, $out);
+}
+
+if (!is_file("$MIGDIR/statements.tsv")) {
+    print "FAIL: the migration statements are missing: expected the sibling checkout $MIGDIR (tlania-framework)\n";
+    exit(1);
+}
+if (!extension_loaded('pdo_sqlite')) {
+    print "SKIP: php pdo_sqlite not installed\n";
+    exit(0);
+}
+
+$SCRATCH = NULL;
+for ($i = 0; $i < 10 && is_null($SCRATCH); $i++) {
+    $d = sys_get_temp_dir().'/tlania-issabel5-restore-test.'.bin2hex(random_bytes(6));
+    if (@mkdir($d, 0700)) $SCRATCH = $d;
+}
+if (is_null($SCRATCH)) { fwrite(STDERR, "cannot create scratch directory\n"); exit(1); }
+$LIVE = NULL;
+register_shutdown_function(function () use (&$LIVE, $SCRATCH) {
+    if (is_resource($LIVE)) { proc_terminate($LIVE); proc_close($LIVE); }
+    rm_tree($SCRATCH);
+});
+
+// ---- stubs -------------------------------------------------------------------------------
+$stubDir = "$SCRATCH/stubs";
+mkdir($stubDir);
+$RUNLOG = "$SCRATCH/runuser.log";
+/* runuser: logs argv; when the command is retrieve_conf it also logs which settings tables exist
+ * at that moment (the order check of section 4) */
+file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf 'RUNUSER %s\\n' \"\$*\" >> '$RUNLOG'\n"
+    ."while [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\n"
+    ."case \"\$1\" in */retrieve_conf) [ -n \"\${STUB_TABLES_CMD:-}\" ] && printf 'TABLES-AT-RETRIEVE_CONF %s\\n' \"\$(eval \"\$STUB_TABLES_CMD\")\" >> '$RUNLOG'; exit 0;;\n"
+    ."  */module_admin) exit 0;; esac\nexec \"\$@\"\n");
+file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
+file_put_contents("$stubDir/systemctl", "#!/bin/bash\nprintf 'SYSTEMCTL %s\\n' \"\$*\" >> '$RUNLOG'\nexit 0\n");
+foreach (array('runuser', 'setsid', 'systemctl') as $c) chmod("$stubDir/$c", 0755);
+putenv('PATH='.$stubDir.':'.getenv('PATH'));
+
+// ---- the synthetic backup ------------------------------------------------------------------
+mkdir("$SCRATCH/backups", 0700);
+list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$REPO/tests/fixtures/issabel5/make_backup.php", "$SCRATCH/backups"));
+$TAR = trim($out);
+check($rc == 0 && is_file($TAR) && basename($TAR) === 'issabelbackup-20260101000000-t5.tar', 'the fixture script builds the synthetic Issabel 5 backup');
+$X = "$SCRATCH/x";
+mkdir($X, 0700);
+run_argv(array('tar', '-C', $X, '-xf', $TAR));
+$U = "$X/backup";
+
+// ---- the engine ------------------------------------------------------------------------------
+$ME = posix_getpwuid(posix_geteuid())['name'];
+$MYGROUP = posix_getgrgid(posix_getegid())['name'];
+$FAKE = "$SCRATCH/debroot";
+tp_load('debian13');
+ob_start();
+require $ENGINE;
+ob_end_clean();
+$GLOBALS['BE_MIGRATION_DIR'] = $MIGDIR;
+$GLOBALS['BE_RESTORE_USERS'] = array($ME);
+$GLOBALS['BE_SQL_USER'] = $ME;
+$GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+$GLOBALS['BE_SECRET_BASE'] = "$SCRATCH/secret";
+mkdir("$SCRATCH/secret", 0700);
+$hasNames = function_exists('be_name_migration_mariadb') && function_exists('be_name_migration_sqlite')
+    && function_exists('be_name_migration_etc');
+check($hasNames, 'backupengine has the name migration steps (be_name_migration_mariadb/_sqlite/_etc)');
+
+/* ==== 1. names, platform targets, EL members ===================================================== */
+print "# 1 file names and platform targets\n";
+check(be_is_valid_backup_filename('issabelbackup-20261120235100-t0.tar') && be_is_valid_backup_filename(basename($TAR))
+    && be_is_valid_backup_filename('tlaniabackup-20261120235100-ab.tar'),
+    'issabelbackup-*.tar (Issabel backups) and tlaniabackup-*.tar are accepted backup names');
+be_plan_platform();
+$plan = $GLOBALS['BACKUP_PLAN'];
+$sasl = array_values(array_filter($plan['email']['em_db']['components'], function ($c) { return $c['type'] == 'file'; }))[0];
+$spool = $plan['email']['em_mailbox']['components'][0];
+$lib = $plan['email']['em_mailbox']['components'][1];
+$tftp = $plan['endpoint']['ep_config_files']['components'][0];
+check($sasl['path'] === '/etc/sasldb2' && $sasl['restoreown'] === array('root', 'sasl') && basename($sasl['path']) === 'sasldb2',
+    'sasldb: the member sasldb2 of both EL locations (/etc/sasldb2 EL8, /etc/sasl2/sasldb2 EL10) restores to file.sasldb /etc/sasldb2 root:sasl');
+check($spool['parentdir'].'/'.$spool['dirname'] === '/var/spool/cyrus/mail' && $spool['archivedir'] === 'imap',
+    'mail spool: archive imap/ (EL /var/spool/imap) restores to dir.cyrus_partition /var/spool/cyrus/mail');
+check($lib['parentdir'].'/'.$lib['dirname'] === '/var/lib/cyrus/domain' && $lib['backupfile'] === 'var.lib.imap.tgz',
+    'Cyrus metadata: var.lib.imap.tgz (EL /var/lib/imap) restores to dir.cyrus_lib /var/lib/cyrus');
+check($tftp['parentdir'].'/'.$tftp['dirname'] === '/srv/tftp' && $tftp['archivedir'] === 'tftpboot',
+    'TFTP: archive tftpboot/ (EL /tftpboot) restores to dir.tftp_root /srv/tftp');
+
+// the members of the synthetic Issabel backup land in a Debian fake root
+foreach (array('etc', 'var/spool/cyrus/mail', 'var/lib/cyrus', 'srv/tftp') as $d) mkdir("$FAKE/$d", 0755, TRUE);
+$saslC = $sasl; $saslC['path'] = "$FAKE/etc/sasldb2"; unset($saslC['rootfiles']);
+$spoolC = $spool; $spoolC['parentdir'] = "$FAKE/var/spool/cyrus";
+$libC = $lib; $libC['parentdir'] = "$FAKE/var/lib/cyrus";
+$tftpC = $tftp; $tftpC['parentdir'] = "$FAKE/srv"; $tftpC['restoreown'] = array($ME, $MYGROUP);
+list($r, $o) = quiet(function () use ($saslC, $spoolC, $libC, $tftpC, $U) {
+    return array(restoreComponent_file('email/em_db', $saslC, $U), restoreComponent_dir('email/em_mailbox', $spoolC, $U),
+        restoreComponent_dir('email/em_mailbox', $libC, $U), restoreComponent_dir('endpoint/ep_config_files', $tftpC, $U));
+});
+clearstatcache();
+check($r === array(TRUE, TRUE, TRUE, TRUE), 'the EL members of the Issabel backup restore (sasldb2, imap/, domain/, tftpboot/)');
+check(is_file("$FAKE/etc/sasldb2") && (fileperms("$FAKE/etc/sasldb2") & 0777) === 0640, 'sasldb2 is written at the Debian path with mode 0640');
+check(is_file("$FAKE/var/spool/cyrus/mail/user/alice/1.") && !file_exists("$FAKE/var/spool/cyrus/mail/imap"),
+    'the imap/ tree lands in the Debian partition, without an imap/ level');
+check(is_file("$FAKE/var/lib/cyrus/domain/e/example.test/a/alice.sub"), 'the domain/ tree lands in /var/lib/cyrus');
+check(is_file("$FAKE/srv/tftp/SEP000000000001.cnf.xml") && !file_exists("$FAKE/tftpboot") && !file_exists("$FAKE/srv/tftp/tftpboot"),
+    'the tftpboot/ tree lands in /srv/tftp; no /tftpboot is created');
+
+/* ==== 2. menu.db/acl.db through the real restore of the tar =========================================== */
+print "# 2 SQLite statements on the restored menu.db/acl.db\n";
+$WWW = "$FAKE/var/www/db";
+mkdir($WWW, 0755, TRUE);
+$mp = &$GLOBALS['BACKUP_PLAN']['otros']['menus_permissions'];
+$savedMp = $mp;
+foreach ($mp['components'] as $i => $c) {
+    $mp['components'][$i]['path'] = "$WWW/".basename($c['path']);
+    $mp['components'][$i]['restoreown'] = array($ME, $MYGROUP);
+}
+unset($mp);
+$sq = function ($db, $sql) { $c = new PDO("sqlite:$db"); return $c->query($sql)->fetchAll(PDO::FETCH_NUM); };
+list($r, $o) = quiet(function () use ($TAR) {
+    return action_runRestore(array(array(array('--backupfile', basename($TAR)), array('--tmpdir', dirname($TAR)),
+        array('--components', 'menus_permissions')), array()));
+});
+check($r === TRUE, 'action_runRestore of issabelbackup-*.tar (menus_permissions) succeeds');
+check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT Name FROM menu WHERE id = 'meet'") === array(array('Tlania Meet')),
+    "Q2c on the restored menu.db: 'Issabel Meet' -> 'Tlania Meet'");
+check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT COUNT(*) FROM menu WHERE id = '_tlaniautils'") === array(array(1))
+    && $sq("$WWW/menu.db", 'SELECT COUNT(*) FROM menu') === array(array(3)), 'Q2a on the restored menu.db, row count kept (3)');
+check(is_file("$WWW/acl.db") && $sq("$WWW/acl.db", 'SELECT id, name, description FROM acl_resource ORDER BY id')
+    === array(array(1, 'extras', 'Extras'), array(85, 'meet', 'Tlania Meet'), array(86, '_tlaniautils', 'Utilities')),
+    'Q2d/Q2e on the restored acl.db: ids kept, names and description renamed');
+check(strpos(@file_get_contents($RUNLOG), "RUNUSER -u asterisk -- ".PHP_BINARY." $MIGDIR/tlania-name-migration --sqlite $WWW/menu.db --sqlite $WWW/acl.db") !== FALSE,
+    'the SQLite statements run as asterisk through tlania-name-migration, never as root');
+check(strpos($o, 'names: SUMMARY sqlite menu.db: applied 2') !== FALSE && strpos($o, 'names: SUMMARY sqlite acl.db: applied 2') !== FALSE,
+    'the restore output reports the applied statements');
+list($r, $o) = quiet(function () use ($TAR) {
+    return action_runRestore(array(array(array('--backupfile', basename($TAR)), array('--tmpdir', dirname($TAR)),
+        array('--components', 'menus_permissions')), array()));
+});
+check($r === TRUE && strpos($o, 'names: SUMMARY sqlite menu.db: applied 2') !== FALSE,
+    'a second restore of the same backup renames the freshly restored files again');
+$GLOBALS['BE_MIGRATION_DIR'] = "$SCRATCH/no-such-dir";
+list($r, $o) = quiet(function () { $c = $GLOBALS['BACKUP_PLAN']['otros']['menus_permissions']; return be_name_migration_sqlite('otros/menus_permissions', $c); });
+check($r === FALSE, 'without the statement files the SQLite step fails (ERR), it does not pass silently');
+$GLOBALS['BE_MIGRATION_DIR'] = $MIGDIR;
+
+/* ==== 3. /etc/asterisk overrides file ==================================================================== */
+print "# 3 extensions_override_issabelpbx.conf\n";
+$E = "$SCRATCH/etc-asterisk";
+mkdir($E, 0755);
+$old = "; overrides\n[from-internal-custom]\nexten => 7000,1,Playback(demo-congrats)\n";
+file_put_contents("$E/extensions_override_issabelpbx.conf", $old);
+list($r, $o) = quiet(function () use ($E) { return be_name_migration_etc('asterisk/as_config_files', $E); });
+check($r === TRUE && @file_get_contents("$E/extensions_override_tlaniapbx.conf") === $old && is_file("$E/extensions_override_issabelpbx.conf"),
+    'the overrides are carried to extensions_override_tlaniapbx.conf; the old file stays');
+file_put_contents("$E/extensions_override_tlaniapbx.conf", "; TlaniaPBX default: no overrides\n");
+list($r, $o) = quiet(function () use ($E) { return be_name_migration_etc('asterisk/as_config_files', $E); });
+check($r === TRUE && @file_get_contents("$E/extensions_override_tlaniapbx.conf") === $old, 'a new-name file with only comments is replaced');
+$mine = "[from-internal-custom]\nexten => 7002,1,Answer()\n";
+file_put_contents("$E/extensions_override_tlaniapbx.conf", $mine);
+list($r, $o) = quiet(function () use ($E) { return be_name_migration_etc('asterisk/as_config_files', $E); });
+check($r === TRUE && @file_get_contents("$E/extensions_override_tlaniapbx.conf") === $mine, 'different overrides under both names: the new file is kept (WARN)');
+unlink("$E/extensions_override_issabelpbx.conf");
+file_put_contents("$E/extensions_override_tlaniapbx.conf", $mine);
+list($r, $o) = quiet(function () use ($E) { return be_name_migration_etc('asterisk/as_config_files', $E); });
+check($r === TRUE && @file_get_contents("$E/extensions_override_tlaniapbx.conf") === $mine, 'a Tlania /etc/asterisk is left alone');
+
+/* ==== 4. MariaDB ==================================================================================== */
+print "# 4 MariaDB: as_db and as_config_files\n";
+$find = function ($names, $dirs) {
+    foreach ($names as $n) foreach ($dirs as $d) if (is_executable("$d/$n")) return "$d/$n";
+    return NULL;
+};
+$PATHS = array_merge(explode(':', getenv('PATH')), array('/usr/sbin', '/usr/libexec', '/usr/bin'));
+$MDB = $find(array('mariadbd'), $PATHS);
+$MDI = $find(array('mariadb-install-db'), $PATHS);
+$CLI = $find(array('mariadb', 'mysql'), $PATHS);
+$DBOK = $MDB && $MDI && $CLI && extension_loaded('pdo_mysql');
+$SOCK = "$SCRATCH/mdb/sock";
+$root = NULL;
+if (!$DBOK) {
+    skip('mariadbd, mariadb-install-db, the mariadb client or pdo_mysql not installed (MariaDB section)');
+} else {
+    mkdir("$SCRATCH/mdb", 0700);
+    run_argv(array($MDI, '--no-defaults', '--auth-root-authentication-method=normal', "--user=$ME", "--datadir=$SCRATCH/mdb/data"));
+    $LIVE = proc_open(array($MDB, '--no-defaults', "--user=$ME", "--datadir=$SCRATCH/mdb/data", "--socket=$SOCK",
+        '--skip-networking', "--pid-file=$SCRATCH/mdb/pid", "--log-error=$SCRATCH/mdb/err.log"),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pp);
+    for ($i = 0; $i < 150 && !file_exists($SOCK); $i++) usleep(200000);
+    try {
+        $root = new PDO("mysql:unix_socket=$SOCK", 'root', '');
+        $root->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    } catch (PDOException $e) {
+        $root = NULL;
+    }
+    check(!is_null($root), 'private MariaDB started');
+}
+
+/* Load the backup's as_db bundle the way the restore does (be_mysql_load_untrusted: restricted
+ * account, client as the unprivileged user) into the private server */
+function load_as_db($U)
+{
+    $bundle = $GLOBALS['BACKUP_PLAN']['asterisk']['as_db']['components'][0];
+    return quiet(function () use ($bundle, $U) { return restoreComponent_bundle('asterisk/as_db', $bundle, $U); });
+}
+function q1($sql)
+{
+    try {
+        return $GLOBALS['root']->query($sql)->fetchAll(PDO::FETCH_NUM);
+    } catch (PDOException $e) {
+        return array(array('ERROR: '.$e->getMessage()));
+    }
+}
+function tables($db) { return array_map(function ($r) { return $r[0]; }, q1("SELECT table_name FROM information_schema.tables WHERE table_schema = '$db' ORDER BY table_name")); }
+function fresh_dbs()
+{
+    $GLOBALS['root']->exec('DROP DATABASE IF EXISTS asterisk; DROP DATABASE IF EXISTS asteriskcdrdb');
+    $GLOBALS['root']->exec('CREATE DATABASE asterisk; CREATE DATABASE asteriskcdrdb');
+}
+
+if (!is_null($root)) {
+    $GLOBALS['rootconn'] = $root;
+    $GLOBALS['sMysqlRootPass'] = '';
+    $GLOBALS['mysqlSchemata'] = array('asterisk', 'asteriskcdrdb');
+    /* the client the restore runs (mysql, as the unprivileged user with the restore account) reaches
+     * the private server through this wrapper: the system option files name the default socket */
+    file_put_contents("$stubDir/mysql", "#!/bin/bash\nexec ".escapeshellarg($CLI).' --socket='.escapeshellarg($SOCK)." \"\$@\"\n");
+    chmod("$stubDir/mysql", 0755);
+    putenv('STUB_TABLES_CMD='.escapeshellarg($CLI)." --no-defaults -S ".escapeshellarg($SOCK)." -uroot -N -e \"SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'asterisk' AND table_name LIKE '%pbx_settings'\"");
+
+    // a live Tlania system: its own tlaniapbx_settings exists before the restore
+    fresh_dbs();
+    $root->exec("CREATE TABLE asterisk.tlaniapbx_settings (keyword varchar(50) NOT NULL PRIMARY KEY, value varchar(255)) ENGINE=InnoDB");
+    $root->exec("INSERT INTO asterisk.tlaniapbx_settings VALUES ('BRAND_TITLE', 'TlaniaPBX'), ('LIVE_ONLY', 'x')");
+    usleep(1200000);    // the restored table is created at least one second later
+    list($r, $o) = load_as_db($U);
+    check($r === TRUE && in_array('issabelpbx_settings', tables('asterisk')) && in_array('tlaniapbx_settings', tables('asterisk')),
+        'loading the Issabel dump over a Tlania system leaves both settings tables (the trap of T7.9)');
+    @unlink($RUNLOG);
+    $comp = $GLOBALS['BACKUP_PLAN']['asterisk']['as_db'];
+    list($r, $o) = quiet(function () use ($comp, $U) { return postrestore_as_db('asterisk/as_db', $comp, $U); });
+    $log = @file_get_contents($RUNLOG);
+    check($r === TRUE, 'postrestore_as_db succeeds');
+    check(strpos($o, 'names: the live asterisk.tlaniapbx_settings is replaced by the restored issabelpbx_settings') !== FALSE,
+        'the stale live tlaniapbx_settings is replaced by the restored table (strictly older creation time)');
+    check(preg_match('/^TABLES-AT-RETRIEVE_CONF tlaniapbx_settings$/m', $log) === 1,
+        'the statements ran before retrieve_conf: at that moment only tlaniapbx_settings exists');
+    check(tables('asterisk') === array('admin', 'notifications', 'tlaniapbx_log', 'tlaniapbx_settings', 'users'),
+        'after as_db: issabelpbx_settings/issabelpbx_log renamed, no table with the old name ('.implode(',', tables('asterisk')).')');
+    check(q1('SELECT COUNT(*) FROM asterisk.tlaniapbx_settings') === array(array(8))
+        && q1("SELECT COUNT(*) FROM asterisk.tlaniapbx_settings WHERE keyword = 'LIVE_ONLY'") === array(array(0)),
+        "tlaniapbx_settings holds the backup's 8 rows, none of the replaced live table");
+    check(q1("SELECT value FROM asterisk.tlaniapbx_settings WHERE keyword = 'BRAND_TLANIAPBX_ALT_LEFT'") === array(array('Example PBX'))
+        && q1("SELECT value FROM asterisk.tlaniapbx_settings WHERE keyword = 'BRAND_TITLE'") === array(array('TlaniaPBX'))
+        && q1("SELECT value FROM asterisk.tlaniapbx_settings WHERE keyword = 'MODULE_REPO'") === array(array(''))
+        && q1("SELECT value, options FROM asterisk.tlaniapbx_settings WHERE keyword = 'PHP_ERROR_HANDLER_OUTPUT'") === array(array('tlaniapbxlog', 'dbug,tlaniapbxlog,off')),
+        'D18 settings rows: keyword renamed with the administrator value, old defaults replaced');
+    check(q1('SELECT module, id FROM asterisk.notifications ORDER BY id') === array(array('tlaniapbx', 'NEWUPDATES'), array('retrieve_conf', 'SYMLINKNOTICE')),
+        'M6: notifications module renamed');
+    check(q1('SELECT COUNT(*) FROM asteriskcdrdb.cdr') === array(array(2)) && q1("SELECT dcontext FROM asteriskcdrdb.cdr WHERE uniqueid = '1767225600.1'") === array(array('issabel-test-echo')),
+        'CDR rows restored and kept as they are (call history)');
+    check(strpos($o, 'names: SUMMARY mariadb asterisk: applied ') !== FALSE && strpos($o, 'rows 8 = 8') !== FALSE,
+        'the restore output carries the per-statement verification (rows before = after)');
+
+    // as_config_files: the statements run again (here an old-name row re-appears in between)
+    $root->exec("INSERT INTO asterisk.notifications VALUES ('issabelpbx', 'NOEMAIL', 600, 'No email', '', '', 0, 1, 1767225602)");
+    if (file_exists('/etc/asterisk')) {
+        skip('/etc/asterisk exists on this host: postrestore_as_config_files is not run by the test');
+    } else {
+        $comp = $GLOBALS['BACKUP_PLAN']['asterisk']['as_config_files'];
+        list($r, $o) = quiet(function () use ($comp, $U) { return postrestore_as_config_files('asterisk/as_config_files', $comp, $U); });
+        check($r === TRUE && q1("SELECT COUNT(*) FROM asterisk.notifications WHERE module = 'issabelpbx'") === array(array(0))
+            && strpos($o, 'names: APPLY M6') !== FALSE, 'postrestore_as_config_files runs the statements again (M6 applied to the re-appeared row)');
+        list($r, $o) = quiet(function () use ($comp, $U) { return postrestore_as_config_files('asterisk/as_config_files', $comp, $U); });
+        check($r === TRUE && strpos($o, 'names: SUMMARY mariadb asterisk: applied 0,') !== FALSE, 'a further run applies 0 statements');
+    }
+
+    // both names restored from the backup (same load): refused, both kept
+    fresh_dbs();
+    list($r, $o) = load_as_db($U);
+    $root->exec('CREATE TABLE asterisk.tlaniapbx_settings LIKE asterisk.issabelpbx_settings');
+    list($r, $o) = quiet(function () { return be_name_migration_mariadb('asterisk/as_db'); });
+    check($r === FALSE && in_array('issabelpbx_settings', tables('asterisk')) && in_array('tlaniapbx_settings', tables('asterisk')),
+        'both names created by the same restore: refused (FALSE), both tables kept');
+
+    // previous accepted behaviour: a Tlania backup (new names) restores unchanged
+    fresh_dbs();
+    $TL = "$SCRATCH/tlania-backup";
+    mkdir("$TL/db/mysqldb_asterisk", 0700, TRUE);
+    file_put_contents("$TL/db/mysqldb_asterisk/asterisk.sql", strtr(file_get_contents("$REPO/tests/fixtures/issabel5/asterisk.sql"), array(
+        'issabelpbx_settings' => 'tlaniapbx_settings', 'issabelpbx_log' => 'tlaniapbx_log', "'issabelpbx'" => "'tlaniapbx'",
+        'BRAND_ISSABELPBX_ALT_LEFT' => 'BRAND_TLANIAPBX_ALT_LEFT', 'DIE_ISSABELPBX_VERBOSE' => 'DIE_TLANIAPBX_VERBOSE',
+        'VIEW_ISSABELPBX' => 'VIEW_TLANIAPBX', "'IssabelPBX'" => "'TlaniaPBX'", 'issabelpbx.php' => 'tlaniapbx.php',
+        "'http://cloud.issabel.org,http://cloud2.issabel.org'" => "''", 'issabelpbxlog' => 'tlaniapbxlog')));
+    file_put_contents("$TL/db/mysqldb_asterisk/asteriskcdrdb.sql", file_get_contents("$REPO/tests/fixtures/issabel5/asteriskcdrdb.sql"));
+    mkdir("$TL/backup", 0700);
+    run_argv(array('tar', '-C', "$TL/db", '-czf', "$TL/backup/mysqldb_asterisk.tgz", 'mysqldb_asterisk'));
+    list($r, $o) = load_as_db("$TL/backup");
+    $digest = function () {
+        $s = '';
+        foreach (array('asterisk', 'asteriskcdrdb') as $db) foreach (tables($db) as $t)
+            $s .= "$db.$t ".json_encode(q1("SELECT * FROM `$db`.`$t` ORDER BY 1, 2"))."\n";
+        return $s;
+    };
+    $before = $digest();
+    $comp = $GLOBALS['BACKUP_PLAN']['asterisk']['as_db'];
+    list($r, $o) = quiet(function () use ($comp, $TL) { return postrestore_as_db('asterisk/as_db', $comp, "$TL/backup"); });
+    check($r === TRUE && $digest() === $before && strpos($o, 'names: SUMMARY mariadb asterisk: applied 0,') !== FALSE
+        && strpos($o, 'is replaced by') === FALSE, 'a Tlania backup: postrestore_as_db changes no row and drops nothing (0 applied)');
+
+    $GLOBALS['BE_MIGRATION_DIR'] = "$SCRATCH/no-such-dir";
+    list($r, $o) = quiet(function () { return be_name_migration_mariadb('asterisk/as_db'); });
+    check($r === FALSE, 'without the statement files the MariaDB step fails (ERR)');
+    $GLOBALS['BE_MIGRATION_DIR'] = $MIGDIR;
+}
+
+/* ==== 5. the real T0.6 backup ========================================================================== */
+print "# 5 real Issabel backup (TLANIA_T06_DIR)\n";
+$T06 = getenv('TLANIA_T06_DIR');
+$real = ($T06 !== FALSE && $T06 !== '') ? glob(rtrim($T06, '/').'/issabelbackup-*.tar') : array();
+if (count($real) != 1) {
+    skip('TLANIA_T06_DIR not set or without one issabelbackup-*.tar (the real backup never lives in the repository)');
+} elseif (is_null($root)) {
+    skip('the real backup needs the MariaDB section');
+} else {
+    $RX = "$SCRATCH/real";
+    mkdir($RX, 0700);
+    run_argv(array('tar', '-C', $RX, '-xf', $real[0], 'backup/mysqldb_asterisk.tgz', 'backup/menu.db', 'backup/acl.db'));
+    fresh_dbs();
+    list($r, $o) = load_as_db("$RX/backup");
+    $rows0 = q1('SELECT COUNT(*) FROM asterisk.issabelpbx_settings');
+    list($r1, $o1) = quiet(function () { return be_name_migration_mariadb('asterisk/as_db'); });
+    list($r2, $o2) = quiet(function () { return be_name_migration_mariadb('asterisk/as_db'); });
+    check($r === TRUE && $r1 === TRUE && q1('SELECT COUNT(*) FROM asterisk.tlaniapbx_settings') === $rows0,
+        'real backup: as_db loads and the statements apply; tlaniapbx_settings keeps its '.$rows0[0][0].' rows');
+    check(count(preg_grep('/issabel/i', tables('asterisk'))) == 0, 'real backup: no table name with the old name');
+    check($r2 === TRUE && strpos($o2, 'SUMMARY mariadb asterisk: applied 0,') !== FALSE, 'real backup: the second run applies 0');
+    require_once "$MIGDIR/TlaniaNameMigration.class.php";
+    $mm = new TlaniaNameMigration($MIGDIR);
+    $un = 0;
+    foreach (array('asterisk', 'asteriskcdrdb') as $db) foreach ($mm->scan($root, 'mariadb', $db) as $f) $un += $f['unclassified'];
+    foreach (array('menu.db', 'acl.db') as $f) {
+        copy("$RX/backup/$f", "$RX/$f");
+        $c = new PDO("sqlite:$RX/$f");
+        $mm->out = function ($s) { };
+        $sum = $mm->runSqlite($c, $f);
+        foreach ($mm->scan($c, 'sqlite', $f) as $x) $un += $x['unclassified'];
+        check($sum['ok'], "real backup: SQLite statements on $f");
+    }
+    check($un === 0, "real backup: the leftover scan finds 0 unclassified matches (asterisk, asteriskcdrdb, menu.db, acl.db): $un");
+}
+
+print ($failures ? "FAILED: $failures check(s)" : 'OK').($skips ? ", $skips section(s) skipped" : '')."\n";
+exit($failures ? 1 : 0);
