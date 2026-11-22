@@ -1,144 +1,246 @@
 #!/bin/bash
-# Comprobaciones estáticas de empaquetado de tlania-system en EL10 (AlmaLinux 10, dnf, systemd).
-# Uso: bash tests/packaging_test.sh   (desde cualquier lugar; termina con 1 ante cualquier FAIL)
+# shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text (and the variables and functions it names) later, in eval
+# Built .deb of tlania-system (R2-R9; T15.4d): control fields, contents, modes and maintainer
+# scripts read with dpkg-deb from the package itself (no spec parsing); the postinst and postrm
+# run on a fake root (genconf_parameters seed, automatic_backup.cron rewrite, purge of
+# generated files only, restore points kept, links never followed); then the static checks of
+# the installer, the privileged helpers and the modules.
+# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
+#   TLANIA_DEB_DIR=<dir with the .deb> bash tests/packaging_test.sh
 set -u
+top=$(cd "$(dirname "$0")/.." && pwd)
+pass=0; fail=0
+ok()  { pass=$((pass + 1)); echo "PASS: $*"; }
+bad() { fail=$((fail + 1)); echo "FAIL: $*"; }
+check() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else bad "$1"; fi; }
+finish() { echo "tests: pass=$pass fail=$fail"; [ "$fail" -eq 0 ]; exit $?; }
 
-REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SPEC=$REPO/tlania-system.spec
-INSTALLER=$REPO/setup/installer.php
-PRIV=$REPO/setup/usr/share/tlania/privileged
+P=tlania-system
+INSTALLER=$top/setup/installer.php
+PRIV=$top/setup/usr/share/tlania/privileged
+MOD=$top/modules
+[ -n "${TLANIA_DEB_DIR:-}" ] || { bad "TLANIA_DEB_DIR names the directory of the built packages"; finish; }
+ver=$(dpkg-parsechangelog -l "$top/debian/changelog" -S Version 2>/dev/null)
+deb=$TLANIA_DEB_DIR/${P}_${ver}_all.deb
+[ -f "$deb" ] || { bad "built package $(basename "$deb") in $TLANIA_DEB_DIR"; finish; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+dpkg-deb -c "$deb" | awk '{ print $1, $2, $6 }' | sed 's| \./| /|' > "$T/list"
+dpkg-deb -e "$deb" "$T/ctl"
+dpkg-deb -x "$deb" "$T/root"
+has()   { awk '{ print $3 }' "$T/list" | grep -qx "$1"; }
+mode()  { awk -v p="$1" '$3 == p { print $1 }' "$T/list"; }
+field() { dpkg-deb -f "$deb" "$1"; }
+inst=/usr/share/tlania/module_installer/$P
 
-fails=0
-pass() { echo "PASS: $*"; }
-fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
-# check "descripción" comando...: PASS cuando el comando tiene éxito
-check() { local d=$1; shift; if "$@" >/dev/null 2>&1; then pass "$d"; else fail "$d"; fi; }
-# refute "descripción" comando...: PASS cuando el comando falla (patrón ausente)
-refute() { local d=$1; shift; if "$@" >/dev/null 2>&1; then fail "$d"; else pass "$d"; fi; }
-
-# Spec sin %changelog (el historial puede mencionar cosas eliminadas).
-BODY=$(mktemp)
-trap 'rm -f "$BODY"' EXIT
-sed '/^%changelog/,$d' "$SPEC" > "$BODY"
-# Solo la sección %files.
-FILES=$(sed -n '/^%files/,/^%changelog/p' "$SPEC")
-# Solo la sección %post.
-POST=$(sed -n '/^%post$/,/^%\(preun\|postun\|files\|clean\)/p' "$SPEC")
-DEPRE='^(Requires|Recommends|Suggests)(\([a-z,]+\))?:[[:space:]]*'
-
-# --- spec: dependencies ---
-refute "spec: no file requires on /bin, /sbin, /usr/bin or /usr/sbin paths" \
-    grep -Eq '^(Requires|Requires\([a-z,]+\)):[[:space:]]*/(usr/)?(s?bin)/' "$BODY"
-for pkg in yum dhcp dhcp-server chkconfig net-tools dahdi wanpipe openfire hylafax; do
-    refute "spec: no Requires on $pkg" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
+# --- control fields (D24, R1-R3) ---
+check "version continues the RPM line (5.0.0-28 -> 5.0.0.29 or later)" 'dpkg --compare-versions "$ver" ge 5.0.0.29'
+check "changelog distribution trixie" '[ "$(dpkg-parsechangelog -l "$top/debian/changelog" -S Distribution)" = trixie ]'
+check "source format 3.0 (native)" '[ "$(cat "$top/debian/source/format")" = "3.0 (native)" ]'
+check "Architecture: all" '[ "$(field Architecture)" = all ]'
+check "Section: admin" '[ "$(field Section)" = admin ]'
+dep=$(field Depends); rec=$(field Recommends)
+for p in tlania-framework tlania-config-helpers php-cli php8.4-cli php8.4-sqlite3 php-pear php8.4-soap \
+         dmsetup procps iproute2 network-manager kea-dhcp4-server iputils-ping gawk chrony at hdparm \
+         lshw mariadb-client sasl2-bin; do
+    check "Depends names $p" 'tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
 done
-# tampoco dependencias débiles de paquetes solo de el8: dnf trae sus builds de el8,
-# cuya clave SHA1 EL10 rechaza
-for pkg in dahdi dahdi-tools wanpipe openfire hylafax tlania-fax tlania-agenda php-simplepie; do
-    refute "spec: no Requires/Recommends on el8-only $pkg" \
-        grep -Eq "^(Requires|Recommends)(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
+check "tlania-framework (>= 5.0.0.32): ships /usr/share/tlania/migration and tlania-import" \
+    'grep -q "tlania-framework (>= 5.0.0.32)" <<< "$dep"'
+for p in postfix cyrus-imapd tlania-email-admin; do
+    check "$p is a Recommends, not a Depends" \
+        'tr "," "\n" <<< "$rec" | grep -qE "^ *$p( |\$)" && ! tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
 done
-for pkg in kea NetworkManager iproute chrony at hdparm lshw util-linux procps-ng hostname systemd \
-           cyrus-sasl dnf dnf-plugins-core coreutils tar rpm php-cli php-soap; do
-    check "spec: requires $pkg" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
+check "Suggests libphp-simplepie (php-simplepie is not in Debian)" '[ "$(field Suggests)" = libphp-simplepie ]'
+for p in rpm dnf dnf-plugins-core policycoreutils php-pecl-imap php8.4-imap php-imap yum chkconfig \
+         net-tools dahdi wanpipe openfire hylafax tar hostname coreutils util-linux; do
+    check "no relation names $p" '! { field Depends; field Recommends; field Suggests; } | tr "," "\n" | grep -qE "^ *$p( |\$)"'
 done
-for pkg in postfix php-pecl-imap cyrus-imapd tlania-email_admin; do
-    check "spec: $pkg is a Recommends" grep -Eq "^Recommends:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
-    refute "spec: $pkg is not a hard Requires" grep -Eq "^Requires(\([a-z,]+\))?:[[:space:]]*$pkg([[:space:]]|$)" "$BODY"
+check "R3: no Provides/Replaces/Breaks/Conflicts" '[ -z "$(for f in Provides Replaces Breaks Conflicts; do field $f; done)" ]'
+check "R3: no relation names issabel or elastix" '! { field Depends; field Recommends; field Suggests; } | grep -qiE "issabel|elastix"'
+
+# --- contents (R5, R7, R9, D25) ---
+for d in "$MOD"/*/; do
+    m=$(basename "$d")
+    check "ships module $m" 'has /var/www/html/modules/$m/'
 done
-refute "spec: no php-imap (not on EL10)" grep -Eq "${DEPRE}php-imap([[:space:]]|$)" "$BODY"
+check "does not ship the userlist module (tlania-framework's)" '! has /var/www/html/modules/userlist/'
+check "ships libs/paloSantoNetwork.class.php 0644" '[ "$(mode /var/www/html/libs/paloSantoNetwork.class.php)" = -rw-r--r-- ]'
+for h in "$PRIV"/*; do
+    n=$(basename "$h")
+    check "privileged helper $n 0755" '[ "$(mode /usr/share/tlania/privileged/$n)" = -rwxr-xr-x ]'
+done
+for h in "$top"/setup/usr/sbin/*; do
+    n=$(basename "$h")
+    check "/usr/sbin/$n 0755" '[ "$(mode /usr/sbin/$n)" = -rwxr-xr-x ]'
+done
+check "automatic_backup.php is not shipped (cron runs the root-owned backupengine)" '! awk "{print \$3}" "$T/list" | grep -q automatic_backup.php'
+check "/var/lib/tlania/backupengine shipped as a directory" 'has /var/lib/tlania/backupengine/'
+check "nothing under /var/www/backup or /etc/dahdi in the archive" '! awk "{print \$3}" "$T/list" | grep -qE "^/(var/www/backup|etc/dahdi)/"'
+check "installer directory without version: menu.xml, module.conf, setup/db/db.info" \
+    'has "$inst/menu.xml" && has "$inst/module.conf" && has "$inst/setup/db/db.info"'
+check "no installer.php shipped (installer=none)" '! awk "{print \$3}" "$T/list" | grep -q "installer\.php$"'
+mc=$T/root$inst/module.conf
+check "module.conf: menu_remove=system" 'grep -qx "menu_remove=system" "$mc"'
+check "module.conf: db=setup/db, installer=none" 'grep -qx "db=setup/db" "$mc" && grep -qx "installer=none" "$mc"'
+check "db.info: acl.db is never deleted (deletable = no)" \
+    'awk "/^\[acl\]/{a=1;next} /^\[/{a=0} a" "$T/root$inst/setup/db/db.info" | grep -qE "^deletable *= *no"'
+check "R9: nothing under /usr/local, /tftpboot or /etc/init.d" '! awk "{print \$3}" "$T/list" | grep -qE "^/(usr/local|tftpboot|etc/init\.d)(/|$)"'
+check "every file root:root in the archive (R7)" '! awk "\$2 != \"root/root\"" "$T/list" | grep -q .'
+check "no world-writable file" '! awk "\$1 ~ /^-.......w/" "$T/list" | grep -q .'
+check "no executable file under /var/www" '! awk "\$1 ~ /^-..x/ && \$3 ~ /^\/var\/www\//" "$T/list" | grep -q .'
+check "no conffile" '[ ! -s "$T/ctl/conffiles" ]'
+check "copyright: DEP-5 with every component of THIRD_PARTY.md" \
+    'c=$T/root/usr/share/doc/$P/copyright; grep -q "^Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/" $c && for f in 2_jquery.flot.js 4_raphael-2.1.4.min.js 5_justgage-1.1.0.min.js jquery-filestyle.min.js jquery1.facebox.js jquery2.javascript.js; do grep -q "$f" $c || exit 1; done'
 
-# --- spec: SysV, servicio, chown, /tmp ---
-refute "spec: no /etc/init.d" grep -q 'init\.d' "$BODY"
-refute "spec: no chkconfig" grep -q 'chkconfig' "$BODY"
-refute "spec: no 'service' command" grep -Eq '(^|[;&|`[:space:]])(/sbin/)?service[[:space:]]+[a-z]' "$BODY"
-refute "spec: no openfire handling" grep -Eqi '^[^#]*openfire' "$BODY"
-refute "spec: no chown -R" grep -Eq 'chown[[:space:]]+(-[a-zA-Z]*R|.*[[:space:]]-R)' "$BODY"
-refute "spec: no chown user.group syntax" grep -Eq 'chown[[:space:]].*asterisk\.asterisk' "$BODY"
-refute "spec: no /tmp/ paths" grep -q '/tmp/' "$BODY"
-refute "spec: no new_module" grep -q 'new_module' "$BODY"
-check "spec: %pre queryformat is escaped" grep -q "queryformat='%%{VERSION}-%%{RELEASE}'" "$BODY"
-refute "spec: no unescaped queryformat" grep -q "queryformat='%{VERSION}" "$BODY"
-check "spec: %post merges menus" grep -q 'tlania-menumerge' <<<"$POST"
-check "spec: %post installs databases with tlania-dbprocess" grep -q 'tlania-dbprocess "install"' <<<"$POST"
-check "spec: %post updates databases with tlania-dbprocess" grep -q 'tlania-dbprocess "update"' <<<"$POST"
-refute "spec: %post runs no PHP installer as root" grep -Eq '^[^#]*php[[:space:]]+[^ ]*installer\.php' <<<"$POST"
-check "spec: genconf_parameters is only written when absent" \
-    grep -Eq '\[ (! -e|! -f) /etc/dahdi/genconf_parameters \]' <<<"$POST"
-refute "spec: genconf_parameters is not overwritten when present" \
-    grep -Eq 'if \[ -f /etc/dahdi/genconf_parameters \]' <<<"$POST"
+# --- maintainer scripts (R4-R8) ---
+check "no preinst" '[ ! -e "$T/ctl/preinst" ]'
+for s in postinst postrm; do
+    check "$s: shellcheck -s sh clean" 'shellcheck -s sh "$T/ctl/$s"'
+    check "$s: never runs the menu/DB tools (R5)" '! grep -qE "tlania-(menumerge|menuremove|dbprocess)|installer\.php" "$T/ctl/$s"'
+    check "$s: no secret in argv, no mysql client (root-safety 2, 5)" '! grep -qE "mysql|mariadb" "$T/ctl/$s"'
+    check "$s: no lock in /run/lock (root-safety 3)" '! grep -q /run/lock "$T/ctl/$s"'
+    check "$s: never writes, deletes or chowns inside /var/www (asterisk-owned; root-safety 1)" \
+        '! grep -v "^ *#" "$T/ctl/$s" | grep -qE "(rm|chown|chmod|sqlite3|install|mv|cp|touch|>) .*/var/www"'
+done
+check "postinst handles configure, triggered and abort-* (R4)" \
+    'grep -q "abort-upgrade|abort-remove|abort-deconfigure|triggered)" "$T/ctl/postinst"'
+check "postrm handles every case of \$1 (R4)" \
+    'grep -q "remove|upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)" "$T/ctl/postrm"'
+check "postrm purge files the purge request and activates the trigger" \
+    'grep -q "$P.purge" "$T/ctl/postrm" && grep -q "dpkg-trigger --no-await /usr/share/tlania/module_installer" "$T/ctl/postrm"'
+check "postrm never deletes the backups or restore points recursively" '! grep -qE "rm -[a-z]*r" "$T/ctl/postrm"'
 
-# --- spec: %files ---
-refute "%files: does not claim /var/www/html/*" grep -Eq '^(%\{_localstatedir\}|/var)/www/html/\*' <<<"$FILES"
-refute "%files: does not claim /var/www/html/modules as a directory" \
-    grep -Eq '^(%dir[[:space:]]+)?(%attr\([^)]*\)[[:space:]]+)?/var/www/html/modules/?$' <<<"$FILES"
-refute "%files: does not claim /var/www/html/libs as a directory" \
-    grep -Eq '^(%dir[[:space:]]+)?(%attr\([^)]*\)[[:space:]]+)?/var/www/html/libs/?$' <<<"$FILES"
-refute "%files: does not claim /var/www/backup as a directory" \
-    grep -Eq '^(%dir[[:space:]]+)?(%attr\([^)]*\)[[:space:]]+)?/var/www/backup/?$' <<<"$FILES"
-check "%files: lists this package's modules" grep -Eq '^/var/www/html/modules/\*' <<<"$FILES"
-check "%files: lists paloSantoNetwork.class.php" grep -q '/var/www/html/libs/paloSantoNetwork.class.php' <<<"$FILES"
-check "%files: privileged helpers are 0755 root:root" \
-    grep -Eq '^%attr\(0?755, *root, *root\) /usr/share/tlania/privileged/\*' <<<"$FILES"
-refute "%files: module code is not owned by asterisk" grep -Eq 'asterisk.*/var/www/html/modules' <<<"$FILES"
-refute "spec: does not create /etc/dahdi in the payload" grep -Eq '(BUILD_ROOT|buildroot\})/etc/dahdi' "$BODY"
+# fake root: maintainer scripts with every absolute path moved under $r and a dpkg-statoverride
+# stub that records its calls (state file: one "user group mode path" line per override)
+mkdir -p "$T/bin"
+cat > "$T/bin/dpkg-statoverride" <<'EOS'
+#!/bin/sh
+st=$STATOVERRIDE_DB; touch "$st"
+case "$1" in
+    --list) grep -q " $2\$" "$st" && grep " $2\$" "$st" ;;
+    --update) shift; shift; echo "$1 $2 $3 $4" >> "$st"; chmod "$3" "$4" 2>/dev/null; exit 0 ;;
+    --remove) grep -v " $2\$" "$st" > "$st.n"; mv "$st.n" "$st" ;;
+esac
+EOS
+chmod 0755 "$T/bin/dpkg-statoverride"
+relocate() { # <script> <root>
+    sed -n '1,/^#DEBHELPER#/p' "$T/ctl/$1" | sed \
+        -e "s|/var/lib/tlania|$2/var/lib/tlania|g" -e "s|/etc/dahdi|$2/etc/dahdi|g" \
+        -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" \
+        -e "s|\([ -]\)/var/www/backup\([ \"]\)|\1$2/var/www/backup\2|g" -e 's|command -v dpkg-trigger|false|'
+}
+mkroot() { # <name> -> root path
+    local r=$T/fake-$1
+    mkdir -p "$r/var/lib/tlania/backupengine" "$r/var/lib/tlania/modules" "$r/etc/cron.d" "$r/etc/cron.daily" "$r/var/www/backup"
+    relocate postinst "$r" > "$r/postinst"; relocate postrm "$r" > "$r/postrm"
+    echo "$r"
+}
+run() { # <root> <script> <args...>
+    local r=$1 s=$2; shift 2
+    PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride sh "$r/$s" "$@" 2>"$r/$s.err"
+}
+seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
-# --- installer.php ---
-refute "installer: no shell execution functions" \
-    grep -Eq '(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\(|`' "$INSTALLER"
-refute "installer: no /tmp paths" grep -q '/tmp' "$INSTALLER"
-check "installer: refuses to run as root" grep -q 'posix_geteuid' "$INSTALLER"
-check "installer: php -l" php -l "$INSTALLER"
+# first install with /etc/dahdi present: seed written, override 0700 added
+r=$(mkroot first); mkdir -p "$r/etc/dahdi"; chmod 0755 "$r/var/lib/tlania/backupengine"
+run "$r" postinst configure ""; rc=$?
+check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
+check "first install: genconf_parameters seeded (oslec)" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
+check "first install: statoverride root root 0700 on the restore point directory" \
+    'grep -qx "root root 0700 $r/var/lib/tlania/backupengine" "$r/statoverride" && [ "$(stat -c %a "$r/var/lib/tlania/backupengine")" = 700 ]'
+run "$r" postinst configure 5.0.0.29
+check "configure again: an administrator's override is kept (one line)" '[ "$(wc -l < "$r/statoverride")" = 1 ]'
 
-# --- helpers privilegiados de esta unidad ---
+# first install without /etc/dahdi: nothing created; existing file or link: kept
+r=$(mkroot nodahdi); run "$r" postinst configure ""
+check "first install without /etc/dahdi: /etc/dahdi not created" '[ ! -e "$r/etc/dahdi" ]'
+r=$(mkroot admin); mkdir -p "$r/etc/dahdi"; echo "echo_can mg2" > "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure ""
+check "first install: an existing genconf_parameters is kept" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "echo_can mg2" ]'
+r=$(mkroot link); mkdir -p "$r/etc/dahdi" "$r/victim"; ln -s "$r/victim/x" "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure ""
+check "first install: a dangling genconf_parameters link is not followed" '[ ! -e "$r/victim/x" ]'
+r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.29
+check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
+
+# automatic_backup.cron rewrite (kept from the RPM %post)
+r=$(mkroot cron)
+printf '%s\n' "59 23 * * * root /usr/bin/php -q /var/www/backup/automatic_backup.php" > "$r/etc/cron.d/automatic_backup.cron"
+run "$r" postinst configure 5.0.0.29
+check "postinst rewrites the old cron line to the root-owned backupengine (same schedule)" \
+    '[ "$(cat "$r/etc/cron.d/automatic_backup.cron")" = "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" ]'
+r=$(mkroot cronlink); mkdir -p "$r/victim"
+printf '%s\n' "x /var/www/backup/automatic_backup.php" > "$r/victim/f"; ln -s "$r/victim/f" "$r/etc/cron.d/automatic_backup.cron"
+run "$r" postinst configure 5.0.0.29
+check "postinst does not edit through a link named automatic_backup.cron" '[ "$(cat "$r/victim/f")" = "x /var/www/backup/automatic_backup.php" ]'
+
+# purge: generated files go, user data stays
+purge_case() { # <name> <genconf content> <restore point: 0|1>
+    local r; r=$(mkroot "$1"); mkdir -p "$r/etc/dahdi"
+    printf '%s\n' "$2" > "$r/etc/dahdi/genconf_parameters"
+    echo "root root 0700 $r/var/lib/tlania/backupengine" > "$r/statoverride"
+    [ "$3" = 1 ] && mkdir "$r/var/lib/tlania/backupengine/rp1"
+    : > "$r/var/www/backup/back.tar"
+    for c in etc/cron.d/automatic_backup.cron etc/cron.daily/rm_recordings etc/cron.daily/rm_backups etc/cron.daily/rm_faxes; do
+        : > "$r/$c"
+    done
+    run "$r" postrm purge || echo "rc!=0"
+    echo "$r"
+}
+r=$(purge_case seeded "$seed" 0 | tail -1)
+check "purge: generated cron files deleted" \
+    '[ ! -e "$r/etc/cron.d/automatic_backup.cron" ] && [ ! -e "$r/etc/cron.daily/rm_recordings" ] && [ ! -e "$r/etc/cron.daily/rm_backups" ] && [ ! -e "$r/etc/cron.daily/rm_faxes" ]'
+check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
+check "purge: statoverride removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
+check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'
+check "purge: purge request written" '[ -f "$r/var/lib/tlania/modules/$P.purge" ]'
+r=$(purge_case changed "echo_can mg2" 1 | tail -1)
+check "purge: a changed genconf_parameters is kept" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "echo_can mg2" ]'
+check "purge: restore points kept, and said" '[ -d "$r/var/lib/tlania/backupengine/rp1" ] && grep -q "restore points kept in" "$r/postrm.err"'
+for a in remove upgrade; do
+    r=$(mkroot "post$a"); : > "$r/etc/cron.daily/rm_backups"; mkdir "$r/var/lib/tlania/backupengine/rp1"
+    run "$r" postrm $a
+    check "postrm $a: nothing deleted" '[ -e "$r/etc/cron.daily/rm_backups" ] && [ -d "$r/var/lib/tlania/backupengine/rp1" ] && [ ! -e "$r/var/lib/tlania/modules/$P.purge" ]'
+done
+
+# --- installer.php (kept in the repository, not shipped) ---
+check "installer: no shell execution functions" \
+    '! grep -Eq "(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\(|\`" "$INSTALLER"'
+check "installer: no /tmp paths" '! grep -q /tmp "$INSTALLER"'
+check "installer: refuses to run as root" 'grep -q posix_geteuid "$INSTALLER"'
+check "installer: php -l" 'php -l "$INSTALLER"'
+
+# --- privileged helpers of this unit ---
 for h in dateconfig rchkconfig tlania_apt betachannel; do
-    check "$h: php -l" php -l -d error_reporting=E_ALL "$PRIV/$h"
-    refute "$h: no shell-string execution" \
-        grep -Eq '(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen)[[:space:]]*\(|`' "$PRIV/$h"
+    check "$h: php -l" 'php -l -d error_reporting=E_ALL "$PRIV/$h"'
+    check "$h: no shell-string execution" \
+        '! grep -Eq "(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen)[[:space:]]*\(|\`" "$PRIV/$h"'
 done
-refute "dateconfig: no /etc/sysconfig/clock" grep -q '/etc/sysconfig/clock' "$PRIV/dateconfig"
-refute "dateconfig: no date -s" grep -Eq '/bin/date' "$PRIV/dateconfig"
-check "dateconfig: uses timedatectl" grep -q '/usr/bin/timedatectl' "$PRIV/dateconfig"
-refute "rchkconfig: no chkconfig binary" grep -q '/sbin/chkconfig' "$PRIV/rchkconfig"
-check "rchkconfig: uses systemctl" grep -q '/usr/bin/systemctl' "$PRIV/rchkconfig"
+check "dateconfig: no /etc/sysconfig/clock" '! grep -q /etc/sysconfig/clock "$PRIV/dateconfig"'
+check "dateconfig: no date -s" '! grep -Eq /bin/date "$PRIV/dateconfig"'
+check "dateconfig: uses timedatectl" 'grep -q /usr/bin/timedatectl "$PRIV/dateconfig"'
+check "rchkconfig: no chkconfig binary" '! grep -q /sbin/chkconfig "$PRIV/rchkconfig"'
+check "rchkconfig: uses systemctl" 'grep -q /usr/bin/systemctl "$PRIV/rchkconfig"'
 # T14.2: apt replaces dnf; ryum and repoconfig (dnf, /etc/yum.repos.d) are gone
-refute "ryum and repoconfig removed" test -e "$PRIV/ryum" -o -e "$PRIV/repoconfig"
-refute "tlania_apt: no dnf/yum/rpm" grep -Eq '/usr/bin/(dnf|yum|rpm)' "$PRIV/tlania_apt"
-check "tlania_apt: apt-get from the platform layer" grep -q "'bin.pkg_manager'" "$PRIV/tlania_apt"
+check "ryum and repoconfig removed" '[ ! -e "$PRIV/ryum" ] && [ ! -e "$PRIV/repoconfig" ]'
+check "tlania_apt: no dnf/yum/rpm" '! grep -Eq "/usr/bin/(dnf|yum|rpm)" "$PRIV/tlania_apt"'
+check "tlania_apt: apt-get from the platform layer" 'grep -q "'"'"'bin.pkg_manager'"'"'" "$PRIV/tlania_apt"'
 check "betachannel: deb822 Enabled: of apt.testing_suite in file.apt_sources" \
-    grep -q "TlaniaPlatform::get('apt.testing_suite')" "$PRIV/betachannel"
-refute "betachannel: no dnf" grep -q 'dnf' "$PRIV/betachannel"
+    'grep -q "TlaniaPlatform::get('"'"'apt.testing_suite'"'"')" "$PRIV/betachannel"'
+check "betachannel: no dnf" '! grep -q dnf "$PRIV/betachannel"'
+check "backupengine: untrusted SQL loaded with mysql --sandbox (T18.3 F1)" 'grep -q -- "--sandbox" "$PRIV/backupengine"'
 
-# --- módulos de esta unidad ---
-MOD=$REPO/modules
-refute "shutdown: no at/echo pipeline" grep -Eq '\| *at now' "$MOD/shutdown/index.php"
-refute "time_config: no strftime" grep -q 'strftime' "$MOD/time_config/index.php"
-refute "currency: no SQL built from the request" grep -Eq "values\('currency','\\\$curr'\)|value='\\\$curr'" "$MOD/currency/libs/paloSantoCurrency.class.php"
-
-# --- live-run fixes (L7) ---
-check "spec: requires mariadb-any (works with mariadb 10.11 and mariadb11.8)" \
-    grep -Eq '^Requires:[[:space:]]*mariadb-any([[:space:]]|$)' "$BODY"
-refute "spec: no bare Requires on mariadb (conflicts with mariadb11.8)" \
-    grep -Eq '^Requires:[[:space:]]*mariadb([[:space:]]|$)' "$BODY"
-check "spec: owns /var/lib/tlania" grep -Eq '^%dir %attr\(0755, root, root\) /var/lib/tlania$' <<<"$FILES"
-
-# --- herramientas RPM opcionales ---
-if command -v rpmspec >/dev/null 2>&1; then
-    check "rpmspec -P parses the spec" rpmspec -P "$SPEC"
-else
-    echo "SKIP: rpmspec not installed on this host"
-fi
-
-echo "----"
-# ping: su mensaje "Invalid host" está traducido
-check "ping: es.lang translates Invalid host" grep -q '"Invalid host"=> "Host inválido"' "$REPO/modules/ping/lang/es.lang"
-# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (tlania.conf editado a mano)
+# --- modules of this unit ---
+check "shutdown: no at/echo pipeline" '! grep -Eq "\| *at now" "$MOD/shutdown/index.php"'
+check "time_config: no strftime" '! grep -q strftime "$MOD/time_config/index.php"'
+check "currency: no SQL built from the request" \
+    '! grep -Eq "values\('"'"'currency'"'"','"'"'\\\$curr'"'"'\)|value='"'"'\\\$curr'"'"'" "$MOD/currency/libs/paloSantoCurrency.class.php"'
+check "ping: es.lang translates Invalid host" 'grep -q "\"Invalid host\"=> \"Host inválido\"" "$MOD/ping/lang/es.lang"'
+# the migration scripts read mysqlrootpwd with spaces around "=" (tlania.conf edited by hand)
 for m in tlania_migration.sh tlania_migration_fpbx.sh; do
-    check "$m: mysqlrootpwd read with optional spaces around =" sh -c "printf 'mysqlrootpwd = s3 cr3t\n' | sed -n \"\$(grep -o \"s/^\\[\\[:space:\\]\\]\\*mysqlrootpwd[^']*//p\" '$REPO/setup/usr/sbin/$m' | head -1)\" | grep -qx 's3 cr3t'"
+    expr=$(grep -o "s/^\[\[:space:\]\]\*mysqlrootpwd[^']*//p" "$top/setup/usr/sbin/$m" | head -1)
+    check "$m: mysqlrootpwd read with optional spaces around =" \
+        '[ "$(printf "mysqlrootpwd = s3 cr3t\n" | sed -n "$expr")" = "s3 cr3t" ]'
 done
-
-if [[ $fails -gt 0 ]]; then
-    echo "$fails check(s) failed"
-    exit 1
-fi
-echo "all checks passed"
+check "menu.xml: well-formed" 'php -r "exit(simplexml_load_file(\$argv[1]) === false ? 1 : 0);" "$top/menu.xml"'
+finish

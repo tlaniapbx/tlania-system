@@ -1,0 +1,26 @@
+tlania-system (5.0.0.29) trixie; urgency=medium
+
+  * First Debian package (Phase 15, T15.4d). Version 5.0.0.29 continues the
+    RPM numbering (last RPM: 5.0.0-28, decision D24).
+  * Menus and databases (dashboard, FTP, hardware_detector, network and the
+    ACL tables) through the tlania-framework dpkg trigger (module.conf,
+    D25); the databases are deleted only on purge (D40), acl.db never.
+  * /var/lib/tlania/backupengine 0700 root through dpkg-statoverride; purge
+    removes it only when it holds no restore point and says so otherwise.
+    Backups in /var/www/backup are never deleted.
+  * /etc/dahdi/genconf_parameters seeded on the first install only when
+    /etc/dahdi exists and the file does not; purge removes it only when it
+    is still byte-identical to the seed.
+  * The rewrite of /etc/cron.d/automatic_backup.cron (a file the backup
+    engine generates) to the root-owned backupengine is kept; purge deletes
+    the cron files the module generates. The RPM removal of
+    /var/www/backup/automatic_backup.php is dropped (R6: it only repaired
+    pre-Tlania installs, inside an asterisk-owned directory).
+  * Depends: tlania-framework (>= 5.0.0.32), which ships
+    /usr/share/tlania/migration and tlania-import (T18.4, T18.6).
+  * Dropped dependencies: rpm, dnf, dnf-plugins-core, policycoreutils and
+    php-pecl-imap (not in Debian); php-simplepie is libphp-simplepie
+    (Suggests). Obsoletes/Provides/Conflicts of issabel-* and elastix-*
+    dropped (R3).
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 14:00:00 +0000

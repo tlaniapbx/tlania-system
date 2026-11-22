@@ -79,6 +79,45 @@ en `/tmp` como root, y el RPM ya no reclama directorios del framework.
 La capa de docker `systemmodule` (repositorio de trabajo) instala el RPM sobre la imagen de
 `pbx` para probarlo en vivo. Los cambios de red, poner la hora y apagar se prueban en una VM.
 
+Paquete Debian (rama `debian13`)
+----
+
+En Debian 13 el módulo se publica como el paquete `tlania-system` (`all`, versión `5.0.0.29`,
+que continúa la numeración del RPM 5.0.0-28). El directorio `debian/` vive junto al código
+(formato `3.0 (native)`).
+
+- **Menús y bases de datos:** el paquete instala `/usr/share/tlania/module_installer/tlania-system/`
+  (`menu.xml`, `module.conf`, `setup/db`) y el activador de dpkg de `tlania-framework` hace el
+  resto: menús, `dashboard.db`, `FTP.db`, `hardware_detector.db`, `network.db` y las tablas de
+  perfiles en `acl.db`. Al quitar el paquete se borran los menús; las bases solo se borran con
+  `purge` (`acl.db` nunca).
+- **Respaldos:** los puntos de restauración del motor de respaldos viven en
+  `/var/lib/tlania/backupengine` (root, 0700, con `dpkg-statoverride`) y los respaldos en
+  `/var/www/backup`. Ni `remove` ni `purge` los borran: `purge` quita el directorio de puntos
+  de restauración solo si está vacío y avisa dónde quedan los datos.
+- **Archivos generados:** `purge` borra los archivos de cron que generan los ayudantes
+  (`/etc/cron.d/automatic_backup.cron`, `/etc/cron.daily/rm_*`). El `postinst` sigue
+  reescribiendo una línea antigua de `automatic_backup.cron` hacia `backupengine --automatic`.
+- **DAHDI:** en la primera instalación, si existe `/etc/dahdi` y no hay
+  `genconf_parameters`, se crea con `echo_can oslec`; `purge` lo borra solo si sigue idéntico.
+- **Dependencias:** `tlania-framework (>= 5.0.0.32)` (trae `/usr/share/tlania/migration` y
+  `tlania-import`), `tlania-config-helpers`, `network-manager`, `kea-dhcp4-server`, `chrony`,
+  `at`, `mariadb-client`, `sasl2-bin` y las herramientas que usan los ayudantes; recomienda
+  `postfix`, `cyrus-imapd` y `tlania-email-admin`; sugiere `libphp-simplepie`. Ya no hay
+  `rpm`, `dnf`, `policycoreutils` ni `php-pecl-imap`.
+
+Construcción e instalación (necesita los paquetes de Tlania de los que depende):
+
+    sudo apt-get build-dep ./
+    dpkg-buildpackage -us -uc -b
+    sudo apt-get install ../tlania-system_5.0.0.29_all.deb
+
+**Pruebas de empaquetado:** `TLANIA_DEB_DIR=.. bash tests/packaging_test.sh` (campos de control,
+contenido, modos y scripts del mantenedor del `.deb`; el `postinst` y el `postrm` se ejecutan
+sobre una raíz falsa). `tests/deb_lifecycle_test.sh` recorre instalación, actualización,
+retirada, reinstalación y purga con un respaldo sembrado; necesita systemd como PID 1
+(contenedor `tlania/base:deb13-clean`), por eso la CI lo salta.
+
 License
 ----
 

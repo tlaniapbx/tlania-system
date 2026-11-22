@@ -1,0 +1,13 @@
+# Tlania is a web application whose document root is /var/www/html by design (D28, S-WEB):
+# every module lives in /var/www/html/modules and the shared libraries in /var/www/html/libs,
+# where the framework loads them from.
+dir-or-file-in-var-www [var/www/*]
+# Administrator tools inherited from Issabel and documented under these names (README.md,
+# migration guides): tlania_migration.sh and tlania_migration_fpbx.sh migrate an Elastix/Issabel or
+# FreePBX backup, switch_wanpipe_media switches Sangoma wanpipe cards between T1 and E1.
+# Renaming them would break the documented commands; manual pages are pending (reported).
+no-manual-page [usr/sbin/switch_wanpipe_media]
+no-manual-page [usr/sbin/tlania_migration.sh]
+no-manual-page [usr/sbin/tlania_migration_fpbx.sh]
+script-with-language-extension [usr/sbin/tlania_migration.sh]
+script-with-language-extension [usr/sbin/tlania_migration_fpbx.sh]

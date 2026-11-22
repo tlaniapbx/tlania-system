@@ -1,0 +1,48 @@
+Source: tlania-system
+Section: admin
+Priority: optional
+Maintainer: Evert Daniel Romero Garrido <taniapbx@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/tlaniapbx/tlania-system
+Vcs-Browser: https://github.com/tlaniapbx/tlania-system
+Vcs-Git: https://github.com/tlaniapbx/tlania-system.git -b debian13
+
+Package: tlania-system
+Architecture: all
+Depends: ${misc:Depends},
+         at,
+         chrony,
+         dmsetup,
+         gawk,
+         hdparm,
+         iproute2,
+         iputils-ping,
+         kea-dhcp4-server,
+         lshw,
+         mariadb-client,
+         network-manager,
+         php-cli,
+         php-pear,
+         php8.4-cli,
+         php8.4-soap,
+         php8.4-sqlite3,
+         procps,
+         sasl2-bin,
+         tlania-config-helpers (>= 5.0.0.10),
+         tlania-framework (>= 5.0.0.32)
+Recommends: cyrus-imapd,
+            postfix,
+            tlania-email-admin
+Suggests: libphp-simplepie
+Description: system module of the Tlania web interface
+ Adds the System menu to the Tlania web interface: dashboard and its
+ applets, network parameters (NetworkManager), DHCP server (Kea DHCPv4),
+ ping, shutdown, hardware detector, package updates (apt), backup and
+ restore, time and currency preferences.
+ .
+ The privileged helpers in /usr/share/tlania/privileged run as root
+ through tlania-helper; the backup engine keeps its restore points in
+ /var/lib/tlania/backupengine and the backups in /var/www/backup, which
+ neither remove nor purge delete.

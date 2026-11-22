@@ -391,8 +391,11 @@ foreach (array(
 @unlink($ARGVLOG);
 $_REQUEST = array('process' => 'Apache');
 $r = json_decode($ps->handleJSON_processcontrol_deactivate(NULL, 'dashboard', array()), TRUE);
+// with tlania-framework installed, /usr/bin/tlania-helper exists and re-executes itself through
+// (the stubbed) sudo for rchkconfig: only the service-control lines are compared here
+$svc = array_values(array_filter(argv_calls('sudo'), function ($c) { return in_array('/usr/sbin/tlania-service', $c, TRUE); }));
 check('ProcessesStatus: deactivate Apache -> sudo tlania-service apache2 stop',
-    $r['status'] == 'success' && argv_calls('sudo') == array(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service', 'apache2', 'stop')),
+    $r['status'] == 'success' && $svc == array(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service', 'apache2', 'stop')),
     json_encode(array($r, argv_calls('sudo'))));
 $src = file_get_contents("$DASH/applets/ProcessesStatus/index.php");
 check('ProcessesStatus: no /sbin/service or generic-cloexec left', strpos($src, '/sbin/service') === FALSE && strpos($src, 'generic-cloexec') === FALSE);

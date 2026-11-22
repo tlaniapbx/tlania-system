@@ -1,0 +1,2 @@
+tlania-config_helpers  # Depends: tlania-config-helpers (platform layer, D42)
+tlania-framework       # Depends: tlania-framework (module trigger, D25; /usr/share/tlania/migration)

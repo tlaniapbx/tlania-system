@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# tlania-system: PHP modules, privileged helpers and installer data; nothing to compile. The
+# repository tests run in CI (.github/ci/deb13.sh), never during the package build.
+
+PKG := debian/tlania-system
+
+%:
+	dh $@
+
+override_dh_auto_build override_dh_auto_test:
+	:
+
+# dh_fixperms keeps stray x bits on data files: modules, the library and the installer data
+# are data; the privileged helpers and the /usr/sbin scripts must run
+execute_after_dh_fixperms:
+	find $(PKG)/var/www/html $(PKG)/usr/share/tlania/module_installer -type f -exec chmod 0644 {} +
+	chmod 0755 $(PKG)/usr/share/tlania/privileged/* $(PKG)/usr/sbin/*

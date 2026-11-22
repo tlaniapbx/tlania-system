@@ -1,3 +1,11 @@
-# Console_Getopt (scripts privilegiados de respaldo y restauración)
-php-pear
+shellcheck      # tests/packaging_test.sh (maintainer scripts of the .deb)
+php8.4-cli      # php -l and the PHP tests
+php8.4-xml      # menu.xml check (simplexml) and the module tests
+php8.4-mbstring # string helpers in the module tests
+php8.4-sqlite3  # PDO SQLite in the backup and module tests
+php8.4-mysql    # backup engine tests (MariaDB sections)
+php8.4-soap     # dashboard TelephonyHardware applet tests
+php-pear        # Console_Getopt (privileged backup and restore scripts)
 mariadb-server  # restore tests, MariaDB sections (the real client in --sandbox mode, T18.6 F1)
+sqlite3         # tests that inspect the databases
+python3         # tests/no_issabel_test.sh

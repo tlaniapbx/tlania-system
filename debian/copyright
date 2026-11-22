@@ -1,0 +1,75 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: tlania-system
+Upstream-Contact: Evert Daniel Romero Garrido <taniapbx@gmail.com>
+Source: https://github.com/tlaniapbx/tlania-system
+Comment: Generated from LICENSE, NOTICE and THIRD_PARTY.md of the repository (R10).
+ License of the component (RPM License field kept): GPL-2.0-only AND GPL-3.0-or-later.
+ Files with the Elastix "GPL Version 2" header are GPL-2.0-only; files with the
+ "version 3 ... or any later version" header are GPL-3.0-or-later. Nothing was
+ relicensed: every file keeps its original license and copyright header.
+ Tlania is distributed with packages of Debian 13. Tlania is not Debian and is not
+ endorsed by the Debian project.
+
+Files: *
+Copyright: 2026 Evert Daniel Romero Garrido
+           Issabel Foundation and contributors
+           PaloSanto Solutions S.A.
+License: GPL-2.0-only and GPL-3.0-or-later
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2 and version 3 in
+ /usr/share/common-licenses/GPL-3.
+
+Files: modules/dashboard/themes/default/js/2_jquery.flot.js
+       modules/dashboard/themes/default/js/3_jquery.flot.time.js
+Copyright: 2007-2014 IOLA and Ole Laursen
+License: Expat
+
+Files: modules/dashboard/themes/default/js/4_raphael-2.1.4.min.js
+Copyright: 2008-2012 Dmitry Baranovskiy
+           2008-2012 Sencha Labs
+License: Expat
+
+Files: modules/dashboard/themes/default/js/5_justgage-1.1.0.min.js
+       modules/dashboard/themes/default/js/justgage.LICENSE.txt
+Copyright: 2012-2015 Bojan Djuricic
+License: Expat
+
+Files: modules/backup_restore/themes/default/js/jquery-filestyle.min.js
+       modules/backup_restore/themes/default/css/jquery-filestyle.css
+Copyright: 2015 Markus Vinicius da Silva Lima
+License: Expat
+
+Files: modules/backup_restore/themes/default/js/jquery1.facebox.js
+       modules/backup_restore/themes/default/css/facebox.css
+Copyright: 2007, 2008 Chris Wanstrath
+License: Expat
+
+Files: modules/backup_restore/themes/default/js/jquery2.javascript.js
+Copyright: 2006 Stefan Petre
+           Issabel Foundation and contributors
+License: Expat or GPL-2.0-only
+Comment: The plugin code by Stefan Petre is dual licensed under the MIT and GPL licenses
+ (file header); the rest of the file is the Issabel module script (GPL-2.0-only).
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in
+ all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ THE SOFTWARE.
+
+License: GPL-2.0-only
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
