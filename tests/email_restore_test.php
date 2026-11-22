@@ -180,7 +180,14 @@ ob_start();
 require_once $ENGINE;
 ob_end_clean();
 
+/* Platform layer (T14.1/T14.5) from the sibling checkout ../tlania-config_helpers: the mail
+ * paths of the plan, the Cyrus/postfix units and bin.reconstruct come from it (Debian 13 data);
+ * the plan reads it only when a backup or restore starts (be_plan_platform). */
+require_once __DIR__.'/platform_fixture.php';
+tp_load('debian13');
 $beSrc = file_get_contents($ENGINE);
+check(function_exists('be_plan_platform'), 'backupengine resolves the platform paths of the plan (be_plan_platform)');
+if (function_exists('be_plan_platform')) be_plan_platform();
 
 /* ------------------------------------------------------------------------ */
 /* 1. Sin código del árbol web, ruta de biblioteca propiedad de root, entradas del plan               */
@@ -355,10 +362,10 @@ check((fileperms("$SCRATCH/email.db") & 0777) === 0640 && !file_exists("$SCRATCH
  * antiguos (EL8, versiones anteriores) todavía traen la contraseña en email.db. */
 $emdb = $plan['em_db']['components'];
 $saslc = array_values(array_filter($emdb, function ($c) { return $c['type'] == 'file'; }));
-check(count($saslc) == 1 && $saslc[0]['path'] === '/etc/sasl2/sasldb2'
-    && $saslc[0]['restoreown'] === array('root', 'mail') && $saslc[0]['restoreperm'] === 0640
+check(count($saslc) == 1 && $saslc[0]['path'] === tp_value('debian13', 'file.sasldb') && $saslc[0]['path'] === '/etc/sasldb2'
+    && $saslc[0]['restoreown'] === array('root', 'sasl') && $saslc[0]['restoreperm'] === 0640
     && isset($saslc[0]['rootfiles']) && $saslc[0]['rootfiles'] === array('sasldb2'),
-    'em_db backs up /etc/sasl2/sasldb2 (root:mail 0640, root-only directory: allowlisted name)');
+    'em_db backs up file.sasldb (/etc/sasldb2, root:group.sasldb 0640, root-only directory: allowlisted name sasldb2)');
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), array(
     array(1, 'nopw@example.com', '', 100),
     array(1, 'old@example.com', '0ldPw', 100),
@@ -425,6 +432,8 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "evil.org"), a
 rm_tree("$SCRATCH/spool");
 $headers = array(
     'uuid/4/7/470c2f16-edb1-441c-bef6-40f56a803a31/cyrus.header' => TRUE,
+    // Debian: the default partition is a directory of the spool (partition-default: /var/spool/cyrus/mail)
+    'mail/uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => TRUE,
     'domain/e/example.com/a/user/alice/cyrus.header' => TRUE,
     'domain/e/example.com/a/user/alice/Sent/cyrus.header' => TRUE,
     'domain/n/notindb.org/x/user/x/cyrus.header' => FALSE,
@@ -484,6 +493,112 @@ reset_logs();
 $r = postrestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
 check($r === FALSE, 'a quota failure on an email.db account still fails the restore');
 @unlink("$SCRATCH/cyr_quota.fail");
+
+/* ------------------------------------------------------------------------ */
+/* 7. Platform layer: Debian layout, EL-era archives (T14.5)                      */
+/* ------------------------------------------------------------------------ */
+if (function_exists('be_plan_platform')) {
+    $plan = $GLOBALS['BACKUP_PLAN']['email'];
+    $mb = $plan['em_mailbox']['components'];
+    check($mb[0]['parentdir'] === '/var/spool' && $mb[0]['dirname'] === 'cyrus' && $mb[0]['archivedir'] === 'imap'
+        && $mb[0]['backupfile'] === 'var.spool.imap.tgz' && $mb[0]['restoreown'] === array('cyrus', 'mail'),
+        'em_mailbox: spool from dir.cyrus_spool (/var/spool/cyrus), archive member var.spool.imap.tgz with top directory imap ('.json_encode($mb[0]).')');
+    check($mb[1]['parentdir'] === tp_value('debian13', 'dir.cyrus_lib') && $mb[1]['dirname'] === 'domain'
+        && $mb[1]['backupfile'] === 'var.lib.imap.tgz', 'em_mailbox: metadata from dir.cyrus_lib, archive member var.lib.imap.tgz');
+    unset($GLOBALS['BE_EMAIL_SPOOL'], $GLOBALS['BE_EMAIL_SASLDB'], $GLOBALS['BE_EMAIL_TOOLS']['reconstruct']);
+    check(be_email_cfg('spool') === '/var/spool/cyrus' && be_email_cfg('sasldb') === '/etc/sasldb2'
+        && be_email_tool('reconstruct') === tp_value('debian13', 'bin.reconstruct'),
+        'mail paths and reconstruct default to the platform layer');
+    $GLOBALS['BE_EMAIL_SPOOL'] = "$SCRATCH/spool";
+    $GLOBALS['BE_EMAIL_SASLDB'] = "$SCRATCH/sasldb2";
+    $GLOBALS['BE_EMAIL_TOOLS']['reconstruct'] = "$stubDir/reconstruct";
+    check(be_email_cfg('spool') === "$SCRATCH/spool", 'the test overrides keep the first priority');
+
+    // units from the layer: a different unit name in the data reaches systemctl
+    $GLOBALS['TLANIA_PLATFORM'] = array('unit.imap' => 'cyrus-test', 'unit.postfix' => 'postfix-test');
+    reset_logs();
+    prerestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+    postrestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
+    file_put_contents("$SCRATCH/postconf.state", "mail.example.net\n");
+    be_email_postfix_domains('email/em_db', array('new.example'), array(), TRUE);
+    $sc = read_log($LOGS['systemctl']);
+    check(strpos($sc, '[stop] [cyrus-test.service]') !== FALSE && strpos($sc, '[start] [cyrus-test.service]') !== FALSE
+        && strpos($sc, '[try-reload-or-restart] [postfix-test.service]') !== FALSE && strpos($sc, 'cyrus-imapd') === FALSE,
+        'Cyrus and postfix units come from unit.imap and unit.postfix');
+    $GLOBALS['TLANIA_PLATFORM'] = array();
+
+    // EL10 data: the previous plan values
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
+    be_plan_platform();
+    $el = $GLOBALS['BACKUP_PLAN']['email'];
+    $elSasl = array_values(array_filter($el['em_db']['components'], function ($c) { return $c['type'] == 'file'; }));
+    check($elSasl[0]['path'] === '/etc/sasl2/sasldb2' && $elSasl[0]['restoreown'] === array('root', 'mail')
+        && $el['em_mailbox']['components'][0]['parentdir'] === '/var/spool' && $el['em_mailbox']['components'][0]['dirname'] === 'imap'
+        && $el['em_mailbox']['components'][1]['parentdir'] === '/var/lib/imap',
+        'EL10 data: /etc/sasl2/sasldb2 root:mail, /var/spool/imap, /var/lib/imap as before');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+    $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
+    be_plan_platform();
+
+    /* An EL-era backup (members imap/... in var.spool.imap.tgz, domain/... in var.lib.imap.tgz,
+     * sasldb2) restores into a Debian fake root: /var/spool/cyrus, /var/lib/cyrus, /etc/sasldb2 */
+    $ME = posix_getpwuid(posix_geteuid())['name'];
+    $GLOBALS['BE_RESTORE_USERS'] = array($ME);
+    $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+    $FAKE = "$SCRATCH/debroot";
+    foreach (array('var/spool/cyrus', 'var/lib/cyrus', 'etc') as $d) mkdir("$FAKE/$d", 0700, TRUE);
+    $W = "$SCRATCH/elbackup";
+    mkdir("$W/src/imap/domain/e/example.com/a/user/alice", 0700, TRUE);
+    file_put_contents("$W/src/imap/domain/e/example.com/a/user/alice/1.", "Subject: hi\n");
+    mkdir("$W/src/lib/domain/e/example.com", 0700, TRUE);
+    file_put_contents("$W/src/lib/domain/e/example.com/x.seen", "seen\n");
+    exec('tar -C '.escapeshellarg("$W/src").' -czf '.escapeshellarg("$W/var.spool.imap.tgz").' imap', $o, $rcTar1);
+    exec('tar -C '.escapeshellarg("$W/src/lib").' -czf '.escapeshellarg("$W/var.lib.imap.tgz").' domain', $o, $rcTar2);
+    file_put_contents("$W/sasldb2", "SASLDB\n");
+    $spoolC = $mb[0];
+    $spoolC['parentdir'] = "$FAKE/var/spool";
+    $libC = $mb[1];
+    $libC['parentdir'] = "$FAKE/var/lib/cyrus";
+    $saslC = $saslc[0];
+    $saslC['path'] = "$FAKE/etc/sasldb2";
+    ob_start();
+    $r1 = restoreComponent_dir('email/em_mailbox', $spoolC, $W);
+    $r2 = restoreComponent_dir('email/em_mailbox', $libC, $W);
+    $r3 = restoreComponent_file('email/em_db', $saslC, $W);
+    ob_end_clean();
+    clearstatcache();
+    check($rcTar1 == 0 && $rcTar2 == 0 && $r1 === TRUE && $r2 === TRUE && $r3 === TRUE,
+        'EL-era archives restore into the Debian layout');
+    check(@file_get_contents("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice/1.") === "Subject: hi\n"
+        && !file_exists("$FAKE/var/spool/imap") && !file_exists("$FAKE/var/spool/cyrus/imap"),
+        'spool archive imap/... lands in dir.cyrus_spool (/var/spool/cyrus), no imap directory created');
+    check((fileperms("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice/1.") & 0777) === 0600
+        && (fileperms("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice") & 0777) === 0700,
+        'restored spool keeps the private modes (0600 files, 0700 directories)');
+    check(@file_get_contents("$FAKE/var/lib/cyrus/domain/e/example.com/x.seen") === "seen\n", 'metadata lands in dir.cyrus_lib');
+    check(@file_get_contents("$FAKE/etc/sasldb2") === "SASLDB\n" && (fileperms("$FAKE/etc/sasldb2") & 0777) === 0640,
+        'sasldb2 member lands in file.sasldb with mode 0640');
+
+    // a Debian backup keeps the member names and the top directory imap of the EL archives
+    mkdir("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1", 0700, TRUE);
+    file_put_contents("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1/cyrus.header", "h\n");
+    mkdir("$W/out", 0700);
+    $r = backupComponent_dir('email/em_mailbox', $spoolC, "$W/out");
+    exec('tar -tzf '.escapeshellarg("$W/out/var.spool.imap.tgz"), $members, $rcList);
+    check($r === TRUE && $rcList == 0 && in_array('imap/mail/uuid/o/r/u1/cyrus.header', $members)
+        && count(preg_grep('#^(?!imap(/|$))#', $members)) == 0,
+        'Debian backup of /var/spool/cyrus: var.spool.imap.tgz with every member under imap/ ('.implode(' ', array_slice($members, 0, 4)).')');
+    // and it restores back into the Debian spool
+    rm_tree("$FAKE/var/spool/cyrus");
+    mkdir("$FAKE/var/spool/cyrus", 0700);
+    ob_start();
+    $r = restoreComponent_dir('email/em_mailbox', $spoolC, "$W/out");
+    ob_end_clean();
+    check($r === TRUE && @file_get_contents("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1/cyrus.header") === "h\n",
+        'a Debian backup restores into the Debian spool');
+    unset($GLOBALS['BE_RESTORE_USERS']);
+}
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

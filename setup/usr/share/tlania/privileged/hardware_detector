@@ -37,6 +37,10 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:$PATH
 export PATH
 
+# Platform layer (T14.1): package queries go through bin.pkg_query (root-owned copy only)
+# shellcheck source=/dev/null
+. /usr/share/tlania/platform.sh
+
 enable_dahdi_genconf=true
 there_is_sangoma_card=false
 there_is_misdn_card=false
@@ -70,6 +74,11 @@ hd_write() {
     fi
     rm -f -- "$tmp"
     return 1
+}
+
+# mISDN user-space package installed (logical name mISDN, through the platform layer)
+hd_misdn_installed() {
+    platform_pkg_installed mISDN
 }
 
 # Comprobar si el módulo especificado está cargado, devuelve 0 si tiene ÉXITO
@@ -152,7 +161,7 @@ if is_module_loaded "dahdi" ; then
 	run systemctl stop dahdi
 fi
 
-if rpm -q mISDN >/dev/null 2>&1; then
+if hd_misdn_installed; then
     if  [ "$there_is_misdn_card" = false ]; then
         echo -e "HWDETECT: Stopping and deactivating mISDN service..."
         run systemctl stop mISDN

@@ -143,4 +143,95 @@ function backup_restore_tar_member($sArchive, $sMember)
     $ret = backup_restore_run(array('tar', '-xOf', $sArchive, '--', $sMember), $sOutput);
     return ($ret == 0) ? $sOutput : '';
 }
+
+/* Logical package names recorded in the versions.xml manifest of every backup (the same list
+ * as backupengine's writeInstalledPackagesManifest) */
+function backup_restore_manifest_packages()
+{
+    return array('asterisk', 'dahdi', 'wanpipe-util', 'tlaniaPBX',
+        'tlania', 'tlania-pbx', 'tlania-email_admin', 'tlania-agenda',
+        'tlania-fax', 'tlania-vtigercrm', 'tlania-a2billing',
+        'tlania-sugarcrm-addon');
+}
+
+/**
+ * Installed versions with the manifest ids: id => array('version' => ..., 'release' => ...),
+ * absent packages as 'Package not installed' (string kept untranslated, as in the manifest).
+ * The query is bin.pkg_query of the platform layer (dpkg-query -W, argv only) for the package
+ * each logical name maps to (pkg.<name>); only the "installed" state counts. A Debian version is
+ * split at its last "-" (epoch kept in the version, release empty for a native package), the
+ * same rule as backupengine.
+ */
+function backup_restore_installed_versions()
+{
+    if (!class_exists('TlaniaPlatform', FALSE)) require_once 'libs/TlaniaPlatform.class.php';
+    $packageList = backup_restore_manifest_packages();
+    $found = array();
+    try {
+        $map = array();
+        foreach ($packageList as $sLogical) $map[TlaniaPlatform::pkg($sLogical)] = $sLogical;
+        $sOutput = '';
+        backup_restore_run(array_merge(array(TlaniaPlatform::get('bin.pkg_query'), '-W', '-f',
+            '${db:Status-Status} ${Package} ${Version}\n', '--'), array_keys($map)), $sOutput);
+        foreach (explode("\n", (string)$sOutput) as $s) {
+            $fields = explode(' ', trim($s));
+            if (count($fields) != 3 || $fields[0] !== 'installed' || !isset($map[$fields[1]]) || $fields[2] === '') continue;
+            $p = strrpos($fields[2], '-');
+            $found[$map[$fields[1]]] = ($p === FALSE)
+                ? array('version' => $fields[2], 'release' => '')
+                : array('version' => substr($fields[2], 0, $p), 'release' => substr($fields[2], $p + 1));
+        }
+    } catch (RuntimeException $e) {
+        // platform layer unreadable: every package reads as not installed
+    }
+
+    // installed packages first, then the absent ones (the order of the previous rpm report)
+    $arrPro = array();
+    foreach ($packageList as $sPackage) {
+        if (!isset($found[$sPackage])) continue;
+        // Esto es necesario por compatibilidad con la implementación de backup anterior
+        $arrPro[($sPackage == 'tlaniaPBX') ? 'tlaniapbx' : $sPackage] = $found[$sPackage];
+    }
+    foreach ($packageList as $sPackage) {
+        if (!isset($found[$sPackage]))
+            $arrPro[$sPackage] = array('version' => 'Package not installed', 'release' => 'Package not installed');
+    }
+    return $arrPro;
+}
+
+/* versions.xml content of a backup -> id => array('version', 'release'); NULL when unreadable.
+ * Manifests written on EL (rpm release such as 1.el10) and on Debian read the same way. */
+function backup_restore_versions_xml($sVersions)
+{
+    if (!is_string($sVersions) || $sVersions === '') return NULL;
+    $xmlDoc = new DOMDocument();
+    if (!@$xmlDoc->loadXML($sVersions)) return NULL;
+    $arrPrograms = NULL;
+    foreach ($xmlDoc->documentElement->getElementsByTagName('program') as $optionGeneral) {
+        $arrPrograms[$optionGeneral->getAttribute('id')] = array(
+            'version' => $optionGeneral->getAttribute('ver'),
+            'release' => $optionGeneral->getAttribute('rel'));
+    }
+    return $arrPrograms;
+}
+
+/**
+ * Compares the installed versions with those of the backup to warn about possible
+ * inconsistencies: id => "version-release" (installed) for every package whose version
+ * differs or is missing from the backup.
+ */
+function backup_restore_compare_versions($versionList_current, $versionList_torestore)
+{
+    $errors = array();
+    foreach ($versionList_current as $key => $value) {
+        if (!isset($versionList_torestore[$key]) || !isset($versionList_torestore[$key]['version']) ||
+            !isset($versionList_torestore[$key]['release']) ||
+            $versionList_torestore[$key]['version'] != $versionList_current[$key]['version'] ||
+            $versionList_torestore[$key]['release'] != $versionList_current[$key]['release']) {
+
+            $errors[$key] = $versionList_current[$key]['version']. "-" .$versionList_current[$key]['release'];
+        }
+    }
+    return $errors;
+}
 ?>

@@ -91,7 +91,7 @@ check "installer: refuses to run as root" grep -q 'posix_geteuid' "$INSTALLER"
 check "installer: php -l" php -l "$INSTALLER"
 
 # --- helpers privilegiados de esta unidad ---
-for h in dateconfig rchkconfig ryum repoconfig betachannel; do
+for h in dateconfig rchkconfig tlania_apt betachannel; do
     check "$h: php -l" php -l -d error_reporting=E_ALL "$PRIV/$h"
     refute "$h: no shell-string execution" \
         grep -Eq '(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen)[[:space:]]*\(|`' "$PRIV/$h"
@@ -101,9 +101,13 @@ refute "dateconfig: no date -s" grep -Eq '/bin/date' "$PRIV/dateconfig"
 check "dateconfig: uses timedatectl" grep -q '/usr/bin/timedatectl' "$PRIV/dateconfig"
 refute "rchkconfig: no chkconfig binary" grep -q '/sbin/chkconfig' "$PRIV/rchkconfig"
 check "rchkconfig: uses systemctl" grep -q '/usr/bin/systemctl' "$PRIV/rchkconfig"
-refute "ryum: no yum binary" grep -q '/usr/bin/yum' "$PRIV/ryum"
-check "ryum: uses dnf" grep -q '/usr/bin/dnf' "$PRIV/ryum"
-check "betachannel: uses dnf4 config-manager --set-enabled" grep -q -- '--set-enabled' "$PRIV/betachannel"
+# T14.2: apt replaces dnf; ryum and repoconfig (dnf, /etc/yum.repos.d) are gone
+refute "ryum and repoconfig removed" test -e "$PRIV/ryum" -o -e "$PRIV/repoconfig"
+refute "tlania_apt: no dnf/yum/rpm" grep -Eq '/usr/bin/(dnf|yum|rpm)' "$PRIV/tlania_apt"
+check "tlania_apt: apt-get from the platform layer" grep -q "'bin.pkg_manager'" "$PRIV/tlania_apt"
+check "betachannel: deb822 Enabled: of apt.testing_suite in file.apt_sources" \
+    grep -q "TlaniaPlatform::get('apt.testing_suite')" "$PRIV/betachannel"
+refute "betachannel: no dnf" grep -q 'dnf' "$PRIV/betachannel"
 
 # --- módulos de esta unidad ---
 MOD=$REPO/modules

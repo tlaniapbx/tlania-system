@@ -22,17 +22,20 @@
 */
 
 /*
- * Conmutador del repositorio beta de Tlania. Se ejecuta como root mediante tlania-helper.
+ * Tlania beta channel switch (T14.2). Runs as root through tlania-helper; the GUI
+ * (modules/betachannel/libs/TlaniaBetaChannel.class.php) calls exactly this CLI.
  *
- * --enable | --disable   dnf config-manager --set-enabled|--set-disabled
- * --status               imprime "enabled" o "disabled"
+ * --enable | --disable   sets the "Enabled:" field of the deb822 stanza whose "Suites:" is the
+ *                        testing suite (apt.testing_suite) in the Tlania sources file
+ *                        (file.apt_sources); nothing else in the file changes
+ * --status               prints "enabled" or "disabled"
  *
- * EL10 incluye dnf 4 (dnf-plugins-core config-manager): --set-enabled,
- * --set-disabled y --dump son su sintaxis (dnf 5 necesitaría en su lugar
- * "config-manager setopt REPO.enabled=1").
+ * The file is replaced atomically (temporary file in the same directory, then rename) keeping
+ * its mode and owner. A missing file or stanza: --disable already holds, --enable fails,
+ * --status prints "disabled". A malformed file is never rewritten. No program is run.
  */
-define('DNF', '/usr/bin/dnf');
-define('BETA_REPO', 'tlania-testing');  // the testing channel shipped by tlania-release (tlania.repo)
+// Platform layer (T14.1): root-owned copy only, never the web root
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 
 $args = array_slice($argv, 1);
 if (count($args) != 1) error_exit("No action specified (--enable, --disable or --status)\n");
@@ -51,29 +54,147 @@ function error_exit($sMsg, $errorcode = 1) {
     exit($errorcode);
 }
 
-// Ejecutar dnf solo con argv; devuelve array(estado de salida, stdout)
-function runDnf(array $args) {
-    $p = proc_open(array_merge(array(DNF), $args),
-        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR), $pipes);
-    if (!is_resource($p)) return array(127, '');
-    $output = stream_get_contents($pipes[1]);
-    fclose($pipes[1]);
-    return array(proc_close($p), $output);
+// array(sources file, testing suite) from the platform layer
+function beta_platform() {
+    try {
+        return array(TlaniaPlatform::get('file.apt_sources'), TlaniaPlatform::get('apt.testing_suite'));
+    } catch (RuntimeException $e) {
+        error_exit("ERR: ".$e->getMessage()."\n");
+    }
+}
+
+/*
+ * Parse deb822 text into stanzas. Each stanza: array('suites' => value of Suites: or NULL,
+ * 'enabled' => array(line index, value) or NULL, 'last' => index of its last line). Lines keep
+ * their end of line. Returns FALSE (with the reason in $sError) for a malformed file: a line
+ * that is neither a field, a continuation, a comment nor blank, a continuation without a field,
+ * or a repeated field in one stanza.
+ */
+function beta_parse(array $lines, &$sError) {
+    $stanzas = array();
+    $cur = NULL;
+    $sField = NULL;
+    foreach ($lines as $i => $sRaw) {
+        $sLine = rtrim($sRaw, "\r\n");
+        if (trim($sLine) === '') {
+            if (!is_null($cur)) $stanzas[] = $cur;
+            $cur = NULL;
+            $sField = NULL;
+            continue;
+        }
+        if ($sLine[0] == '#') continue;
+        if ($sLine[0] == ' ' || $sLine[0] == "\t") {
+            if (is_null($sField)) {
+                $sError = 'line '.($i + 1).': continuation without a field';
+                return FALSE;
+            }
+            $cur['last'] = $i;
+            continue;
+        }
+        if (!preg_match('/^([!-9;-~]+):(.*)$/', $sLine, $m)) {
+            $sError = 'line '.($i + 1).': not a "Field: value" line';
+            return FALSE;
+        }
+        if (is_null($cur)) $cur = array('suites' => NULL, 'enabled' => NULL, 'last' => $i, 'fields' => array());
+        $sField = strtolower($m[1]);
+        if (isset($cur['fields'][$sField])) {
+            $sError = 'line '.($i + 1).": repeated field {$m[1]}";
+            return FALSE;
+        }
+        $cur['fields'][$sField] = TRUE;
+        $cur['last'] = $i;
+        if ($sField == 'suites') $cur['suites'] = trim($m[2]);
+        if ($sField == 'enabled') $cur['enabled'] = array($i, trim($m[2]));
+    }
+    if (!is_null($cur)) $stanzas[] = $cur;
+    return $stanzas;
+}
+
+// deb822 boolean as apt reads it: these words are false, anything else is true
+function beta_is_enabled($stanza) {
+    return is_null($stanza['enabled'])
+        || !in_array(strtolower($stanza['enabled'][1]), array('no', 'false', 'without', 'off', 'disable', '0'), TRUE);
+}
+
+/* Lines of the file (FALSE when it cannot be used) and its stanzas for the suite. A missing
+ * file is array(array(), array()). */
+function beta_load($sFile, $sSuite, &$lines, &$sError) {
+    $lines = array();
+    clearstatcache();
+    if (!file_exists($sFile) && !is_link($sFile)) return array();
+    if (is_link($sFile) || !is_file($sFile)) {
+        $sError = "$sFile is not a regular file";
+        return FALSE;
+    }
+    $sText = file_get_contents($sFile);
+    if ($sText === FALSE) {
+        $sError = "cannot read $sFile";
+        return FALSE;
+    }
+    $lines = preg_split('/(?<=\n)/', $sText, -1, PREG_SPLIT_NO_EMPTY);
+    $stanzas = beta_parse($lines, $sError);
+    if ($stanzas === FALSE) {
+        $sError = "malformed $sFile: $sError";
+        return FALSE;
+    }
+    return array_values(array_filter($stanzas, function ($st) use ($sSuite) { return $st['suites'] === $sSuite; }));
+}
+
+// Atomic replace keeping mode and owner
+function beta_write($sFile, $sText) {
+    $st = stat($sFile);
+    $sTmp = dirname($sFile).'/.'.basename($sFile).'.'.bin2hex(random_bytes(6));
+    $fh = fopen($sTmp, 'x');
+    if ($fh === FALSE) return FALSE;
+    $bOk = (fwrite($fh, $sText) === strlen($sText)) && fflush($fh);
+    fclose($fh);
+    $bOk = $bOk && chmod($sTmp, $st['mode'] & 07777);
+    if ($bOk && function_exists('posix_geteuid') && posix_geteuid() == 0)
+        $bOk = chown($sTmp, $st['uid']) && chgrp($sTmp, $st['gid']);
+    $bOk = $bOk && rename($sTmp, $sFile);
+    if (!$bOk) @unlink($sTmp);
+    return $bOk;
 }
 
 function action_enableBeta($bEnable) {
-    /* EL10 no instala repositorios de Tlania (el Issabel5.repo de EL8 que
-     * definía el repositorio beta ya no existe): deshabilitar un repositorio que
-     * no existe ya es el estado solicitado; habilitarlo no puede funcionar. */
-    list($ret) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
-    if ($ret != 0) {
-        if (!$bEnable) return TRUE;
-        fwrite(STDERR, "The Tlania beta repository (".BETA_REPO.") is not configured on this system\n");
+    list($sFile, $sSuite) = beta_platform();
+    $lines = NULL;
+    $sError = '';
+    $stanzas = beta_load($sFile, $sSuite, $lines, $sError);
+    if ($stanzas === FALSE) {
+        fwrite(STDERR, "ERR: $sError\n");
         return FALSE;
     }
-    list($ret, $output) = runDnf(array('-q', 'config-manager',
-        $bEnable ? '--set-enabled' : '--set-disabled', BETA_REPO));
-    if ($ret != 0) {
+    if (count($stanzas) == 0) {
+        // the testing channel is not configured: disabling it already holds
+        if (!$bEnable) return TRUE;
+        fwrite(STDERR, "The Tlania beta repository ($sSuite) is not configured on this system\n");
+        return FALSE;
+    }
+    $bChanged = FALSE;
+    $sValue = $bEnable ? 'yes' : 'no';
+    $append = array();
+    foreach ($stanzas as $stanza) {
+        if (beta_is_enabled($stanza) == $bEnable) continue;
+        if (is_null($stanza['enabled'])) {
+            // no field means enabled: add "Enabled: no" after the stanza's last line
+            $sLast = $lines[$stanza['last']];
+            $sEol = (substr($sLast, -2) == "\r\n") ? "\r\n" : "\n";
+            if (substr($sLast, -1) != "\n") $lines[$stanza['last']] .= $sEol;
+            $append[$stanza['last']] = "Enabled: $sValue$sEol";
+        } else {
+            $i = $stanza['enabled'][0];
+            $lines[$i] = preg_replace('/^([^:]+:[ \t]*)[^\r\n]*?([ \t]*\r?\n?)$/D', '${1}'.$sValue.'${2}', $lines[$i]);
+        }
+        $bChanged = TRUE;
+    }
+    if (!$bChanged) return TRUE;
+    $sText = '';
+    foreach ($lines as $i => $sLine) {
+        $sText .= $sLine;
+        if (isset($append[$i])) $sText .= $append[$i];
+    }
+    if (!beta_write($sFile, $sText)) {
         fwrite(STDERR, "Could not perform action\n");
         return FALSE;
     }
@@ -81,8 +202,12 @@ function action_enableBeta($bEnable) {
 }
 
 function action_status() {
-    list($ret, $output) = runDnf(array('-q', 'config-manager', '--dump', BETA_REPO));
-    $enabled = ($ret == 0 && preg_match('/^enabled\s*=\s*(1|yes|true|on)\s*$/mi', $output));
-    echo $enabled ? "enabled\n" : "disabled\n";
+    list($sFile, $sSuite) = beta_platform();
+    $lines = NULL;
+    $sError = '';
+    $stanzas = beta_load($sFile, $sSuite, $lines, $sError);
+    $bEnabled = FALSE;
+    if (is_array($stanzas)) foreach ($stanzas as $stanza) if (beta_is_enabled($stanza)) $bEnabled = TRUE;
+    echo $bEnabled ? "enabled\n" : "disabled\n";
     return TRUE;
 }

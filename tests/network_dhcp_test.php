@@ -21,6 +21,9 @@ set_error_handler(function ($no, $str, $file, $line) {
 $ROOT = dirname(__DIR__);
 $failures = 0;
 $passes = 0;
+// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers: Debian 13 data
+require_once __DIR__.'/platform_fixture.php';
+tp_load('debian13');
 
 function check($cond, $name)
 {
@@ -235,6 +238,35 @@ if (function_exists('nc_action_ifconf')) {
         'genconf on DHCP profile: ipv4.dns + ignore-auto-dns, no static gateway');
 
     check(nc_action_genconf(array('dns2' => '1.1.1.1')) === FALSE, 'genconf: DNS 2 without DNS 1 rejected');
+
+    /* T14.6: Debian has no SELinux tools. netconfig rewrites /etc/hosts and main.cf and only
+     * calls restorecon when it is executable: with and without it the exit code is the same, and
+     * without it nothing is printed on stderr and no restorecon runs. */
+    $drv = "$tmp/nc_driver.php";
+    file_put_contents($drv, "<?php\n\$GLOBALS['TLANIA_PRIV_PATHS'] = json_decode(getenv('NC_PATHS'), TRUE);\n"
+        ."ob_start();\nrequire \$argv[1];\nob_end_clean();\n"
+        ."exit(nc_action_genconf(array('host' => 'pbx.example.com', 'gateway' => '192.168.1.1', 'gateway-dev' => 'eth0', 'dns1' => '8.8.8.8')) ? 0 : 1);\n");
+    $runNc = function (array $paths) use ($drv, $NETCONFIG, $tmp) {
+        $env = array('PATH' => '/usr/bin:/bin', 'NC_PATHS' => json_encode($paths),
+            'STUB_LOG' => "$tmp/calls.log", 'STUB_FIXTURES' => "$tmp/fixtures.json");
+        $p = proc_open(array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stderr', $drv, $NETCONFIG),
+            array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes, NULL, $env);
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]);
+        return array(proc_close($p), $err);
+    };
+    fixtures($baseFx);
+    list($rcWith, $errWith) = $runNc($GLOBALS['TLANIA_PRIV_PATHS']);
+    $ranWith = count(array_filter(calls(), function ($c) { return $c[0] == 'restorecon'; }));
+    fixtures($baseFx);
+    $noSelinux = $GLOBALS['TLANIA_PRIV_PATHS'];
+    $noSelinux['restorecon'] = "$tmp/no-selinux/restorecon";
+    list($rcWithout, $errWithout) = $runNc($noSelinux);
+    $ranWithout = count(array_filter(calls(), function ($c) { return $c[0] == 'restorecon'; }));
+    check($rcWith === 0 && $ranWith > 0, "netconfig genconf with restorecon: exit 0, restorecon run ($rcWith, $ranWith) $errWith");
+    check($rcWithout === $rcWith && $errWithout === '' && $ranWithout === 0,
+        "netconfig genconf without restorecon (no SELinux): same exit code, no stderr line, nothing run ($rcWithout) $errWithout");
 }
 
 // ============================================================ paloSantoNetwork
@@ -365,6 +397,23 @@ if (function_exists('dc_build_kea_config')) {
         'next_server' => '192.168.1.10', 'filename' => 'syslinux/pxelinux.0', 'phonesonly' => TRUE),
         'legacy dhcpd.conf parsed into settings (incl. both DNS and quoted filename)');
 
+    // Kea unit from the platform layer (unit.dhcp4); the helper's own override still wins
+    $KEA = tp_value('debian13', 'unit.dhcp4').'.service';
+    check(dc_service() === 'kea-dhcp4-server.service' && $KEA === 'kea-dhcp4-server.service',
+        'dhcpconfig: Debian unit kea-dhcp4-server.service from unit.dhcp4');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    check(dc_service() === 'kea-dhcp4.service', 'dhcpconfig: EL10 data still gives kea-dhcp4.service');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+    $GLOBALS['TLANIA_PRIV_PATHS']['service'] = 'other.service';
+    check(dc_service() === 'other.service', 'dhcpconfig: TLANIA_PRIV_PATHS override keeps the first priority');
+    unset($GLOBALS['TLANIA_PRIV_PATHS']['service']);
+    foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'kea_conf' => '/etc/kea/kea-dhcp4.conf') as $k => $v) {
+        $saved = $GLOBALS['TLANIA_PRIV_PATHS'][$k];
+        unset($GLOBALS['TLANIA_PRIV_PATHS'][$k]);
+        check(dc_path($k) === $v, "dhcpconfig: $k stays $v (same path in Debian's kea-dhcp4-server)");
+        $GLOBALS['TLANIA_PRIV_PATHS'][$k] = $saved;
+    }
+
     // Configuración de extremo a extremo: la validación pasa -> archivo reemplazado, servicio inactivo no reiniciado
     $db = new PDO('sqlite:'.$GLOBALS['TLANIA_PRIV_PATHS']['network_db']);
     $db->exec('CREATE TABLE dhcp_conf (id INTEGER PRIMARY KEY, hostname TEXT, ipaddress TEXT, macaddress TEXT)');
@@ -374,7 +423,7 @@ if (function_exists('dc_build_kea_config')) {
     file_put_contents($kc, "{\"Dhcp4\": {}}\n");
     chmod($kc, 0640);
     $fx = $baseFx;
-    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 3);
+    $fx["systemctl is-active --quiet $KEA"] = array('rc' => 3);
     fixtures($fx);
     $s2 = $settings; $s2['phonesonly'] = FALSE;
     $ok = dc_configure($s2);
@@ -385,7 +434,7 @@ if (function_exists('dc_build_kea_config')) {
         && $written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'] == 'phone-101', 'configure: kea-dhcp4.conf written with DB reservations');
     check($tested, 'configure: kea-dhcp4 -t run on the temporary file before replacing');
     check((fileperms($kc) & 0777) == 0640, 'configure: file mode preserved');
-    check(!called(array('systemctl', 'restart', 'kea-dhcp4.service')), 'configure: inactive service not restarted');
+    check(!called(array('systemctl', 'restart', $KEA)), 'configure: inactive service not restarted');
     check(count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0, 'configure: no temp file left');
 
     // Ida y vuelta de los ajustes mediante dumpconfig
@@ -404,19 +453,19 @@ if (function_exists('dc_build_kea_config')) {
     $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
 
     // El servicio activo se reinicia
-    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
+    $fx["systemctl is-active --quiet $KEA"] = array('rc' => 0);
     fixtures($fx);
     dc_configure($s2);
-    check(called(array('systemctl', 'restart', 'kea-dhcp4.service')), 'configure: active service restarted');
+    check(called(array('systemctl', 'restart', $KEA)), 'configure: active service restarted');
 
     // start/stop
-    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 3);
+    $fx["systemctl is-active --quiet $KEA"] = array('rc' => 3);
     fixtures($fx);
-    check(dc_action_start() && called(array('systemctl', 'start', 'kea-dhcp4.service')) && called(array('systemctl', 'enable', 'kea-dhcp4.service')),
+    check(dc_action_start() && called(array('systemctl', 'start', $KEA)) && called(array('systemctl', 'enable', $KEA)),
         'start: systemctl start + enable');
-    $fx['systemctl is-active --quiet kea-dhcp4.service'] = array('rc' => 0);
+    $fx["systemctl is-active --quiet $KEA"] = array('rc' => 0);
     fixtures($fx);
-    check(dc_action_stop() && called(array('systemctl', 'stop', 'kea-dhcp4.service')) && called(array('systemctl', 'disable', 'kea-dhcp4.service')),
+    check(dc_action_stop() && called(array('systemctl', 'stop', $KEA)) && called(array('systemctl', 'disable', $KEA)),
         'stop: systemctl stop + disable');
 }
 

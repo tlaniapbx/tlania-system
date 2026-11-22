@@ -22,9 +22,17 @@
   $Id: index.php,v 1.1 2007/01/09 23:49:36 alex Exp $
 */
 
+require_once dirname(__DIR__, 2).'/libs/DashboardImap.class.php';
+
 // NOTA: a este applet se saca una subclase en Applet_Emails
 class Applet_System
 {
+    /* IMAP client of the local mail server (overridden by the test suite) */
+    protected function imapClient()
+    {
+        return new DashboardImap();
+    }
+
     function handleJSON_getContent($smarty, $module_name, $appletlist)
     {
         /* Se cierra la sesión para quitar el candado sobre la sesión y permitir
@@ -39,12 +47,9 @@ class Applet_System
 
         global $arrConf;
 
-        /* ext-imap salió del núcleo de PHP en 8.4; php-pecl-imap es opcional (D5). El
-         * servidor de correo (email_admin/cyrus) tampoco tiene por qué estar instalado (D7). */
-        if (!function_exists('imap_open')) {
-            $respuesta['status'] = 'error';
-            $respuesta['message'] = _tr('IMAP support not installed');
-        } elseif (!file_exists("{$arrConf['tlania_dbdir']}/email.db")) {
+        /* IMAP is spoken over a socket (DashboardImap): php-imap is not in Debian 13. The
+         * mail server (email_admin/cyrus) need not be installed (D7). */
+        if (!file_exists("{$arrConf['tlania_dbdir']}/email.db")) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Email service not installed');
         }
@@ -68,16 +73,14 @@ class Applet_System
             $respuesta['status'] = 'error';
             $respuesta['message'] = "{$mailCred['login']}@{$mailCred['domain']} "._tr("does not exist locally or password is incorrect");
         } else {
-        	$imap = @imap_open( // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
-                "{localhost:143/notls}",
-                "{$mailCred['login']}@{$mailCred['domain']}",
-                isset($mailCred['password']) ? $mailCred['password'] : '');
-            if (!$imap) {
+            $imap = $this->imapClient();
+            if (!$imap->login("{$mailCred['login']}@{$mailCred['domain']}",
+                isset($mailCred['password']) ? $mailCred['password'] : '')) {
                 $respuesta['status'] = 'error';
                 $respuesta['message'] = _tr('Imap: Connection error');
             } else {
                 $this->leerInformacionImap($smarty, $module_name, $imap, $respuesta);
-                imap_close($imap); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
+                $imap->logout();
             }
         }
         
@@ -88,7 +91,7 @@ class Applet_System
 
     protected function leerInformacionImap($smarty, $module_name, $imap, &$respuesta)
     {
-        $quotainfo = @imap_get_quotaroot($imap, 'INBOX'); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
+        $quotainfo = $imap->quotaRoot('INBOX');
         if (!is_array($quotainfo) || !isset($quotainfo['limit'], $quotainfo['usage'])) {
             $respuesta['html'] = _tr('Quota information not available');
             return;

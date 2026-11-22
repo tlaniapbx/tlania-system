@@ -36,14 +36,28 @@
 if (function_exists('posix_geteuid') && posix_geteuid() == 0)
     putenv('PATH=/usr/sbin:/usr/bin');
 
+// Platform layer (T14.1): root-owned copy only, never the web root
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
+
 $listaReporteDir = array(
     'logs'          =>  '/var/log',
     'backups'       =>  '/var/www/backup',
-    'emails'        =>  '/var/spool/imap',
+    'emails'        =>  dsr_platform_dir('dir.cyrus_spool'),    // Cyrus spool
     'config'        =>  '/etc',
     'voicemails'    =>  '/var/spool/asterisk/voicemail',
     'recordings'    =>  '/var/spool/asterisk/monitor',
 );
+
+// Directory from the platform layer; NULL (reported as N/A) when the key cannot be read
+function dsr_platform_dir($sKey)
+{
+    try {
+        return TlaniaPlatform::get($sKey);
+    } catch (RuntimeException $e) {
+        fwrite(STDERR, 'ERR: '.$e->getMessage()."\n");
+        return NULL;
+    }
+}
 
 function dsr_run(array $argv)
 {
@@ -63,7 +77,7 @@ function dsr_run(array $argv)
 
 foreach ($listaReporteDir as $key => $dir) {
     $use = $avail = 'N/A';
-    if (is_dir($dir)) {
+    if (!is_null($dir) && is_dir($dir)) {
         $regs = NULL;
         $output = dsr_run(array('du', '-sh', '--', $dir));
         if (count($output) > 0 && preg_match('/^\s*(\S+)/', $output[count($output) - 1], $regs))

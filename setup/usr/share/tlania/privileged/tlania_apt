@@ -1,0 +1,131 @@
+#!/usr/bin/php
+<?php
+/*
+ * Restricted apt-get for Tlania packages (replaces ryum, which drove dnf; T14.2). Runs as root
+ * through tlania-helper; only these operations, only Tlania package names, argv only (no shell).
+ *
+ *  tlania_apt check-update          apt-get update, then a simulated upgrade; prints one line
+ *                                   "<package> <installed> <candidate>" per upgradable tlania*
+ *                                   package. Exit 0: none, 100: updates available, 1: error.
+ *                                   (apt-get itself exits 100 on errors, so its status is never
+ *                                   passed through here.)
+ *  tlania_apt list [PACKAGE]        installed Tlania packages and versions (default: tlania*)
+ *  tlania_apt install PACKAGE       apt-get install PACKAGE
+ *  tlania_apt upgrade PACKAGE       apt-get install --only-upgrade PACKAGE
+ *
+ * PACKAGE is one Debian package name of Tlania: ^tlania[a-z0-9]*(-[a-z0-9]+)*$, never a path, a .deb
+ * file, a version (=...), an option, an apt pattern or a name with apt's trailing -/+ action
+ * suffix. Every refusal happens before any program runs. Removing
+ * packages is not offered. apt-get and dpkg-query come from the platform layer
+ * (bin.pkg_manager, bin.pkg_query).
+ */
+define('LOCK_TIMEOUT', 120);    // seconds apt-get waits for the dpkg lock
+
+// Platform layer (T14.1): root-owned copy only, never the web root
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
+
+$args = array_slice($argv, 1);
+if (count($args) < 1) error_exit("ERR: must specify [check-update, list, install, upgrade]\n");
+switch ($args[0]) {
+case 'check-update':
+    if (count($args) != 1) error_exit("ERR: check-update takes no arguments\n");
+    exit(action_checkUpdate());
+case 'list':
+    if (count($args) > 2) error_exit("ERR: list takes at most one package\n");
+    if (count($args) == 2 && !validPackage($args[1])) error_exit("ERR: invalid package\n");
+    $sPattern = (count($args) == 2) ? $args[1] : 'tlania*';
+    execTool('bin.pkg_query', array('-W', '-f', '${Package} ${Version} ${db:Status-Status}\n', '--', $sPattern));
+    // execTool does not return
+case 'install':
+case 'upgrade':
+    if (count($args) != 2) error_exit("ERR: must specify one package to {$args[0]}\n");
+    if (!validPackage($args[1])) error_exit("ERR: invalid package to {$args[0]}\n");
+    execTool('bin.pkg_manager', array_merge(aptOptions(), array('-y',
+        '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold', 'install'),
+        ($args[0] == 'upgrade') ? array('--only-upgrade') : array(), array('--', $args[1])));
+    // execTool does not return
+default:
+    error_exit("ERR: invalid operation\n");
+}
+
+function validPackage($s)
+{
+    // Lower-case letters and digits in hyphen-separated segments, which every Tlania binary
+    // package name uses. No '.', '+', '?', '*' (apt 3.0 treats such names as patterns) and no
+    // trailing '-' or '+' (apt-get reads them as "remove"/"install" that package).
+    return is_string($s) && preg_match('/^tlania[a-z0-9]*(?:-[a-z0-9]+)*$/D', $s) === 1;
+}
+
+function aptOptions()
+{
+    return array('-q', '-o', 'DPkg::Lock::Timeout='.LOCK_TIMEOUT);
+}
+
+function aptEnvironment()
+{
+    return array(
+        'PATH'              =>  '/usr/sbin:/usr/bin:/sbin:/bin',
+        'DEBIAN_FRONTEND'   =>  'noninteractive',
+        'LC_ALL'            =>  'C',
+    );
+}
+
+function platformTool($sKey)
+{
+    try {
+        return TlaniaPlatform::get($sKey);
+    } catch (RuntimeException $e) {
+        error_exit("ERR: ".$e->getMessage()."\n");
+    }
+}
+
+// Replace this process with the tool (its exit status is the helper's)
+function execTool($sKey, array $args)
+{
+    $sTool = platformTool($sKey);
+    pcntl_exec($sTool, $args, aptEnvironment());
+    error_exit("FATAL: unable to execve $sTool!\n");
+}
+
+// Run the tool with argv; returns array(exit status, stdout). stderr goes to ours.
+function runTool($sTool, array $args)
+{
+    $pipes = array();
+    $p = proc_open(array_merge(array($sTool), $args),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => STDERR),
+        $pipes, NULL, aptEnvironment());
+    if (!is_resource($p)) return array(127, '');
+    $output = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return array(proc_close($p), (string)$output);
+}
+
+function action_checkUpdate()
+{
+    $sApt = platformTool('bin.pkg_manager');
+    list($ret) = runTool($sApt, array_merge(aptOptions(), array('update')));
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: apt-get update failed ($ret)\n");
+        return 1;
+    }
+    list($ret, $output) = runTool($sApt, array_merge(aptOptions(), array('-s', 'upgrade', '--with-new-pkgs')));
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: simulated upgrade failed ($ret)\n");
+        return 1;
+    }
+    // "Inst <package> [<installed>] (<candidate> <release> [<arch>])"
+    $bUpdates = FALSE;
+    foreach (preg_split('/\r?\n/', $output) as $sLine) {
+        if (preg_match('/^Inst (tlania[a-z0-9.+-]*) (?:\[([^\]]*)\] )?\((\S+)/', $sLine, $m)) {
+            print "{$m[1]} ".(($m[2] === '') ? '-' : $m[2])." {$m[3]}\n";
+            $bUpdates = TRUE;
+        }
+    }
+    return $bUpdates ? 100 : 0;
+}
+
+function error_exit($sMsg, $errorcode = 1)
+{
+    fwrite(STDERR, $sMsg);
+    exit($errorcode);
+}

@@ -30,8 +30,8 @@
  * (sin shell).
  *
  *  --timezone ZONE        timedatectl set-timezone ZONE y luego el
- *                         date.timezone de PHP (/etc/php.d/timezone.ini, recogido por
- *                         una recarga diferida de php-fpm) y la copia de localtime
+ *                         date.timezone de PHP (file.php_timezone_ini of the platform
+ *                         layer, picked up by a deferred reload of unit.php_fpm) y la copia de localtime
  *                         del chroot de postfix cuando ese chroot existe. La sincronización
  *                         NTP se deja como está.
  *  --datetime 'Y-m-d H:i:s'
@@ -48,7 +48,9 @@
 define('TIMEDATECTL', '/usr/bin/timedatectl');
 define('SYSTEMD_RUN', '/usr/bin/systemd-run');
 define('ZONEINFO_DIR', '/usr/share/zoneinfo');
-define('PHP_TZ_INI', '/etc/php.d/timezone.ini');
+// Platform layer (T14.1): root-owned copy only, never the web root. The PHP timezone ini file
+// and the php-fpm unit come from it (file.php_timezone_ini, unit.php_fpm).
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 define('POSTFIX_ETC', '/var/spool/postfix/etc');
 
 $opts = parseOptions(array_slice($argv, 1));
@@ -148,6 +150,17 @@ function action_dateConfiguration($opts)
 {
     $bExito = TRUE;
 
+    // platform values first: a missing key fails before anything runs
+    if (isset($opts['timezone'])) {
+        try {
+            $sPhpTzIni = TlaniaPlatform::get('file.php_timezone_ini');
+            $sPhpFpmUnit = TlaniaPlatform::unit('php_fpm');
+        } catch (RuntimeException $e) {
+            fwrite(STDERR, "ERR: ".$e->getMessage()."\n");
+            return FALSE;
+        }
+    }
+
     if (isset($opts['datetime'])) {
         // Reloj manual: chronyd lo desharía, por lo que NTP se apaga primero. Un
         // fallo aquí (sin servicio NTP) aún deja que set-time lo intente. El estado previo de
@@ -180,9 +193,9 @@ function action_dateConfiguration($opts)
         }
 
         // Zona horaria de PHP usada por la interfaz web (get_default_timezone())
-        if (is_dir(dirname(PHP_TZ_INI))
-            && !replaceFile(PHP_TZ_INI, "date.timezone='$sTimezone'\n")) {
-            fwrite(STDERR, "ERR: failed to update ".PHP_TZ_INI."\n");
+        if (is_dir(dirname($sPhpTzIni))
+            && !replaceFile($sPhpTzIni, "date.timezone='$sTimezone'\n")) {
+            fwrite(STDERR, "ERR: failed to update $sPhpTzIni\n");
             $bExito = FALSE;
         }
 
@@ -196,7 +209,7 @@ function action_dateConfiguration($opts)
         // php-fpm lee date.timezone al iniciar: recargarlo una vez que la petición
         // actual (que se ejecuta dentro de php-fpm) haya terminado.
         runCommand(array(SYSTEMD_RUN, '--quiet', '--collect', '--on-active=5',
-            '/usr/bin/systemctl', 'try-reload-or-restart', 'php-fpm.service'));
+            '/usr/bin/systemctl', 'try-reload-or-restart', $sPhpFpmUnit));
     }
 
     return $bExito;

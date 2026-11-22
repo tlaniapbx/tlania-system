@@ -165,11 +165,12 @@ class Applet_ProcessesStatus
                         else
                             $flag = 1;
                     }
-                    /* generic-cloexec (framework) ejecuta systemctl <acción> <unidad>
-                     * con descriptores adicionales cerrados; sudoers permite /sbin/service. */
+                    /* tlania-service (framework, T14.3a) runs systemctl <verb> <unit> with the
+                     * extra descriptors closed; sudoers allows exactly
+                     * sudo -n -u root /usr/sbin/tlania-service <unit> <verb>. */
                     if ($flag != 1)
                         DashboardHelper::runCommand(array('sudo', '-n', '-u', 'root',
-                            '/sbin/service', 'generic-cloexec', $sUnit, $sAccion));
+                            '/usr/sbin/tlania-service', $sUnit, $sAccion));
                 }
             }
         }
@@ -188,7 +189,7 @@ class Applet_ProcessesStatus
         'Hylafax'   =>  array(array('hylafax'),             'Fax Service',               TRUE),
         'Postfix'   =>  array(array('postfix'),             'Email Service',             FALSE),
         'MySQL'     =>  array(array('mariadb', 'mysqld'),   'Database Service',          FALSE),
-        'Apache'    =>  array(array('httpd'),               'Web Server',                FALSE),
+        'Apache'    =>  array(array('apache2', 'httpd'),    'Web Server',                FALSE),
         'Dialer'    =>  array(array('tlaniadialer'),       'Call Center CE',            TRUE),
     );
 

@@ -790,97 +790,27 @@ function viewDetail($smarty, $module_name, $local_templates_dir, $path_backup)
     return $htmlForm;
 }
 
+// Installed versions with the manifest ids (bin.pkg_query of the platform layer; libs/backupFiles.lib.php)
 function getVersionPrograms_SYSTEM()
 {
-    $packageList = array('asterisk', 'dahdi', 'wanpipe-util', 'tlaniaPBX',
-        'tlania', 'tlania-pbx', 'tlania-email_admin', 'tlania-agenda',
-        'tlania-fax', 'tlania-vtigercrm', 'tlania-a2billing',
-        'tlania-sugarcrm-addon');
-    $output = $retval = NULL;
-    exec("rpm -q --queryformat '%{name} %{version} %{release}\\n' ".implode(' ', $packageList),
-        $output, $retval);
-
-    // Añadir al reporte todos los paquetes existentes
-    $arrPro = array();
-    foreach ($output as $s) {
-        $fields = explode(' ', trim($s));
-        if (count($fields) == 3 && in_array($fields[0], $packageList)) {
-
-            // Esto es necesario por compatibilidad con la implementación de backup anterior
-            $sPackageName = $fields[0];
-            if ($sPackageName == 'tlaniaPBX') $sPackageName = 'tlaniapbx';
-
-            $arrPro[$sPackageName] = array(
-                'version'   =>  $fields[1],
-                'release'   =>  $fields[2],
-            );
-            $k = array_search($fields[0], $packageList);
-            unset($packageList[$k]);
-        }
-    }
-
-    /* Cualquier valor restante en $packageList son paquetes ausentes. El paquete
-     * ausente se marca con 'Package not installed' como valor del atributo por
-     * compatibilidad con la implementación de backup anterior. */
-    foreach ($packageList as $sPackage) {
-        // La cadena deliberadamente no se traduce
-        $arrPro[$sPackage] = array(
-            'version'   =>  'Package not installed',
-            'release'   =>  'Package not installed',
-        );
-    }
-
-    return $arrPro;
+    return backup_restore_installed_versions();
 }
 
 function getVersionPrograms_XML($path_file_backup)
 {
-    // Enviar las versiones de los programas a stdout
-    $sVersions = backup_restore_tar_member($path_file_backup, 'backup/versions.xml');
-    if ($sVersions === '') return NULL;
-    $xmlDoc = new DOMDocument();
-    if (!@$xmlDoc->loadXML($sVersions)) return NULL;
-
-    $arrPrograms = null;
-
-    //copio el archivo en memoria
-    $root = $xmlDoc->documentElement;//apunto a el tag versions
-    $optionsList = $root->getElementsByTagName("program");
-
-    foreach($optionsList as $optionGeneral) {
-        $arrPrograms[$optionGeneral->getAttribute("id")] = array(
-            "version" => $optionGeneral->getAttribute("ver"),
-            "release" => $optionGeneral->getAttribute("rel"));
-    }
-    return $arrPrograms;
+    return backup_restore_versions_xml(backup_restore_tar_member($path_file_backup, 'backup/versions.xml'));
 }
 
 /**
  * Procedimiento para comparar las listas de versiones entre lo instalado
  * actualmente y lo que se va a restarar, para avisar de posibles
- * inconsistencias.
- *
- * @param   array   $versionList_current    Lista de paquetes instalados
- *                                          actualmente.
- * @param   array   $versionList_torestore  Lista de paquetes que estaban
- *                                          instalados cuando se realizó el
- *                                          backup.
+ * inconsistencias (backup_restore_compare_versions).
  *
  * @return  array   Lista (posiblemente vacía) de diferencias de versiones
  */
 function comparePackageVersions($versionList_current, $versionList_torestore)
 {
-    $errors = array();
-    foreach ($versionList_current as $key => $value) {
-        if (!isset($versionList_torestore[$key]) || !isset($versionList_torestore[$key]['version']) ||
-            !isset($versionList_torestore[$key]['release']) ||
-            $versionList_torestore[$key]['version'] != $versionList_current[$key]['version'] ||
-            $versionList_torestore[$key]['release'] != $versionList_current[$key]['release']) {
-
-            $errors[$key] = $versionList_current[$key]['version']. "-" .$versionList_current[$key]['release'];
-        }
-    }
-    return $errors;
+    return backup_restore_compare_versions($versionList_current, $versionList_torestore);
 }
 
 /************************  FUNCIONES PARA FTP BACKUP ***********************************/

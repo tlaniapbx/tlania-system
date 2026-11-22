@@ -238,6 +238,9 @@ putenv('PATH='.$stubDir.':'.getenv('PATH'));
 ob_start();
 require_once $ENGINE;
 ob_end_clean();
+// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers (mail units and paths)
+require_once __DIR__.'/platform_fixture.php';
+tp_load('debian13');
 
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);

@@ -23,6 +23,7 @@
 */
 // Los medidores se dibujan en el navegador (JustGage, themes/default/js).
 require_once dirname(__DIR__, 2).'/libs/DashboardHelper.class.php';
+require_once 'libs/TlaniaPlatform.class.php';
 
 class Applet_HardDrives
 {
@@ -142,7 +143,7 @@ class Applet_HardDrives
                 'avail' =>  'N/A',
             ),
             'emails'  =>  array(
-                'dir'   =>  '/var/spool/imap',
+                'dir'   =>  TlaniaPlatform::has('dir.cyrus_spool') ? TlaniaPlatform::get('dir.cyrus_spool') : '',
                 'tag'   =>  _tr('Emails'),
                 'use'   =>  'N/A',
                 'avail' =>  'N/A',

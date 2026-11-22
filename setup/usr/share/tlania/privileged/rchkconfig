@@ -34,18 +34,23 @@
  *                                         no tiene niveles de ejecución)
  */
 define('SYSTEMCTL', '/usr/bin/systemctl');
+// Platform layer (T14.1): root-owned copy only, never the web root
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 
-// Nombres de servicio aceptados desde la interfaz web => unidad systemd
+/* Service names accepted from the web interface => platform unit key (unit.<key> of the layer)
+ * or, for services without a key, the unit name itself. The accepted names do not change;
+ * only the unit they map to comes from the platform data (httpd -> apache2.service on Debian). */
 $services = array(
-    'asterisk'      => 'asterisk.service',
-    'openfire'      => 'openfire.service',
-    'prosody'       => 'prosody.service',
-    'hylafax'       => 'hylafax.service',
-    'postfix'       => 'postfix.service',
-    'mysqld'        => 'mariadb.service',
-    'mariadb'       => 'mariadb.service',
-    'httpd'         => 'httpd.service',
-    'tlaniadialer' => 'tlaniadialer.service',
+    'asterisk'      => array('key' => 'asterisk'),
+    'openfire'      => array('unit' => 'openfire.service'),
+    'prosody'       => array('key' => 'prosody'),
+    'hylafax'       => array('unit' => 'hylafax.service'),
+    'postfix'       => array('key' => 'postfix'),
+    'mysqld'        => array('key' => 'mariadb'),
+    'mariadb'       => array('key' => 'mariadb'),
+    'httpd'         => array('key' => 'apache'),
+    'apache2'       => array('key' => 'apache'),
+    'tlaniadialer'  => array('unit' => 'tlaniadialer.service'),
 );
 
 $args = array_slice($argv, 1);
@@ -63,7 +68,14 @@ if (count($args) == 4 && $args[0] == '--level') {
 }
 if (!isset($services[$sService])) error_exit("ERR: invalid service\n");
 
-pcntl_exec(SYSTEMCTL, array($sAction, $services[$sService]));
+// the input is validated: only now is the platform data read
+try {
+    $sUnit = isset($services[$sService]['unit'])
+        ? $services[$sService]['unit'] : TlaniaPlatform::unit($services[$sService]['key']);
+} catch (RuntimeException $e) {
+    error_exit("ERR: ".$e->getMessage()."\n");
+}
+pcntl_exec(SYSTEMCTL, array($sAction, $sUnit));
 error_exit("FATAL: unable to execve systemctl!\n");
 
 function error_exit($sMsg, $errorcode = 1)

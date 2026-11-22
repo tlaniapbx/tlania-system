@@ -1,8 +1,12 @@
 <?php
 /*
  * Pruebas de la unidad de hora/mantenimiento de tlania-system: los helpers
- * privilegiados dateconfig, rchkconfig, ryum, repoconfig y betachannel, y los
+ * privilegiados dateconfig, rchkconfig, tlania_apt y betachannel, y los
  * módulos time_config, shutdown, currency y applet_admin.
+ *
+ * Platform layer (T14.1): the helpers load /usr/share/tlania/libs/TlaniaPlatform.class.php;
+ * each sandbox replaces that literal with a bootstrap that loads the sibling checkout
+ * ../tlania-config_helpers and selects debian13.conf or the EL10 fixture (tests/platform_fixture.php).
  *
  * Los helpers se ejecutan como root mediante tlania-helper y llaman a rutas absolutas de binarios
  * (/usr/bin/timedatectl, /usr/bin/systemctl, /usr/bin/dnf ...). Cada
@@ -17,6 +21,9 @@ ini_set('display_errors', 'stderr');
 $REPO = dirname(__DIR__);
 $PRIV = "$REPO/setup/usr/share/tlania/privileged";
 $fails = 0;
+require_once __DIR__.'/platform_fixture.php';
+define('PLATFORM_CLASS', '/usr/share/tlania/libs/TlaniaPlatform.class.php');
+tp_layer_root();
 
 $SCRATCH = rtrim(sys_get_temp_dir(), '/').'/system-time-maint-test.'.bin2hex(random_bytes(6));
 mkdir($SCRATCH, 0700);
@@ -74,7 +81,7 @@ class Sandbox
     function stubExit($name, $rc) { file_put_contents("$this->dir/bin/$name.rc", "$rc"); }
 
     // Copiar un helper reemplazando las rutas literales entre comillas
-    function helper($src, array $replace)
+    function helper($src, array $replace, $dstName = NULL)
     {
         $code = file_get_contents($src);
         foreach ($replace as $from => $to) {
@@ -83,7 +90,7 @@ class Sandbox
             }
             $code = str_replace("'$from'", var_export($to, TRUE), $code);
         }
-        $dst = "$this->dir/".basename($src);
+        $dst = "$this->dir/".(is_null($dstName) ? basename($src) : $dstName);
         file_put_contents($dst, $code);
         return $dst;
     }
@@ -125,15 +132,20 @@ mkdir("$zi/America", 0755, TRUE);
 file_put_contents("$zi/America/Guayaquil", "TZif-guayaquil");
 file_put_contents("$zi/UTC", "TZif-utc");
 symlink('/etc/passwd', "$zi/Evil");
-mkdir("$sb->dir/php.d");
+mkdir("$sb->dir/php");
 $postfix = "$sb->dir/postfix-etc";
-$dc = $sb->helper("$PRIV/dateconfig", array(
+$dcStubs = array(
     '/usr/bin/timedatectl'      => $sb->stub('timedatectl'),
     '/usr/bin/systemd-run'      => $sb->stub('systemd-run'),
     '/usr/share/zoneinfo'       => $zi,
-    '/etc/php.d/timezone.ini'   => "$sb->dir/php.d/timezone.ini",
     '/var/spool/postfix/etc'    => $postfix,
-));
+);
+// Debian 13 data file; only the ini path is redirected into the sandbox
+$dc = $sb->helper("$PRIV/dateconfig", $dcStubs + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13',
+    array('file.php_timezone_ini' => "$sb->dir/php/tlania-timezone.ini"))));
+// EL10 fixture with its own data (differential of the previous behaviour)
+$dcEl = $sb->helper("$PRIV/dateconfig", $dcStubs + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'el10',
+    array('file.php_timezone_ini' => "$sb->dir/php/timezone.ini"), 'platform-el10.php')), 'dateconfig-el10');
 
 list($rc, $out, $err) = runPhp($dc, array('--timezone', 'America/Guayaquil'));
 $calls = $sb->calls();
@@ -144,12 +156,25 @@ ok(isset($calls[0]) && $calls[0] === array('timedatectl', 'set-timezone', 'Ameri
 $ntpTouched = FALSE;
 foreach ($calls as $c) if ($c[0] == 'timedatectl' && in_array('set-ntp', $c)) $ntpTouched = TRUE;
 ok(!$ntpTouched, 'dateconfig --timezone: NTP setting left alone');
-ok(@file_get_contents("$sb->dir/php.d/timezone.ini") === "date.timezone='America/Guayaquil'\n",
-    'dateconfig --timezone: PHP date.timezone updated');
+ok(@file_get_contents("$sb->dir/php/tlania-timezone.ini") === "date.timezone='America/Guayaquil'\n",
+    'dateconfig --timezone: PHP date.timezone written to file.php_timezone_ini');
 ok(!file_exists("$postfix/localtime"), 'dateconfig --timezone: no postfix chroot copy without /var/spool/postfix/etc');
-$reload = FALSE;
-foreach ($calls as $c) if ($c[0] == 'systemd-run' && in_array('php-fpm.service', $c)) $reload = TRUE;
-ok($reload, 'dateconfig --timezone: schedules a php-fpm reload');
+$reload = NULL;
+foreach ($calls as $c) if ($c[0] == 'systemd-run') $reload = $c;
+ok($reload === array('systemd-run', '--quiet', '--collect', '--on-active=5', '/usr/bin/systemctl',
+        'try-reload-or-restart', tp_value('debian13', 'unit.php_fpm').'.service'),
+    'dateconfig --timezone: schedules a reload of unit.php_fpm ('.json_encode($reload).')');
+ok(tp_value('debian13', 'unit.php_fpm') !== 'php-fpm', 'dateconfig: the Debian unit differs from the EL10 one (php8.4-fpm)');
+
+// EL10 fixture: same calls and file content as before the platform layer
+$sb->reset();
+list($rc, $out, $err) = runPhp($dcEl, array('--timezone', 'America/Guayaquil'));
+$calls = $sb->calls();
+ok($rc === 0 && noPhpMessages($err) && @file_get_contents("$sb->dir/php/timezone.ini") === "date.timezone='America/Guayaquil'\n"
+    && $calls[0] === array('timedatectl', 'set-timezone', 'America/Guayaquil')
+    && end($calls) === array('systemd-run', '--quiet', '--collect', '--on-active=5', '/usr/bin/systemctl',
+        'try-reload-or-restart', 'php-fpm.service'),
+    'dateconfig (EL10 data): php-fpm.service reload and timezone.ini as before ('.json_encode($calls).')');
 
 mkdir($postfix);
 $sb->reset();
@@ -220,7 +245,34 @@ ok($rc !== 0, 'dateconfig: timedatectl failure is reported');
 /* rchkconfig                                                          */
 /* ------------------------------------------------------------------ */
 $sb = new Sandbox('rchkconfig');
-$rk = $sb->helper("$PRIV/rchkconfig", array('/usr/bin/systemctl' => $sb->stub('systemctl')));
+$rkStub = array('/usr/bin/systemctl' => $sb->stub('systemctl'));
+$rk = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13')));
+$rkEl = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'el10', array(),
+    'platform-el10.php')), 'rchkconfig-el10');
+// a data file that does not exist: every rejected input must still be refused before the layer is read
+$rkBroken = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13',
+    array(), 'platform-broken.php')), 'rchkconfig-broken');
+file_put_contents("$sb->dir/platform-broken.php", str_replace(tp_conf('debian13'), "$sb->dir/missing.conf",
+    file_get_contents("$sb->dir/platform-broken.php")));
+// web names (unchanged input) -> Debian units from the layer
+foreach (array(
+        array(array('--level', '3', 'asterisk', 'on'), array('systemctl', 'enable', 'asterisk.service')),
+        array(array('--level', '3', 'mysqld', 'off'), array('systemctl', 'disable', 'mariadb.service')),
+        array(array('enable', 'mariadb'), array('systemctl', 'enable', 'mariadb.service')),
+        array(array('enable', 'httpd'), array('systemctl', 'enable', 'apache2.service')),
+        array(array('--level', '3', 'apache2', 'on'), array('systemctl', 'enable', 'apache2.service')),
+        array(array('disable', 'postfix'), array('systemctl', 'disable', 'postfix.service')),
+        array(array('enable', 'prosody'), array('systemctl', 'enable', 'prosody.service')),
+        array(array('is-enabled', 'openfire'), array('systemctl', 'is-enabled', 'openfire.service')),
+        array(array('is-enabled', 'hylafax'), array('systemctl', 'is-enabled', 'hylafax.service')),
+        array(array('is-enabled', 'tlaniadialer'), array('systemctl', 'is-enabled', 'tlaniadialer.service')),
+    ) as $t) {
+    $sb->reset();
+    list($rc, $out, $err) = runPhp($rk, $t[0]);
+    ok($rc === 0 && $sb->calls() === array($t[1]) && noPhpMessages($err),
+        'rchkconfig (Debian) '.implode(' ', $t[0]).' -> '.implode(' ', $t[1]));
+}
+// EL10 fixture: the previous mapping, unchanged
 foreach (array(
         array(array('--level', '3', 'asterisk', 'on'), array('systemctl', 'enable', 'asterisk.service')),
         array(array('--level', '3', 'mysqld', 'off'), array('systemctl', 'disable', 'mariadb.service')),
@@ -228,110 +280,187 @@ foreach (array(
         array(array('is-enabled', 'tlaniadialer'), array('systemctl', 'is-enabled', 'tlaniadialer.service')),
     ) as $t) {
     $sb->reset();
-    list($rc, $out, $err) = runPhp($rk, $t[0]);
+    list($rc, $out, $err) = runPhp($rkEl, $t[0]);
     ok($rc === 0 && $sb->calls() === array($t[1]) && noPhpMessages($err),
-        'rchkconfig '.implode(' ', $t[0]).' -> '.implode(' ', $t[1]));
+        'rchkconfig (EL10 data) '.implode(' ', $t[0]).' -> '.implode(' ', $t[1]));
 }
 foreach (array(
-        array('enable', 'sshd'), array('--level', '9', 'asterisk', 'on'), array('--level', '3', 'asterisk', 'maybe'),
-        array('mask', 'asterisk'), array('enable', '--now'), array(),
+        array('enable', 'sshd'), array('enable', 'ssh'), array('--level', '9', 'asterisk', 'on'),
+        array('--level', '3', 'asterisk', 'maybe'), array('mask', 'asterisk'), array('enable', '--now'),
+        array('enable', 'apache2.service'), array('enable', 'httpd', 'x'), array('enable', 'tlania-firewall'), array(),
     ) as $args) {
-    $sb->reset();
-    list($rc, $out, $err) = runPhp($rk, $args);
-    ok($rc !== 0 && $sb->calls() === array(), 'rchkconfig rejects '.json_encode($args));
+    foreach (array('Debian' => $rk, 'broken layer' => $rkBroken) as $what => $script) {
+        $sb->reset();
+        list($rc, $out, $err) = runPhp($script, $args);
+        ok($rc !== 0 && $sb->calls() === array() && strpos($err, 'platform') === FALSE,
+            "rchkconfig ($what) rejects ".json_encode($args).' before reading the layer');
+    }
 }
+$sb->reset();
+list($rc, $out, $err) = runPhp($rkBroken, array('enable', 'httpd'));
+ok($rc !== 0 && $sb->calls() === array() && noPhpMessages($err) && strpos($err, 'unit.apache') !== FALSE,
+    'rchkconfig: an unreadable platform layer fails naming the key, runs nothing ('.trim($err).')');
 
 /* ------------------------------------------------------------------ */
-/* ryum                                                                */
+/* tlania_apt (replaces ryum; T14.2)                                   */
 /* ------------------------------------------------------------------ */
-$sb = new Sandbox('ryum');
-$ry = $sb->helper("$PRIV/ryum", array('/usr/bin/dnf' => $sb->stub('dnf')));
+$sb = new Sandbox('tlania_apt');
+/* apt-get stub: records argv plus DEBIAN_FRONTEND; exit status of "update", of a simulation
+ * (which prints sim.out) and of anything else read from update.rc, sim.rc, apt.rc (the helper
+ * gives apt-get its own environment, so the stub cannot read the test's) */
+file_put_contents("$sb->dir/bin/apt-get", "#!/bin/bash\n".
+    "{ printf '%s' apt-get; printf '\\0FRONTEND=%s' \"\$DEBIAN_FRONTEND\"; for a in \"\$@\"; do printf '\\0%s' \"\$a\"; done; printf '\\n'; } >> ".escapeshellarg($sb->log)."\n".
+    "for a in \"\$@\"; do case \"\$a\" in update) echo 'Hit:1 http://example tlania-13-testing InRelease'; exit \$(cat ".escapeshellarg("$sb->dir/update.rc")." 2>/dev/null || echo 0) ;; -s) cat ".escapeshellarg("$sb->dir/sim.out")." 2>/dev/null; exit \$(cat ".escapeshellarg("$sb->dir/sim.rc")." 2>/dev/null || echo 0) ;; esac; done\n".
+    "exit \$(cat ".escapeshellarg("$sb->dir/apt.rc")." 2>/dev/null || echo 0)\n");
+chmod("$sb->dir/bin/apt-get", 0755);
+$sb->stub('dpkg-query');
+$aptMap = array('bin.pkg_manager' => "$sb->dir/bin/apt-get", 'bin.pkg_query' => "$sb->dir/bin/dpkg-query");
+$ta = $sb->helper("$PRIV/tlania_apt", array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13', $aptMap)));
+$aptGet = array('apt-get', 'FRONTEND=noninteractive', '-q', '-o', 'DPkg::Lock::Timeout=120', '-y',
+    '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold');
+$aptSim = array('apt-get', 'FRONTEND=noninteractive', '-q', '-o', 'DPkg::Lock::Timeout=120', '-s', 'upgrade', '--with-new-pkgs');
+$dpkgList = array('dpkg-query', '-W', '-f', '${Package} ${Version} ${db:Status-Status}\n', '--');
 foreach (array(
-        array(array('check-update'), array('dnf', '-q', 'check-update')),
-        array(array('install', 'tlania-pbx'), array('dnf', '-y', 'install', 'tlania-pbx')),
-        array(array('update', 'tlania-*'), array('dnf', '-y', 'update', 'tlania-*')),
-        array(array('list', 'tlaniaPBX'), array('dnf', '-q', 'list', 'tlaniaPBX')),
+        array(array('install', 'tlania-pbx'), array(array_merge($aptGet, array('install', '--', 'tlania-pbx')))),
+        array(array('upgrade', 'tlaniapbx'), array(array_merge($aptGet, array('install', '--only-upgrade', '--', 'tlaniapbx')))),
+        array(array('upgrade', 'tlania-email-admin'), array(array_merge($aptGet, array('install', '--only-upgrade', '--', 'tlania-email-admin')))),
+        array(array('list'), array(array_merge($dpkgList, array('tlania*')))),
+        array(array('list', 'tlania-pbx'), array(array_merge($dpkgList, array('tlania-pbx')))),
     ) as $t) {
     $sb->reset();
-    list($rc, $out, $err) = runPhp($ry, $t[0]);
-    ok($rc === 0 && $sb->calls() === array($t[1]) && noPhpMessages($err),
-        'ryum '.implode(' ', $t[0]).' -> '.implode(' ', $t[1]));
+    list($rc, $out, $err) = runPhp($ta, $t[0]);
+    ok($rc === 0 && $sb->calls() === $t[1] && noPhpMessages($err),
+        'tlania_apt '.implode(' ', $t[0]).' -> '.json_encode($sb->calls()));
 }
+// check-update: apt-get update, then a simulated upgrade whose Inst lines are restricted to tlania*
+$checkCalls = array(array('apt-get', 'FRONTEND=noninteractive', '-q', '-o', 'DPkg::Lock::Timeout=120', 'update'), $aptSim);
+file_put_contents("$sb->dir/sim.out", "Reading package lists...\nInst libfoo1 [1.0-1] (1.0-2 Debian:13.2/stable [amd64])\nConf libfoo1 (1.0-2 Debian:13.2/stable [amd64])\n");
 $sb->reset();
-$sb->stubExit('dnf', 100);
-list($rc, $out, $err) = runPhp($ry, array('check-update'));
-ok($rc === 100, 'ryum check-update passes the dnf exit status through (100 = updates available)');
-@unlink("$sb->dir/bin/dnf.rc");
+list($rc, $out, $err) = runPhp($ta, array('check-update'));
+ok($rc === 0 && $out === '' && $sb->calls() === $checkCalls && noPhpMessages($err),
+    'tlania_apt check-update: only non-Tlania upgrades -> exit 0, nothing listed ('.json_encode(array($rc, $out, $sb->calls())).')');
+file_put_contents("$sb->dir/sim.out", "Inst libfoo1 [1.0-1] (1.0-2 Debian:13.2/stable [amd64])\n"
+    ."Inst tlania-pbx [5.0.0-1] (5.0.0-2 Tlania:tlania-13-testing [all])\nInst tlaniapbx [2.11.0-1] (2.11.0-3 Tlania:tlania-13-testing [all])\n"
+    ."Conf tlania-pbx (5.0.0-2 Tlania:tlania-13-testing [all])\n");
+$sb->reset();
+list($rc, $out, $err) = runPhp($ta, array('check-update'));
+ok($rc === 100 && $out === "tlania-pbx 5.0.0-1 5.0.0-2\ntlaniapbx 2.11.0-1 2.11.0-3\n" && $sb->calls() === $checkCalls,
+    'tlania_apt check-update: Tlania upgrades listed, exit 100 computed by the helper ('.json_encode(array($rc, $out)).')');
+foreach (array('update.rc' => 'apt-get update', 'sim.rc' => 'the simulated upgrade') as $rcFile => $what) {
+    file_put_contents("$sb->dir/$rcFile", "100");
+    $sb->reset();
+    list($rc, $out, $err) = runPhp($ta, array('check-update'));
+    ok($rc === 1 && $out === '' && strpos($err, 'ERR:') !== FALSE,
+        "tlania_apt check-update: apt-get exit 100 from $what is an error (exit 1), never 'updates available'");
+    unlink("$sb->dir/$rcFile");
+}
+file_put_contents("$sb->dir/apt.rc", "100");
+$sb->reset();
+list($rc, $out, $err) = runPhp($ta, array('install', 'tlania-pbx'));
+ok($rc === 100, 'tlania_apt install: the apt-get exit status is passed through');
+unlink("$sb->dir/apt.rc");
 foreach (array(
-        array('install', 'vim'), array('install', '--setopt=gpgcheck=0'), array('install'),
-        array('remove', 'tlania-pbx'), array('install', 'tlania-pbx', 'vim'), array('install', 'tlania pbx'),
-        array('reinstall', 'tlania-pbx'), array(),
+        array('install', 'vim'), array('install', 'tlania-pbx=5.0.0-1'), array('install', '-tlania'),
+        array('install', '--allow-unauthenticated'), array('install', 'tlania-pbx.deb'), array('install', 'tlania/pbx'),
+        array('install', './tlania-pbx_5.0.0-1_all.deb'), array('install', 'TlaniaPBX'), array('install', 'tlania*'),
+        array('install', 'tlania pbx'), array('install', "tlania-pbx\n"), array('install', 'tlania-pbx', 'vim'),
+        array('install'), array('update', 'tlania-pbx'), array('remove', 'tlania-pbx'), array('reinstall', 'tlania-pbx'),
+        array('upgrade'), array('check-update', 'x'), array('list', 'tlania-pbx', 'x'), array('list', 'vim'),
+        array('list', 'tlania*'), array(),
+        // apt 3.0 reads a trailing '-' as "remove", a trailing '+' as "install" and names with
+        // '.', '+', '?', '*' as patterns: 'apt-get install -- less-' removes less (measured)
+        array('install', 'tlania-framework-'), array('upgrade', 'tlaniapbx-'), array('install', 'tlaniapbx+'),
+        array('install', 'tlania.'), array('install', 'tlania-pbx.'), array('install', 'tlania--pbx'),
+        array('install', 'tlania-'), array('list', 'tlania-framework-'),
     ) as $args) {
     $sb->reset();
-    list($rc, $out, $err) = runPhp($ry, $args);
-    ok($rc !== 0 && $sb->calls() === array(), 'ryum rejects '.json_encode($args));
+    list($rc, $out, $err) = runPhp($ta, $args);
+    ok($rc !== 0 && $sb->calls() === array() && noPhpMessages($err), 'tlania_apt rejects '.json_encode($args).' without running anything');
 }
+ok(!file_exists("$PRIV/ryum") && !file_exists("$PRIV/repoconfig"), 'ryum and repoconfig (dnf, /etc/yum.repos.d) are gone');
 
 /* ------------------------------------------------------------------ */
-/* repoconfig                                                          */
-/* ------------------------------------------------------------------ */
-$sb = new Sandbox('repoconfig');
-$rd = "$sb->dir/yum.repos.d";
-mkdir($rd);
-$tlaniaRepo = "[tlania-cinco]\nname=Tlania\nbaseurl=http://example/\nenabled=0\n\n[tlania-cinco-beta]\nname=Beta\nbaseurl=http://example/beta\n";
-$baseRepo = "[baseos]\nname=BaseOS\nenabled=1\n\n[crb]\nname=CRB\nenabled=0\n";
-file_put_contents("$rd/Issabel5.repo", $tlaniaRepo);
-file_put_contents("$rd/almalinux.repo", $baseRepo);
-$rp = $sb->helper("$PRIV/repoconfig", array('/etc/yum.repos.d/' => "$rd/"));
-list($rc, $out, $err) = runPhp($rp, array('tlania-cinco'));
-$after = file_get_contents("$rd/Issabel5.repo");
-ok($rc === 0 && noPhpMessages($err), "repoconfig tlania-cinco: exit 0 ($err)");
-ok(preg_match('/\[tlania-cinco\]\n(?:[^\[]*\n)?enabled=1\n/', $after) === 1, 'repoconfig: tlania-cinco enabled');
-ok(preg_match('/\[tlania-cinco-beta\][^\[]*enabled=0\n/', $after) === 1, 'repoconfig: unlisted tlania-cinco-beta disabled');
-ok(file_get_contents("$rd/almalinux.repo") === $baseRepo, 'repoconfig: non-Tlania repositories are left untouched');
-foreach (array(array('baseos'), array('tlania;x'), array('--setopt'), array("tlania-cinco\nenabled=1")) as $args) {
-    file_put_contents("$rd/Issabel5.repo", $tlaniaRepo);
-    list($rc, $out, $err) = runPhp($rp, $args);
-    ok($rc !== 0 && file_get_contents("$rd/Issabel5.repo") === $tlaniaRepo
-        && file_get_contents("$rd/almalinux.repo") === $baseRepo, 'repoconfig rejects '.json_encode($args));
-}
-
-/* ------------------------------------------------------------------ */
-/* betachannel                                                         */
+/* betachannel (deb822 Enabled: of the apt.testing_suite stanza)       */
 /* ------------------------------------------------------------------ */
 $sb = new Sandbox('betachannel');
-$bc = $sb->helper("$PRIV/betachannel", array('/usr/bin/dnf' => $sb->stub('dnf')));
+$sources = "$sb->dir/sources.list.d/tlania.sources";
+mkdir(dirname($sources));
+$suite = tp_value('debian13', 'apt.testing_suite');
+$bc = $sb->helper("$PRIV/betachannel", array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13',
+    array('file.apt_sources' => $sources))));
+$stable = "# Tlania repositories\nTypes: deb\nURIs: https://repo.example/tlania\nSuites: tlania-13\nComponents: main\n"
+    ."Signed-By: /usr/share/keyrings/tlania-archive-keyring.gpg\nEnabled: no\n";
+$testingOff = "Types: deb\r\nURIs: https://repo.example/tlania\r\nSuites: $suite\r\nComponents: main\r\nEnabled: no\r\n"
+    ."Signed-By: /usr/share/keyrings/tlania-archive-keyring.gpg\r\n";
+$file = $stable."\n".$testingOff;
+file_put_contents($sources, $file);
+chmod($sources, 0640);
+$other = "$sb->dir/sources.list.d/debian.sources";
+file_put_contents($other, "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nComponents: main\n");
+list($rc, $out, $err) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "disabled\n" && noPhpMessages($err), 'betachannel --status: Enabled: no reads as disabled');
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing'), array('dnf', '-q', 'config-manager', '--set-enabled', 'tlania-testing')),
-    "betachannel --enable: exit 0 and dnf config-manager --set-enabled ($err)");
-$sb->reset();
+$after = file_get_contents($sources);
+ok($rc === 0 && $out === '' && noPhpMessages($err)
+    && $after === $stable."\n".str_replace("Enabled: no\r\n", "Enabled: yes\r\n", $testingOff),
+    "betachannel --enable: only the Enabled: field of the $suite stanza changes ($err)");
+ok((fileperms($sources) & 0777) === 0640, 'betachannel: file mode kept by the atomic replace');
+ok(count(glob("$sb->dir/sources.list.d/*")) === 2 && $sb->calls() === array(), 'betachannel: no temporary file left, no program run');
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "enabled\n", 'betachannel --status: enabled');
+$ino = fileinode($sources);
+list($rc, $out) = runPhp($bc, array('--enable'));
+ok($rc === 0 && file_get_contents($sources) === $after && fileinode($sources) === $ino,
+    'betachannel --enable again: idempotent, file not rewritten');
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing'), array('dnf', '-q', 'config-manager', '--set-disabled', 'tlania-testing')),
-    'betachannel --disable: dnf config-manager --set-disabled');
-$sb->reset();
-$sb->stubOutput('dnf', "============ repo: tlania-testing ============\nenabled = 1\nname = Beta\n");
-list($rc, $out, $err) = runPhp($bc, array('--status'));
-ok($rc === 0 && trim($out) === 'enabled' && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing')),
-    'betachannel --status: enabled from config-manager --dump');
-$sb->stubOutput('dnf', "enabled = 0\n");
-list($rc, $out, $err) = runPhp($bc, array('--status'));
-ok($rc === 0 && trim($out) === 'disabled', 'betachannel --status: disabled');
-$sb->stubOutput('dnf', '');
-$sb->stubExit('dnf', 1);
-list($rc, $out, $err) = runPhp($bc, array('--status'));
-ok($rc === 0 && trim($out) === 'disabled', 'betachannel --status: unknown repo reads as disabled');
+ok($rc === 0 && file_get_contents($sources) === $file, 'betachannel --disable: back to the original bytes');
+list($rc) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $file, 'betachannel --disable again: idempotent');
+ok(file_get_contents($other) === "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nComponents: main\n",
+    'betachannel: foreign sources file untouched');
+// a stanza without Enabled: is enabled (deb822 default); --disable adds the field to that stanza only
+$noField = $stable."\nTypes: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n";
+file_put_contents($sources, $noField);
+list($rc, $out) = runPhp($bc, array('--status'));
+ok($rc === 0 && $out === "enabled\n", 'betachannel --status: stanza without Enabled: is enabled');
+list($rc, $out, $err) = runPhp($bc, array('--disable'));
+ok($rc === 0 && file_get_contents($sources) === $noField."Enabled: no\n", "betachannel --disable: Enabled: no added to the stanza ($err)");
+// missing stanza / missing file: --disable already holds, --enable fails, --status disabled
+foreach (array('stanza' => $stable, 'file' => NULL) as $what => $content) {
+    if (is_null($content)) unlink($sources); else file_put_contents($sources, $content);
+    list($rc, $out) = runPhp($bc, array('--status'));
+    ok($rc === 0 && $out === "disabled\n", "betachannel --status: missing $what reads as disabled");
+    list($rc, $out, $err) = runPhp($bc, array('--disable'));
+    ok($rc === 0 && (is_null($content) ? !file_exists($sources) : file_get_contents($sources) === $content),
+        "betachannel --disable: missing $what is already disabled, nothing written");
+    list($rc, $out, $err) = runPhp($bc, array('--enable'));
+    ok($rc !== 0 && strpos($err, "The Tlania beta repository ($suite) is not configured on this system") !== FALSE
+        && (is_null($content) ? !file_exists($sources) : file_get_contents($sources) === $content),
+        "betachannel --enable: missing $what is reported ($err)");
+}
+// malformed file: refused, never rewritten
+foreach (array("Types: deb\nthis line has no colon\nSuites: $suite\nEnabled: no\n", "Types: deb\nSuites: $suite\nEnabled: no\nEnabled: yes\n") as $bad) {
+    file_put_contents($sources, $bad);
+    foreach (array('--enable', '--disable') as $action) {
+        list($rc, $out, $err) = runPhp($bc, array($action));
+        ok($rc !== 0 && file_get_contents($sources) === $bad && strpos($err, 'malformed') !== FALSE,
+            "betachannel $action: malformed file refused and left alone (".json_encode($bad).')');
+    }
+    list($rc, $out) = runPhp($bc, array('--status'));
+    ok($rc === 0 && $out === "disabled\n", 'betachannel --status: malformed file reads as disabled');
+}
+// a symlink in place of the file is not followed
+file_put_contents("$sb->dir/target", $testingOff);
+unlink($sources);
+symlink("$sb->dir/target", $sources);
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
-ok($rc !== 0 && strpos($err, 'not configured') !== FALSE, 'betachannel --enable: a repository that does not exist is reported');
-/* EL10: los repositorios EL8 de Tlania (tlania-cinco-beta) ya no están
- * instalados; deshabilitar un repositorio que no existe ya es el
- * estado solicitado, no un error (el "guardar" de la GUI fallaba en un servidor real). */
+ok($rc !== 0 && is_link($sources) && file_get_contents("$sb->dir/target") === $testingOff, 'betachannel: refuses a symlinked sources file');
+unlink($sources);
 $sb->reset();
-list($rc, $out, $err) = runPhp($bc, array('--disable'));
-ok($rc === 0 && $sb->calls() === array(array('dnf', '-q', 'config-manager', '--dump', 'tlania-testing')),
-    'betachannel --disable: missing repository is already disabled (no set call)');
-$sb->reset();
-list($rc, $out, $err) = runPhp($bc, array());
-ok($rc !== 0 && $sb->calls() === array(), 'betachannel without action is rejected');
+foreach (array(array(), array('--enable', '--disable'), array('--bogus')) as $args) {
+    list($rc, $out, $err) = runPhp($bc, $args);
+    ok($rc !== 0 && $out === '' && strpos($err, 'No action specified') !== FALSE, 'betachannel rejects '.json_encode($args));
+}
 
 /* ------------------------------------------------------------------ */
 /* módulos (solo funciones; la GUI se cubre con la ejecución en vivo)        */

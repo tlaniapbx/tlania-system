@@ -27,7 +27,7 @@
 /*
  * Helper privilegiado (se ejecuta como root mediante tlania-helper/sudo) para el
  * servidor DHCP. Edición EL10: ISC dhcpd no está disponible, el servidor es Kea
- * DHCPv4 (kea-dhcp4.service, /etc/kea/kea-dhcp4.conf JSON, concesiones memfile
+ * DHCPv4 (unit.dhcp4 of the platform layer, /etc/kea/kea-dhcp4.conf JSON, concesiones memfile
  * en /var/lib/kea/kea-leases4.csv).
  *
  * Los ajustes de la GUI (rango, tiempo de concesión, puerta de enlace, DNS, WINS, PXE) se almacenan
@@ -44,7 +44,9 @@
  *  --start / --stop        iniciar+habilitar / detener+deshabilitar kea-dhcp4
  */
 
-define('DC_SERVICE', 'kea-dhcp4.service');
+// Platform layer (T14.1): root-owned copy only, never the web root. The Kea unit is unit.dhcp4
+// (kea-dhcp4-server.service on Debian); the binary and config paths are the same as on EL10.
+if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 define('DC_LEASE_FILE', '/var/lib/kea/kea-leases4.csv');
 
 // Ejecutar main solo cuando se ejecuta directamente (la suite de tests incluye este archivo).
@@ -80,6 +82,17 @@ function dc_main(array $argv)
     if (PEAR::isError($opt)) return dc_fail($opt->getMessage()."\n");
     $errors = dc_validate_options($opt[0]);
     if (count($errors) > 0) return dc_fail(implode("\n", $errors)."\n");
+
+    // the unit comes from the platform layer: a missing key fails before anything runs
+    foreach ($opt[0] as $option) {
+        if (!in_array($option[0], array('--status', '--refresh', '--config', '--start', '--stop'))) continue;
+        try {
+            dc_service();
+        } catch (RuntimeException $e) {
+            return dc_fail('ERR: '.$e->getMessage()."\n");
+        }
+        break;
+    }
 
     dc_load_default_timezone();
     foreach ($opt[0] as $option) switch ($option[0]) {
@@ -124,7 +137,14 @@ function dc_path($key)
         'hostname'      => '/proc/sys/kernel/hostname',
     );
     if (isset($GLOBALS['TLANIA_PRIV_PATHS'][$key])) return $GLOBALS['TLANIA_PRIV_PATHS'][$key];
+    if ($key == 'service') return TlaniaPlatform::unit('dhcp4');
     return $defaults[$key];
+}
+
+// systemd unit of the DHCP server (dc_path('service'), from the platform layer)
+function dc_service()
+{
+    return dc_path('service');
 }
 
 /**
@@ -537,9 +557,9 @@ function dc_configure(array $s)
 
     // Reiniciar el servicio para que los cambios surtan efecto
     if (dc_is_active()) {
-        list($ret, , $err) = dc_run(array('systemctl', 'restart', DC_SERVICE));
+        list($ret, , $err) = dc_run(array('systemctl', 'restart', dc_service()));
         if ($ret != 0) {
-            fwrite(STDERR, "ERR: failed to restart ".DC_SERVICE.": $err");
+            fwrite(STDERR, "ERR: failed to restart ".dc_service().": $err");
             return FALSE;
         }
     }
@@ -651,7 +671,7 @@ function dc_action_refresh()
 // Comprobar si DHCP se está ejecutando
 function dc_is_active()
 {
-    list($ret) = dc_run(array('systemctl', 'is-active', '--quiet', DC_SERVICE));
+    list($ret) = dc_run(array('systemctl', 'is-active', '--quiet', dc_service()));
     return ($ret == 0);
 }
 
@@ -659,10 +679,10 @@ function dc_is_active()
 function dc_action_start()
 {
     if (!dc_is_active()) {
-        list($ret, , $err) = dc_run(array('systemctl', 'start', DC_SERVICE));
+        list($ret, , $err) = dc_run(array('systemctl', 'start', dc_service()));
         if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
     }
-    list($ret, , $err) = dc_run(array('systemctl', 'enable', DC_SERVICE));
+    list($ret, , $err) = dc_run(array('systemctl', 'enable', dc_service()));
     if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
     return TRUE;
 }
@@ -671,10 +691,10 @@ function dc_action_start()
 function dc_action_stop()
 {
     if (dc_is_active()) {
-        list($ret, , $err) = dc_run(array('systemctl', 'stop', DC_SERVICE));
+        list($ret, , $err) = dc_run(array('systemctl', 'stop', dc_service()));
         if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
     }
-    list($ret, , $err) = dc_run(array('systemctl', 'disable', DC_SERVICE));
+    list($ret, , $err) = dc_run(array('systemctl', 'disable', dc_service()));
     if ($ret != 0) { fwrite(STDERR, $err); return FALSE; }
     return TRUE;
 }

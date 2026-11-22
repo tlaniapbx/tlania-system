@@ -37,5 +37,32 @@ check "generated files removed again right before dahdi_genconf writes them" \
     sh -c "grep -B3 '^run dahdi_genconf\$' '$HD' | grep -q 'rm -f /etc/asterisk/dahdi-channels.conf'"
 check "bash -n" bash -n "$HD"
 
+# T14.2: the mISDN package query goes through the platform layer (platform_pkg_installed, which
+# asks bin.pkg_query), never rpm; an absent package skips the mISDN branch as before.
+LAYER=$(cd "$(dirname "$0")/../.." && pwd)/tlania-config_helpers/platform
+if [ ! -f "$LAYER/platform.sh" ] || [ ! -f "$LAYER/platform.d/debian13.conf" ]; then
+    echo "FAIL: platform layer missing: expected the sibling checkout $LAYER (platform.sh, platform.d/debian13.conf)"
+    exit 1
+fi
+check "no rpm query left" sh -c "! grep -nE '^[^#]*\brpm\b' '$HD'"
+check "sources the root-owned platform.sh" grep -qx '\. /usr/share/tlania/platform.sh' "$HD"
+check "hd_misdn_installed exists" sh -c "[ -n \"\$(sed -n '/^hd_misdn_installed() {\$/p' '$HD')\" ]"
+# data file: the shipped one with bin.pkg_query pointing at a stub that records its argv
+sed "s|^bin.pkg_query=.*|bin.pkg_query=$T/dpkg-query|" "$LAYER/platform.d/debian13.conf" > "$T/platform.conf"
+cat > "$T/dpkg-query" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$T/pkgq.log"
+[ -f "$T/misdn-installed" ] && printf installed
+exit 0
+STUB
+chmod 755 "$T/dpkg-query"
+misdn() { ( TLANIA_PLATFORM_FILE=$T/platform.conf; export TLANIA_PLATFORM_FILE
+    # shellcheck source=/dev/null
+    . "$LAYER/platform.sh"; eval "$(fn hd_misdn_installed)"; hd_misdn_installed ); }
+check "mISDN absent: not installed" sh -c "! ( $(declare -f fn misdn); HD='$HD' LAYER='$LAYER' T='$T'; misdn )"
+check "query is dpkg-query -W for mISDN" grep -qx -- '-W -f=${db:Status-Status} -- mISDN' "$T/pkgq.log"
+touch "$T/misdn-installed"
+check "mISDN installed: detected" sh -c "$(declare -f fn misdn); HD='$HD' LAYER='$LAYER' T='$T'; misdn"
+
 echo
 [ $fails -eq 0 ] && echo "all checks passed" || { echo "$fails check(s) failed"; exit 1; }

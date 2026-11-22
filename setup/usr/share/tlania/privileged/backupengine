@@ -54,6 +54,9 @@ require_once 'Console/Getopt.php';
  *      - dirname: si está presente, único directorio a empaquetar en el tarball
  *      - pathlist: si está presente, lista de especificaciones de rutas con comodines a empaquetar
  *      - backupfile: nombre del tarball que empaqueta el directorio
+ *      - archivedir: if present, name of the top directory inside the tarball when it differs
+ *        from dirname (the Cyrus spool is /var/spool/cyrus on Debian, but its archive keeps
+ *        the imap/ top directory of every existing backup)
  *      Debe estar presente dirname o pathlist.
  *      - restoreown: si está presente, propietario y grupo a restaurar
  * - mysqldb: Volcado de una base de datos mysql:
@@ -63,6 +66,9 @@ require_once 'Console/Getopt.php';
  * La diferencia entre 'file' y 'sqlitedb' no importa para el backup ordinario en
  * tarball pero puede usarse para optimizar las diferencias con un backup
  * basado en repositorio.
+ *
+ * - platform: the paths of the component come from the platform layer; be_plan_platform()
+ *   fills them in before a backup or restore runs (see be_plan_platform for the names)
  *
  * Además, cada segundo nivel puede contener las claves 'prerestore' y 'postrestore'
  * que especifican nombres de funciones a ejecutar antes y después de la operación de
@@ -267,11 +273,11 @@ $BACKUP_PLAN = array(
                  * la contraseña en email.db en su lugar. */
                 array(
                     'type'          =>  'file',
-                    'path'          =>  '/etc/sasl2/sasldb2',
+                    // path (file.sasldb), restoreown (root:group.sasldb) and rootfiles (its
+                    // name, sasldb2 on EL10 and Debian) come from the platform layer
+                    'platform'      =>  'sasldb',
                     'restoreperm'   =>  0640,
-                    'restoreown'    =>  array('root', 'mail'),
-                    // /etc/sasl2 es solo de root: se restaura como root, solo este nombre
-                    'rootfiles'     =>  array('sasldb2'),
+                    // el directorio es solo de root: se restaura como root, solo este nombre
                 ),
             ),
             'prerestore'    =>  'prerestore_em_db',
@@ -283,8 +289,10 @@ $BACKUP_PLAN = array(
             'components'    =>  array(
                 array(
                     'type'          =>  'dir',
-                    'parentdir'     =>  '/var/spool',
-                    'dirname'       =>  'imap',
+                    // parentdir and dirname from dir.cyrus_spool (/var/spool/cyrus on Debian);
+                    // inside the archive the top directory stays imap/
+                    'platform'      =>  'cyrus_spool',
+                    'archivedir'    =>  'imap',
                     'backupfile'    =>  'var.spool.imap.tgz',
                     /* Opcional en EL10 (paquete no instalado): se omite con una
                      * advertencia al respaldar y restaurar cuando está ausente. */
@@ -294,14 +302,14 @@ $BACKUP_PLAN = array(
                      * asterisk:asterisk antes del backup y ese cambio quedaba
                      * incrustado en el tarball. */
                     'restoreown'    =>  array('cyrus', 'mail'),
-                    // /var/spool/imap es cyrus:mail 0700: se escribe como cyrus
+                    // el spool es cyrus:mail 0700: se escribe como cyrus
                     'restoreusers'  =>  array('cyrus'),
                     // Cyrus crea directorios 0700 y archivos 0600
                     'private'       =>  TRUE,
                 ),
                 array(
                     'type'          =>  'dir',
-                    'parentdir'     =>  '/var/lib/imap',
+                    'platform'      =>  'cyrus_lib',    // parentdir: dir.cyrus_lib
                     'dirname'       =>  'domain',
                     'backupfile'    =>  'var.lib.imap.tgz',
                     /* Campo mustExist determina si mandar una alerta de error en caso
@@ -633,6 +641,78 @@ function be_run(array $command, &$output = NULL, array $options = array())
 }
 
 // argv que ejecuta $command como un usuario sin privilegios, desacoplado de cualquier terminal
+/* ---- platform layer (T14.1) ----------------------------------------------
+ *
+ * Service units, mail paths, package names and the package query come from the platform
+ * layer. The class is the root-owned copy (never the web root) and is loaded on first use:
+ * the restore workers run this file as asterisk and never need it.
+ */
+define('BE_PLATFORM_CLASS', '/usr/share/tlania/libs/TlaniaPlatform.class.php');
+
+// Load the class; RuntimeException when the layer is not installed
+function be_platform_load()
+{
+    if (class_exists('TlaniaPlatform', FALSE)) return;
+    if (!is_file(BE_PLATFORM_CLASS))
+        throw new RuntimeException('the Tlania platform layer '.BE_PLATFORM_CLASS.' is not installed');
+    require_once BE_PLATFORM_CLASS;
+}
+
+// Value of a platform key (RuntimeException naming the key when it cannot be read)
+function be_platform($sKey)
+{
+    be_platform_load();
+    return TlaniaPlatform::get($sKey);
+}
+
+// systemd unit of a logical service (unit.<name> + .service)
+function be_platform_unit($sName)
+{
+    return be_platform("unit.$sName").'.service';
+}
+
+/**
+ * Fill in the paths of the plan components marked 'platform' (be called before a backup or a
+ * restore; again after the platform data changed, with $GLOBALS['BACKUP_PLAN_RESOLVED'] reset):
+ *  - sasldb:      path = file.sasldb, restoreown = root:group.sasldb, rootfiles = its name
+ *  - cyrus_spool: parentdir/dirname = dir.cyrus_spool (the archive keeps its archivedir)
+ *  - cyrus_lib:   parentdir = dir.cyrus_lib
+ * A platform key that cannot be read is fatal.
+ */
+function be_plan_platform()
+{
+    global $BACKUP_PLAN;
+    if (!empty($GLOBALS['BACKUP_PLAN_RESOLVED'])) return;
+    try {
+        foreach ($BACKUP_PLAN as $k1 => $group) foreach ($group as $k2 => $comp) {
+            foreach ($comp['components'] as $i => $c) {
+                if (!isset($c['platform'])) continue;
+                switch ($c['platform']) {
+                case 'sasldb':
+                    $c['path'] = be_platform('file.sasldb');
+                    $c['restoreown'] = array('root', be_platform('group.sasldb'));
+                    $c['rootfiles'] = array(basename($c['path']));
+                    break;
+                case 'cyrus_spool':
+                    $sSpool = rtrim(be_platform('dir.cyrus_spool'), '/');
+                    $c['parentdir'] = dirname($sSpool);
+                    $c['dirname'] = basename($sSpool);
+                    break;
+                case 'cyrus_lib':
+                    $c['parentdir'] = be_platform('dir.cyrus_lib');
+                    break;
+                default:
+                    throw new RuntimeException("unknown platform component {$c['platform']}");
+                }
+                $BACKUP_PLAN[$k1][$k2]['components'][$i] = $c;
+            }
+        }
+    } catch (RuntimeException $e) {
+        error_exit('FATAL: '.$e->getMessage()."\n");
+    }
+    $GLOBALS['BACKUP_PLAN_RESOLVED'] = TRUE;
+}
+
 function be_user_argv($sUser, array $command)
 {
     return array_merge(array('setsid', '-w', 'runuser', '-u', $sUser, '--'), $command);
@@ -1768,6 +1848,7 @@ function action_runBackup($opt)
      * el proceso de backup continuará aunque algunos de los componentes fallen al
      * respaldarse. */
     $bGlobalSuccess = TRUE;
+    be_plan_platform();     // platform paths of the mail components
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
             if (in_array($secondLevelKey, $selectedComponents)) {
@@ -1836,6 +1917,38 @@ function writeSelectedComponentManifest(&$selectedComponents, $sOutputPath)
     }
 }
 
+/**
+ * Installed versions of logical package names (as stored in the manifest of every backup):
+ * logical name => array(version, release). The query is bin.pkg_query of the platform layer
+ * (dpkg-query -W) for the package each name maps to (pkg.<name>, D24); only packages in the
+ * "installed" state count. A Debian version is split at its last "-" into version (epoch kept)
+ * and release (the Debian revision, empty for a native package). FALSE when the layer cannot
+ * be read.
+ */
+function be_installed_packages(array $packageList)
+{
+    try {
+        $sQuery = be_platform('bin.pkg_query');
+        $map = array();
+        foreach ($packageList as $sLogical) $map[TlaniaPlatform::pkg($sLogical)] = $sLogical;
+    } catch (RuntimeException $e) {
+        fwrite(STDERR, 'ERR: '.$e->getMessage()."\n");
+        return FALSE;
+    }
+    $output = NULL;
+    be_run(array_merge(array($sQuery, '-W', '-f', '${db:Status-Status} ${Package} ${Version}\n', '--'),
+        array_keys($map)), $output);
+    $versions = array();
+    foreach ((array)$output as $s) {
+        $fields = explode(' ', trim($s));
+        if (count($fields) != 3 || $fields[0] !== 'installed' || !isset($map[$fields[1]]) || $fields[2] === '') continue;
+        $p = strrpos($fields[2], '-');
+        $versions[$map[$fields[1]]] = ($p === FALSE)
+            ? array($fields[2], '') : array(substr($fields[2], 0, $p), substr($fields[2], $p + 1));
+    }
+    return $versions;
+}
+
 // Escribir el manifiesto de los paquetes instalados
 function writeInstalledPackagesManifest($sOutputPath)
 {
@@ -1843,28 +1956,23 @@ function writeInstalledPackagesManifest($sOutputPath)
         'tlania', 'tlania-pbx', 'tlania-email_admin', 'tlania-agenda',
         'tlania-fax', 'tlania-vtigercrm', 'tlania-a2billing',
         'tlania-sugarcrm-addon');
-    $output = NULL;
-    be_run(array_merge(array('rpm', '-q', '--queryformat', "%{name} %{version} %{release}\n"), $packageList),
-        $output);
+    $versions = be_installed_packages($packageList);
+    if ($versions === FALSE) $versions = array();
 
     // Añadir todos los paquetes existentes al árbol XML
     $xml_manifest = new SimpleXMLElement('<versions />');
-    foreach ($output as $s) {
-        $fields = explode(' ', trim($s));
-        if (count($fields) == 3 && in_array($fields[0], $packageList)) {
+    foreach ($packageList as $k => $sLogical) {
+        if (!isset($versions[$sLogical])) continue;
 
-            // Esto es necesario por compatibilidad con la implementación de backup anterior
-            $sPackageName = $fields[0];
-            if ($sPackageName == 'tlaniaPBX') $sPackageName = 'tlaniapbx';
+        // Esto es necesario por compatibilidad con la implementación de backup anterior
+        $sPackageName = $sLogical;
+        if ($sPackageName == 'tlaniaPBX') $sPackageName = 'tlaniapbx';
 
-            $xml_program = $xml_manifest->addChild('program');
-            $xml_program->addAttribute('id', $sPackageName);
-            $xml_program->addAttribute('ver', $fields[1]);
-            $xml_program->addAttribute('rel', $fields[2]);
-
-            $k = array_search($fields[0], $packageList);
-            unset($packageList[$k]);
-        }
+        $xml_program = $xml_manifest->addChild('program');
+        $xml_program->addAttribute('id', $sPackageName);
+        $xml_program->addAttribute('ver', $versions[$sLogical][0]);
+        $xml_program->addAttribute('rel', $versions[$sLogical][1]);
+        unset($packageList[$k]);
     }
 
     /* Cualquier valor restante en $packageList son paquetes ausentes. El paquete
@@ -1977,10 +2085,22 @@ function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
             ." in $sParent, ".$backupComponent['backupfile']." skipped\n");
         return TRUE;
     }
+    /* archivedir: the top directory is renamed inside the archive (member names only, not
+     * symlink targets), so the archive keeps the layout of every existing backup */
+    $transform = array();
+    if (isset($backupComponent['archivedir'], $backupComponent['dirname'])
+        && $backupComponent['archivedir'] !== $backupComponent['dirname']) {
+        if (!preg_match('/^[A-Za-z0-9_-]+$/D', $backupComponent['dirname'])
+            || !preg_match('/^[A-Za-z0-9_-]+$/D', $backupComponent['archivedir'])) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid archive directory for ".$backupComponent['backupfile']."\n");
+            return FALSE;
+        }
+        $transform = array('--transform', 's,^'.$backupComponent['dirname'].','.$backupComponent['archivedir'].',S');
+    }
     $output = NULL;
     $retval = (count($members) > 0)
         ? be_run(array_merge(array('tar', '-C', ($sParent === '') ? '/' : $sParent, '-czf',
-            $sWorkingDir.'/'.$backupComponent['backupfile'], '--'), $members), $output)
+            $sWorkingDir.'/'.$backupComponent['backupfile']), $transform, array('--'), $members), $output)
         : 1;
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
@@ -2219,6 +2339,7 @@ function action_runRestore($opt)
      * el proceso de restauración continuará aunque algunos de los componentes fallen al
      * restaurarse. */
     $bGlobalSuccess = TRUE;
+    be_plan_platform();     // platform paths of the mail components
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
             if (in_array($secondLevelKey, $selectedComponents)) {
@@ -2392,8 +2513,9 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
 
     $sParent = rtrim($backupComponent['parentdir'], '/');
     if (isset($backupComponent['dirname'])) {
-        $sPrefix = $backupComponent['dirname'];
-        $sTarget = $sParent.'/'.$sPrefix;
+        // the top directory inside the archive (archivedir) may differ from the live directory
+        $sPrefix = isset($backupComponent['archivedir']) ? $backupComponent['archivedir'] : $backupComponent['dirname'];
+        $sTarget = $sParent.'/'.$backupComponent['dirname'];
         $sMode = $keep ? 'keep' : 'replace';
         $allowFn = function ($sName, $sType) use ($sPrefix) {
             return $sName === $sPrefix || strncmp($sName, $sPrefix.'/', strlen($sPrefix) + 1) == 0;
@@ -2795,16 +2917,27 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     return TRUE;
 }
 
+/* Module directory of restored Asterisk configuration: both locations an older backup may carry
+ * (readers of old backups, T14.7) become dir.asterisk_modules of the platform layer.
+ * RuntimeException when the layer cannot be read. */
+function be_asterisk_module_path_fix($s)
+{
+    $sModulePath = be_platform('dir.asterisk_modules');
+    return str_replace(array('/usr/lib/asterisk/modules', '/usr/lib64/asterisk/modules'), $sModulePath, $s);
+}
+
 // Procesamiento personalizado después de restaurar los archivos de configuración de asterisk
 function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    /* Workaround for Elastix bug #164. If backing up in 32-bit and restoring in
-     * 64-bit, or viceversa, the module directory will be incorrect - fix it. */
-    $sModulePath = '/usr/lib/asterisk/modules';
-    if (is_dir('/usr/lib64/asterisk/modules')) {
-        $sModulePath = '/usr/lib64/asterisk/modules';
+    /* Workaround for Elastix bug #164: the module directory of the backup may differ from this
+     * system's (32/64-bit EL, /usr/lib64 on EL x86_64 vs /usr/lib on Debian). */
+    $bModuleFix = TRUE;
+    try {
+        be_asterisk_module_path_fix('');
+    } catch (RuntimeException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: module directory not fixed: ".$e->getMessage()."\n");
+        $bModuleFix = FALSE;
     }
-    $pathList = array("/usr/lib/asterisk/modules","/usr/lib64/asterisk/modules");
 
     // Avisar del dialplan custom que usa APIs retiradas (ya con /etc/asterisk restaurado)
     foreach (be_legacy_dialplan_messages($sLevelTag, '/etc/asterisk') as $sLegacyLine) {
@@ -2814,11 +2947,11 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
     foreach (array(
         '/etc/asterisk/asterisk.conf',
         '/etc/asterisk/extensions_additional.conf') as $sFilePath) {
-        if (!is_file($sFilePath)) continue;
+        if (!$bModuleFix || !is_file($sFilePath)) continue;
         // leer como asterisk: root no debe seguir enlaces simbólicos plantados en /etc/asterisk
         $s = be_user_read('asterisk', $sFilePath);
         if ($s === FALSE) continue;
-        $sNew = str_replace($pathList, $sModulePath, $s);
+        $sNew = be_asterisk_module_path_fix($s);
         if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
 
@@ -2974,31 +3107,36 @@ function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
  * cyrus con argv.
  */
 
-// Ajustes de la restauración de correo (los sobrescribe la suite de tests)
+// Ajustes de la restauración de correo (los sobrescribe la suite de tests); the spool and the
+// sasldb path default to the platform layer (dir.cyrus_spool, file.sasldb)
 function be_email_cfg($sKey)
 {
     static $defaults = array(
         'lib_dir'   =>  '/usr/share/tlania/libs/email',
         'db'        =>  '/var/www/db/email.db',
-        'spool'     =>  '/var/spool/imap',
-        'sasldb'    =>  '/etc/sasl2/sasldb2',
     );
+    static $platform = array('spool' => 'dir.cyrus_spool', 'sasldb' => 'file.sasldb');
     $globals = array('lib_dir' => 'BE_EMAIL_LIB_DIR', 'db' => 'BE_EMAIL_DB',
         'spool' => 'BE_EMAIL_SPOOL', 'sasldb' => 'BE_EMAIL_SASLDB');
-    return isset($GLOBALS[$globals[$sKey]]) ? $GLOBALS[$globals[$sKey]] : $defaults[$sKey];
+    if (isset($GLOBALS[$globals[$sKey]])) return $GLOBALS[$globals[$sKey]];
+    return isset($platform[$sKey]) ? be_platform($platform[$sKey]) : $defaults[$sKey];
 }
 
 function be_email_tool($sTool)
 {
+    /* reconstruct is bin.reconstruct of the platform layer (/usr/lib/cyrus/bin on Debian).
+     * cyr_quota and cyr_expire keep their EL10 paths: the layer has no key for them yet
+     * (reported to its owner; Debian names them /usr/lib/cyrus/bin/quota and cyr_expire). */
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
-        'reconstruct'   =>  '/usr/sbin/reconstruct',
         'cyr_quota'     =>  '/usr/sbin/cyr_quota',
         'cyr_expire'    =>  '/usr/sbin/cyr_expire',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
-    return isset($GLOBALS['BE_EMAIL_TOOLS'][$sTool]) ? $GLOBALS['BE_EMAIL_TOOLS'][$sTool] : $defaults[$sTool];
+    if (isset($GLOBALS['BE_EMAIL_TOOLS'][$sTool])) return $GLOBALS['BE_EMAIL_TOOLS'][$sTool];
+    if ($sTool == 'reconstruct') return be_platform('bin.reconstruct');
+    return $defaults[$sTool];
 }
 
 /**
@@ -3102,20 +3240,21 @@ function be_email_postfix_domains($sLevelTag, array $add, array $remove, $bVirt)
         fwrite(STDERR, "ERR: $sLevelTag: failed to update $sKey in main.cf\n");
         return FALSE;
     }
-    if (be_run(array(be_email_tool('systemctl'), 'try-reload-or-restart', 'postfix.service'), $output) != 0) {
+    if (be_run(array(be_email_tool('systemctl'), 'try-reload-or-restart', be_platform_unit('postfix')), $output) != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to reload postfix after domain update\n");
         return FALSE;
     }
     return TRUE;
 }
 
-// sasldb2 guarda las contraseñas de las cuentas: root:mail 0640 (como email_account)
+// sasldb2 guarda las contraseñas de las cuentas: root:group.sasldb 0640 (como email_account;
+// mail on EL10, sasl on Debian)
 function be_email_fix_sasldb()
 {
     $sDb = be_email_cfg('sasldb');
     clearstatcache();
     if (!is_file($sDb) || is_link($sDb)) return;
-    $gr = function_exists('posix_getgrnam') ? posix_getgrnam('mail') : FALSE;
+    $gr = function_exists('posix_getgrnam') ? posix_getgrnam(be_platform('group.sasldb')) : FALSE;
     if (is_array($gr) && filegroup($sDb) !== $gr['gid']) @lchgrp($sDb, $gr['gid']);
     if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
 }
@@ -3454,10 +3593,12 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
         if ($f->getFilename() !== 'cyrus.header' || $f->isLink() || !$f->isFile()) continue;
         $sRel = substr($f->getPathname(), strlen($sSpool) + 1);
         $regs = NULL;
+        // the default partition is the spool itself (EL: /var/spool/imap) or one directory of it
+        // (Debian: partition-default /var/spool/cyrus/mail)
         $bOk = !preg_match('/[\x00-\x1f\x7f]/', $sRel) && (
-            preg_match('#^uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
-            || preg_match('#^(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
-            || (preg_match('#^domain/[^/]/([^/]+)/.+/cyrus\.header$#D', $sRel, $regs)
+            preg_match('#^(?:[^/]+/)?uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
+            || preg_match('#^(?:(?!domain/)[^/]{2,}/)?(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
+            || (preg_match('#^(?:[^/]+/)?domain/[^/]/([^/]+)/.+/cyrus\.header$#D', $sRel, $regs)
                 && in_array($regs[1], $domains, TRUE)));
         if ($bOk) {
             $headers[] = $f->getPathname();
@@ -3470,7 +3611,7 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
 }
 
 /**
- * Cyrus se detiene mientras se reemplazan su spool y /var/lib/imap/domain.
+ * Cyrus se detiene mientras se reemplazan su spool y <dir.cyrus_lib>/domain.
  * Antes de eso, los buzones conservados por borrado diferido (DELETED.user.*, p. ej.
  * del deletemb de prerestore_em_db) se eliminan definitivamente con
  * cyr_expire -D 0: la restauración reemplaza todo el spool, por lo que sus
@@ -3482,7 +3623,7 @@ function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
     $output = NULL;
     if (be_run(be_user_argv('cyrus', array(be_email_tool('cyr_expire'), '-D', '0')), $output) != 0)
         fwrite(STDERR, "WARN: $sLevelTag: failed to purge deleted mailboxes (cyr_expire -D 0) before the mailbox restore\n");
-    if (be_run(array(be_email_tool('systemctl'), 'stop', 'cyrus-imapd.service'), $output) != 0)
+    if (be_run(array(be_email_tool('systemctl'), 'stop', be_platform_unit('imap')), $output) != 0)
         fwrite(STDERR, "WARN: $sLevelTag: failed to stop cyrus-imapd before the mailbox restore\n");
     return TRUE;
 }
@@ -3491,7 +3632,7 @@ function prerestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
  * Procesamiento personalizado después de restaurar los buzones de correo. El spool restaurado puede
  * provenir de un sistema el7/el8 (Cyrus 2.4/3.0, directorios con hash heredados,
  * versiones de cyrus.index más antiguas) mientras que EL10 cyrus-imapd 3.8 almacena los buzones nuevos
- * por id (mailbox_legacy_dirs: no) y mantiene mailboxes.db en /var/lib/imap,
+ * por id (mailbox_legacy_dirs: no) y mantiene mailboxes.db en dir.cyrus_lib,
  * que no está en el backup. Por eso, con Cyrus detenido y como cyrus:
  *  1. reconstruct -P sobre cada cyrus.header restaurado (re)crea los
  *     registros de mailboxes.db con la ruta donde realmente está el buzón (reemplaza
@@ -3508,7 +3649,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     $bSuccess = TRUE;
     $output = NULL;
-    $sStart = array(be_email_tool('systemctl'), 'start', 'cyrus-imapd.service');
+    $sStart = array(be_email_tool('systemctl'), 'start', be_platform_unit('imap'));
     if (!be_email_lib($sLevelTag)) {
         be_run($sStart, $output);
         return FALSE;

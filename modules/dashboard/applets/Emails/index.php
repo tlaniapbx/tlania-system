@@ -33,25 +33,9 @@ class Applet_Emails extends Applet_System
             'NO_EMAILS' =>  _tr("You don't recibed emails"),
         ));
 
-        $mails = array();
-        $tmp = imap_check($imap); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
-        if (is_object($tmp) && $tmp->Nmsgs > 0) {
-            $result = imap_fetch_overview($imap, "1:{$tmp->Nmsgs}", 0); // phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions -- php-pecl-imap; caller checks function_exists('imap_open')
-            if (!is_array($result)) $result = array();
-            foreach ($result as $overview) {
-                if (!($overview->seen || $overview->answered)) {
-                    $mails[] = array(
-                        'seen'      =>  $overview->seen,
-                        'recent'    =>  $overview->recent,
-                        'answered'  =>  $overview->answered,
-                        'date'      =>  isset($overview->date) ? $overview->date : '',
-                        'from'      =>  isset($overview->from) ? $overview->from : '',
-                        'subject'   =>  isset($overview->subject) ? $overview->subject : '',
-                    );
-                }
-            }
-            $mails = array_reverse(array_slice($mails, -1 * MAX_EMAIL_RECORDS, MAX_EMAIL_RECORDS));
-        }
+        // unseen and unanswered messages of INBOX, newest first (DashboardImap)
+        $mails = $imap->unseenHeaders('INBOX', MAX_EMAIL_RECORDS);
+        if (!is_array($mails)) $mails = array();
 
         $smarty->assign('mails', $mails);
         $local_templates_dir = dirname($_SERVER['SCRIPT_FILENAME'])."/modules/$module_name/applets/Emails/tpl";

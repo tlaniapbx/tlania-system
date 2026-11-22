@@ -17,6 +17,9 @@ ob_start();
 $REPO = dirname(__DIR__);
 $DASH = "$REPO/modules/dashboard";
 $PRIV = "$REPO/setup/usr/share/tlania/privileged";
+// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers
+require_once __DIR__.'/platform_fixture.php';
+tp_layer_root();
 
 $failures = 0;
 function check($name, $cond, $detail = '')
@@ -113,8 +116,16 @@ foreach ($phpFiles as $f) {
 check('static: no backtick shell execution in dashboard and helpers', count($backticks) == 0,
     implode(', ', array_keys($backticks)));
 check('static: strftime() removed', count($strftime) == 0, implode(', ', array_keys($strftime)));
-$sys = file_get_contents("$DASH/applets/System/index.php");
-check('static: System applet guards ext-imap with function_exists', strpos($sys, "function_exists('imap_open')") !== FALSE);
+// php-imap is not in Debian 13 (T14.4): no imap_* call and no phpcs:ignore for it in the dashboard
+$imapCalls = array();
+$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
+foreach ($it as $f) {
+    if (substr($f, -4) != '.php') continue;
+    $src = file_get_contents((string)$f);
+    if (preg_match('/\bimap_[a-z_]+\s*\(|phpcs:ignore PHPCompatibility\.FunctionUse\.RemovedFunctions/', $src))
+        $imapCalls[] = substr((string)$f, strlen($DASH) + 1);
+}
+check('static: no ext-imap calls (nor their phpcs:ignore) in the dashboard', count($imapCalls) == 0, implode(', ', $imapCalls));
 foreach (array("$PRIV/hdmodelreport", "$PRIV/dirspacereport") as $f) {
     $src = file_get_contents($f);
     check('static: '.basename($f).' uses no exec/popen/system/passthru/shell_exec',
@@ -199,7 +210,23 @@ file_put_contents("$TMP/out.df", " Avail\n  30G\n");
 make_stub('du');
 make_stub('df');
 @unlink($ARGVLOG);
-list($rc, $out, $err) = run_helper("$PRIV/dirspacereport");
+// copies of the helper whose platform class literal loads the sibling layer (Sandbox pattern)
+function platform_helper_copy($src, $conf)
+{
+    global $TMP;
+    $dir = "$TMP/helper-$conf";
+    if (!is_dir($dir)) mkdir($dir, 0700);
+    $code = file_get_contents($src);
+    $lit = "'/usr/share/tlania/libs/TlaniaPlatform.class.php'";
+    if (strpos($code, $lit) === FALSE) return NULL;
+    file_put_contents("$dir/".basename($src), str_replace($lit, var_export(tp_bootstrap($dir, $conf), TRUE), $code));
+    return "$dir/".basename($src);
+}
+$dsr = platform_helper_copy("$PRIV/dirspacereport", 'debian13');
+check('dirspacereport: loads the platform layer from /usr/share/tlania/libs', !is_null($dsr));
+if (is_null($dsr)) $dsr = "$PRIV/dirspacereport";
+$SPOOL = tp_value('debian13', 'dir.cyrus_spool');
+list($rc, $out, $err) = run_helper($dsr);
 $lines = array_values(array_filter(explode("\n", $out), 'strlen'));
 check('dirspacereport: exit 0, no warnings', $rc == 0 && trim($err) == '', "rc=$rc $err");
 check('dirspacereport: logs line from du/df', in_array('logs 1.2G 30G', $lines), $out);
@@ -208,13 +235,23 @@ check('dirspacereport: one line per fixed key', count($lines) == 6 &&
 $du = argv_calls('du'); $df = argv_calls('df');
 check('dirspacereport: du argv', in_array(array('du', '-sh', '--', '/var/log'), $du), json_encode($du));
 check('dirspacereport: df argv', in_array(array('df', '-h', '--output=avail', '--', '/var/log'), $df), json_encode($df));
-$dirs = array('/var/log', '/var/www/backup', '/var/spool/imap', '/etc', '/var/spool/asterisk/voicemail', '/var/spool/asterisk/monitor');
+$dirs = array('/var/log', '/var/www/backup', $SPOOL, '/etc', '/var/spool/asterisk/voicemail', '/var/spool/asterisk/monitor');
 $bad = array();
 foreach (array_merge($du, $df) as $c) if (!in_array(end($c), $dirs)) $bad[] = $c;
 check('dirspacereport: only fixed directories queried', count($bad) == 0, json_encode($bad));
-if (!is_dir('/var/spool/imap'))
+check('dirspacereport: emails is the Cyrus spool of the layer (dir.cyrus_spool)', $SPOOL === '/var/spool/cyrus');
+if (!is_dir($SPOOL))
     check('dirspacereport: missing directory reported as N/A without running du', in_array('emails N/A N/A', $lines)
-        && !in_array(array('du', '-sh', '--', '/var/spool/imap'), $du), $out);
+        && !in_array(array('du', '-sh', '--', $SPOOL), $du), $out);
+// EL10 data: the previous directory list
+$dsrEl = platform_helper_copy("$PRIV/dirspacereport", 'el10');
+if (!is_null($dsrEl)) {
+    file_put_contents("$TMP/helper-el10/platform-bootstrap.php", "\$GLOBALS['TLANIA_PLATFORM']['dir.cyrus_spool'] = '/var/log';\n", FILE_APPEND);
+    @unlink($ARGVLOG);
+    list($rc, $out, $err) = run_helper($dsrEl);
+    check('dirspacereport: emails follows dir.cyrus_spool of the data file', $rc == 0 && trim($err) == ''
+        && in_array(array('du', '-sh', '--', '/var/log'), argv_calls('du')) && strpos($out, "emails 1.2G 30G\n") !== FALSE, $out.$err);
+}
 
 /* ---------------------------------------------------------------------
  * Arnés de pruebas de applets: stubs mínimos del framework.
@@ -225,6 +262,8 @@ mkdir("$INC/libs", 0700, TRUE);
 file_put_contents("$INC/libs/paloSantoGraphImage.lib.php",
     "<?php\nfunction displayGraphResult(\$r) { \$GLOBALS['graphDrawn'][] = \$r; }\n");
 file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
+// web stub of the platform layer (framework/html/libs/TlaniaPlatform.class.php) -> sibling class
+copy(tp_bootstrap($TMP, 'debian13', array(), 'web-platform.php'), "$INC/libs/TlaniaPlatform.class.php");
 set_include_path($INC.PATH_SEPARATOR.get_include_path());
 
 $GLOBALS['paloDBOpened'] = array();
@@ -234,8 +273,8 @@ class Services_JSON { function encode($x) { return json_encode($x); } }
 class paloDB {
     public $errMsg = '';
     function __construct($dsn) { $GLOBALS['paloDBOpened'][] = $dsn; }
-    function getFirstRowQuery($q, $a = FALSE, $p = array()) { return array(); }
-    function fetchTable($q, $a = FALSE, $p = array()) { return array(); }
+    function getFirstRowQuery($q, $a = FALSE, $p = array()) { return isset($GLOBALS['fakeFirstRow']) ? $GLOBALS['fakeFirstRow'] : array(); }
+    function fetchTable($q, $a = FALSE, $p = array()) { return isset($GLOBALS['fakeTable']) ? $GLOBALS['fakeTable'] : array(); }
     function genQuery($q, $p = array()) { return TRUE; }
 }
 class paloACL {
@@ -267,7 +306,7 @@ require_once "$DASH/libs/DashboardHelper.class.php";
  * ------------------------------------------------------------------- */
 $UNITS = "$TMP/units";
 mkdir($UNITS);
-foreach (array('asterisk', 'postfix', 'mariadb', 'httpd') as $u) touch("$UNITS/$u.service");
+foreach (array('asterisk', 'postfix', 'mariadb', 'apache2') as $u) touch("$UNITS/$u.service");
 DashboardHelper::$unitDirs = array($UNITS);
 make_stub('systemctl', <<<SH
 #!/bin/sh
@@ -276,9 +315,9 @@ verb="\$1"; shift
 for u in "\$@"; do
     [ "\$u" = "--" ] && continue
     case "\$verb:\$u" in
-        is-active:asterisk.service|is-active:mariadb.service|is-active:httpd.service) echo active ;;
+        is-active:asterisk.service|is-active:mariadb.service|is-active:apache2.service|is-active:httpd.service) echo active ;;
         is-active:*) echo inactive ;;
-        is-enabled:asterisk.service|is-enabled:httpd.service) echo enabled ;;
+        is-enabled:asterisk.service|is-enabled:apache2.service|is-enabled:httpd.service) echo enabled ;;
         is-enabled:*) echo disabled ;;
     esac
 done
@@ -303,8 +342,20 @@ check('ProcessesStatus: enabled flags from is-enabled', $services['Asterisk']['a
 $calls = argv_calls('systemctl');
 $active = array_values(array_filter($calls, function ($c) { return $c[1] == 'is-active'; }));
 check('ProcessesStatus: systemctl is-active argv with fixed unit names',
-    count($active) == 1 && $active[0] == array('systemctl', 'is-active', '--', 'asterisk.service', 'postfix.service', 'mariadb.service', 'httpd.service'),
+    count($active) == 1 && $active[0] == array('systemctl', 'is-active', '--', 'asterisk.service', 'postfix.service', 'mariadb.service', 'apache2.service'),
     json_encode($calls));
+check('ProcessesStatus: Debian apache2 unit is the Apache service', $services['Apache']['status_service'] == 'OK' && $services['Apache']['activate'] == 1,
+    json_encode($services['Apache']));
+// an EL-era system (httpd.service only) is still found
+unlink("$UNITS/apache2.service");
+touch("$UNITS/httpd.service");
+@unlink($ARGVLOG);
+$services = $m->invoke(new Applet_ProcessesStatus());
+$active = array_values(array_filter(argv_calls('systemctl'), function ($c) { return $c[1] == 'is-active'; }));
+check('ProcessesStatus: httpd unit still found when apache2 is absent', $services['Apache']['status_service'] == 'OK'
+    && in_array('httpd.service', $active[0]), json_encode($active));
+unlink("$UNITS/httpd.service");
+touch("$UNITS/apache2.service");
 check('ProcessesStatus: no pidof/service calls', count(argv_calls('pidof')) == 0);
 $_SESSION['tlania_user'] = 'admin';
 
@@ -320,32 +371,189 @@ $_REQUEST = array('process' => 'asterisk; id');
 $r = json_decode($ps->handleJSON_processcontrol_start(NULL, 'dashboard', array()), TRUE);
 check('ProcessesStatus: control rejects unknown service', $r['status'] == 'error' && !file_exists($ARGVLOG), json_encode($r));
 
-// Control: start pasa por sudo + service generic-cloexec como argv.
+// Control: the only sudo line for services is sudo -n -u root /usr/sbin/tlania-service <unit> <verb> (T14.3a)
 make_stub('sudo');
+foreach (array(
+        array('Asterisk', 'restart', array('asterisk', 'restart')),
+        array('Apache', 'restart', array('apache2', 'restart')),
+        array('MySQL', 'stop', array('mariadb', 'stop')),
+    ) as $t) {
+    @unlink($ARGVLOG);
+    $_REQUEST = array('process' => $t[0]);
+    $r = json_decode($ps->{'handleJSON_processcontrol_'.$t[1]}(NULL, 'dashboard', array()), TRUE);
+    $calls = argv_calls('sudo');
+    check("ProcessesStatus: {$t[1]} {$t[0]} via sudo tlania-service argv",
+        $r['status'] == 'success' && $calls == array(array_merge(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service'), $t[2])),
+        json_encode(array($r, $calls)));
+}
+// deactivate a running service: rchkconfig (through /usr/bin/tlania-helper, apache2 is one of
+// its accepted names) and then tlania-service <unit> stop
 @unlink($ARGVLOG);
-$_REQUEST = array('process' => 'Asterisk');
-$r = json_decode($ps->handleJSON_processcontrol_restart(NULL, 'dashboard', array()), TRUE);
-$calls = argv_calls('sudo');
-check('ProcessesStatus: restart via sudo service generic-cloexec argv',
-    $r['status'] == 'success' && $calls == array(array('sudo', '-n', '-u', 'root', '/sbin/service', 'generic-cloexec', 'asterisk', 'restart')),
-    json_encode(array($r, $calls)));
+$_REQUEST = array('process' => 'Apache');
+$r = json_decode($ps->handleJSON_processcontrol_deactivate(NULL, 'dashboard', array()), TRUE);
+check('ProcessesStatus: deactivate Apache -> sudo tlania-service apache2 stop',
+    $r['status'] == 'success' && argv_calls('sudo') == array(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service', 'apache2', 'stop')),
+    json_encode(array($r, argv_calls('sudo'))));
+$src = file_get_contents("$DASH/applets/ProcessesStatus/index.php");
+check('ProcessesStatus: no /sbin/service or generic-cloexec left', strpos($src, '/sbin/service') === FALSE && strpos($src, 'generic-cloexec') === FALSE);
 
 /* ---------------------------------------------------------------------
- * Applets System / Emails sin ext-imap.
+ * Applets System / Emails: IMAP over a socket (DashboardImap), with or without ext-imap.
+ * A scripted fake IMAP server (one connection per run) answers LOGIN, GETQUOTAROOT,
+ * EXAMINE, SEARCH, FETCH and LOGOUT; it logs every command line it receives.
  * ------------------------------------------------------------------- */
-if (!function_exists('imap_open')) {
-    require_once "$DASH/applets/Emails/index.php";
-    foreach (array('Applet_System', 'Applet_Emails') as $cls) {
-        $GLOBALS['paloDBOpened'] = array();
-        $o = new $cls();
-        $r = json_decode($o->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
-        check("$cls: imap absent reports IMAP support not installed",
-            is_array($r) && $r['status'] == 'error' && $r['message'] == 'IMAP support not installed', json_encode($r));
-        check("$cls: imap absent opens no database", count($GLOBALS['paloDBOpened']) == 0, json_encode($GLOBALS['paloDBOpened']));
+print "INFO ext-imap ".(function_exists('imap_open') ? 'loaded' : 'not loaded')."\n";
+$FAKEIMAP = "$TMP/fake_imap.php";
+file_put_contents($FAKEIMAP, <<<'PHPSRV'
+<?php
+// fake_imap.php MODE LOG: listens on 127.0.0.1, prints the port, serves one connection
+list(, $mode, $log) = $argv;
+$srv = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+$name = stream_socket_get_name($srv, FALSE);
+echo substr($name, strrpos($name, ':') + 1), "\n";
+fflush(STDOUT);
+$c = @stream_socket_accept($srv, 10);
+if ($c === FALSE) exit(1);
+stream_set_timeout($c, 10);
+if ($mode == 'garbage') { fwrite($c, "HTTP/1.1 400 Bad Request\r\n\r\n"); sleep(1); exit(0); }
+fwrite($c, "* OK [CAPABILITY IMAP4rev1] fake ready\r\n");
+$hdr = array(1 => "Date: Mon, 2 Nov 2026 10:00:00 +0000\r\nFrom: Ana <ana@example.com>\r\nSubject: first\r\n\r\n",
+    3 => "Date: Tue, 3 Nov 2026 11:00:00 +0000\r\nFrom: Bob <bob@example.com>\r\nSubject: =?UTF-8?Q?caf=C3=A9?=\r\n continued\r\n\r\n");
+while (($l = fgets($c)) !== FALSE) {
+    file_put_contents($log, $l, FILE_APPEND);
+    if (!preg_match('/^(\S+) (\S+)/', $l, $m)) break;
+    list(, $tag, $verb) = $m;
+    switch (strtoupper($verb)) {
+    case 'LOGIN':
+        fwrite($c, strpos($l, '"secret"') !== FALSE ? "$tag OK logged in\r\n" : "$tag NO [AUTHENTICATIONFAILED] Invalid credentials\r\n");
+        break;
+    case 'GETQUOTAROOT':
+        fwrite($c, "* QUOTAROOT INBOX user/ana@example.com\r\n* QUOTA user/ana@example.com (STORAGE 120 1024)\r\n$tag OK done\r\n");
+        break;
+    case 'EXAMINE':
+        fwrite($c, "* 3 EXISTS\r\n* OK [READ-ONLY] x\r\n$tag OK [READ-ONLY] done\r\n");
+        break;
+    case 'SEARCH':
+        fwrite($c, "* SEARCH 1 3\r\n$tag OK done\r\n");
+        break;
+    case 'FETCH':
+        foreach ($hdr as $n => $h)
+            fwrite($c, "* $n FETCH (FLAGS (".($n == 3 ? '\\Recent' : '').") BODY[HEADER.FIELDS (DATE FROM SUBJECT)] {".strlen($h)."}\r\n$h)\r\n");
+        fwrite($c, "$tag OK done\r\n");
+        break;
+    case 'LOGOUT':
+        fwrite($c, "* BYE\r\n$tag OK bye\r\n");
+        exit(0);
+    default:
+        fwrite($c, "$tag BAD unknown\r\n");
     }
-} else {
-    print "SKIP imap-absent path (ext-imap loaded)\n";
 }
+PHPSRV);
+// start a fake server; returns array(process, endpoint, log)
+function fake_imap($mode)
+{
+    global $FAKEIMAP, $TMP;
+    $log = "$TMP/imap-$mode-".bin2hex(random_bytes(3)).'.log';
+    $p = proc_open(array(PHP_BINARY, $FAKEIMAP, $mode, $log), array(1 => array('pipe', 'w')), $pipes);
+    $port = trim(fgets($pipes[1]));
+    return array($p, $pipes, "tcp://127.0.0.1:$port", $log);
+}
+function fake_imap_end($srv)
+{
+    fclose($srv[1][1]);
+    proc_close($srv[0]);
+    return file_exists($srv[3]) ? file_get_contents($srv[3]) : '';
+}
+// a port nothing listens on: bind, read the port, close
+$tmpSrv = stream_socket_server('tcp://127.0.0.1:0');
+$closed = stream_socket_get_name($tmpSrv, FALSE);
+fclose($tmpSrv);
+
+require_once "$DASH/libs/DashboardImap.class.php";
+require_once "$DASH/applets/Emails/index.php";
+class Test_System extends Applet_System { protected function imapClient() { return new DashboardImap($GLOBALS['imapEndpoint'], 3); } }
+class Test_Emails extends Applet_Emails { protected function imapClient() { return new DashboardImap($GLOBALS['imapEndpoint'], 3); } }
+
+// client: success, bad password, connection refused, garbage reply
+$srv = fake_imap('ok');
+$cl = new DashboardImap($srv[2], 3);
+$ok = $cl->login('ana@example.com', 'secret');
+$quota = $ok ? $cl->quotaRoot('INBOX') : NULL;
+$mails = $ok ? $cl->unseenHeaders('INBOX', 8) : NULL;
+$cl->logout();
+$log = fake_imap_end($srv);
+check('DashboardImap: login on success', $ok === TRUE, $cl->error);
+check('DashboardImap: GETQUOTAROOT parsed', $quota === array('usage' => 120, 'limit' => 1024), json_encode($quota));
+check('DashboardImap: unseen messages newest first with raw unfolded headers', is_array($mails) && count($mails) == 2
+    && $mails[0]['from'] == 'Bob <bob@example.com>' && $mails[0]['subject'] == '=?UTF-8?Q?caf=C3=A9?= continued'
+    && $mails[0]['recent'] === TRUE && $mails[1]['subject'] == 'first' && $mails[1]['date'] == 'Mon, 2 Nov 2026 10:00:00 +0000'
+    && $mails[1]['seen'] === FALSE && $mails[1]['answered'] === FALSE, json_encode($mails));
+check('DashboardImap: commands sent (quoted LOGIN, read-only EXAMINE, BODY.PEEK, LOGOUT)',
+    preg_match('/^D001 LOGIN "ana@example\.com" "secret"\r\nD002 GETQUOTAROOT "INBOX"\r\nD003 EXAMINE "INBOX"\r\nD004 SEARCH UNSEEN UNANSWERED\r\n'
+        .'D005 FETCH 1,3 \(FLAGS BODY\.PEEK\[HEADER\.FIELDS \(DATE FROM SUBJECT\)\]\)\r\nD006 LOGOUT\r\n$/', $log) === 1, $log);
+$srv = fake_imap('ok');
+$cl = new DashboardImap($srv[2], 3);
+$ok = $cl->login('ana@example.com', 'wrong');
+fake_imap_end($srv);
+check('DashboardImap: bad password -> FALSE', $ok === FALSE && $cl->error == 'LOGIN failed', $cl->error);
+$cl = new DashboardImap("tcp://$closed", 3);
+check('DashboardImap: connection refused -> FALSE', $cl->login('ana@example.com', 'secret') === FALSE
+    && strpos($cl->error, 'connection failed') === 0, $cl->error);
+$srv = fake_imap('garbage');
+$cl = new DashboardImap($srv[2], 3);
+$ok = $cl->login('ana@example.com', 'secret');
+fake_imap_end($srv);
+check('DashboardImap: garbage reply -> FALSE', $ok === FALSE && $cl->error == 'not an IMAP server greeting', $cl->error);
+$cl = new DashboardImap("tcp://$closed", 3);
+check('DashboardImap: credentials with CR/LF refused before connecting', $cl->login("ana\r\nD9 LOGOUT", 'secret') === FALSE
+    && $cl->error == 'invalid credentials');
+
+// applets
+foreach (array('Test_System', 'Test_Emails') as $cls) {
+    $GLOBALS['paloDBOpened'] = array();
+    $o = new $cls();
+    $r = json_decode($o->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+    check("$cls: email service absent reported, no database opened", is_array($r) && $r['status'] == 'error'
+        && $r['message'] == 'Email service not installed' && count($GLOBALS['paloDBOpened']) == 0, json_encode($r));
+}
+touch("$TMP/db/email.db");
+$GLOBALS['fakeTable'] = array(array('login', 'ana'), array('domain', 'example.com'), array('password', 'secret'));
+$GLOBALS['fakeFirstRow'] = array('password' => 'secret');
+$srv = fake_imap('ok');
+$GLOBALS['imapEndpoint'] = $srv[2];
+$_SESSION['tlania_user'] = 'admin';
+$r = json_decode((new Test_System())->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+fake_imap_end($srv);
+check('System applet: quota from the IMAP server', is_array($r) && $r['status'] == 'success'
+    && $r['html'] == "Quota asigned 1024 KB<br/>\nQuota Used 120 KB<br/>\nQuota free space 904 KB", json_encode($r));
+$srv = fake_imap('ok');
+$GLOBALS['imapEndpoint'] = $srv[2];
+$_SESSION['tlania_user'] = 'admin';
+$sm = new FakeSmarty();
+$r = json_decode((new Test_Emails())->handleJSON_getContent($sm, 'dashboard', array()), TRUE);
+fake_imap_end($srv);
+check('Emails applet: unseen messages assigned to the template', is_array($r) && $r['status'] == 'success'
+    && $r['html'] == 'fetched:emails.tpl' && count($sm->vars['mails']) == 2 && $sm->vars['mails'][0]['from'] == 'Bob <bob@example.com>',
+    json_encode(array($r, $sm->vars)));
+foreach (array('wrong password' => 'ok', 'garbage reply' => 'garbage') as $what => $mode) {
+    $srv = fake_imap($mode);
+    $GLOBALS['imapEndpoint'] = $srv[2];
+    $GLOBALS['fakeTable'][2] = array('password', 'wrong');
+    $GLOBALS['fakeFirstRow'] = array('password' => 'wrong');
+    $_SESSION['tlania_user'] = 'admin';
+    $r = json_decode((new Test_System())->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+    fake_imap_end($srv);
+    check("System applet: $what -> Imap: Connection error", is_array($r) && $r['status'] == 'error'
+        && $r['message'] == 'Imap: Connection error', json_encode($r));
+}
+$GLOBALS['imapEndpoint'] = "tcp://$closed";
+$_SESSION['tlania_user'] = 'admin';
+$r = json_decode((new Test_Emails())->handleJSON_getContent(new FakeSmarty(), 'dashboard', array()), TRUE);
+check('Emails applet: connection refused -> Imap: Connection error', is_array($r) && $r['status'] == 'error'
+    && $r['message'] == 'Imap: Connection error', json_encode($r));
+unset($GLOBALS['fakeTable'], $GLOBALS['fakeFirstRow']);
+unlink("$TMP/db/email.db");
+$_SESSION['tlania_user'] = 'admin';
 
 /* ---------------------------------------------------------------------
  * Faxes / Calendar degradan cuando sus bases de datos no están instaladas.
@@ -403,6 +611,11 @@ check('HardDrives: content renders with the gauge data', $r['status'] == 'succes
 foreach ($sm->vars['part'] as $p)
     check("HardDrives: gauge value of {$p['punto_montaje']} is a percentage", is_float($p['porcentaje_usado'])
         && $p['porcentaje_usado'] >= 0 && $p['porcentaje_usado'] <= 100, json_encode($p));
+// directory report: the emails tooltip is the Cyrus spool of the platform layer
+$sm = new FakeSmarty();
+$r = json_decode((new Applet_HardDrives())->handleJSON_dirspacereport($sm, 'dashboard', array()), TRUE);
+check('HardDrives: emails directory is dir.cyrus_spool', isset($sm->vars['listaReporteDir']['emails']['dir'])
+    && $sm->vars['listaReporteDir']['emails']['dir'] === tp_value('debian13', 'dir.cyrus_spool'), json_encode($sm->vars));
 $tpl = file_get_contents("$DASH/applets/HardDrives/tpl/harddrives.tpl");
 check('HardDrives: template draws the gauge in the browser, no graph image', strpos($tpl, 'new JustGage(') !== FALSE
     && strpos($tpl, 'graphic') === FALSE);

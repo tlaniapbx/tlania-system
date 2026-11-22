@@ -466,6 +466,99 @@ foreach (array('tlania_migration.sh', 'tlania_migration_fpbx.sh') as $f) {
     check($rc == 0, "$f is valid bash");
 }
 
+/* ------------------------------------------------------------------------ */
+/* T14.2 / T14.7: package manifest and module path through the platform layer */
+/* ------------------------------------------------------------------------ */
+require_once __DIR__.'/platform_fixture.php';
+tp_load('debian13');
+// dpkg-query stub: prints rows for the Debian packages it is asked about, records its argv
+$pq = "$SCRATCH/dpkg-query";
+file_put_contents($pq, "#!/bin/bash\nprintf '%s\\n' \"\$*\" > ".escapeshellarg("$SCRATCH/pkgq.argv")."\n"
+    ."for p in \"\$@\"; do case \"\$p\" in\n"
+    ."  tlaniapbx) echo 'installed tlaniapbx 2.11.0-3' ;;\n"
+    ."  tlania-asterisk) echo 'installed tlania-asterisk 1:24.1.0-1' ;;\n"
+    ."  tlania) echo 'installed tlania 5.0' ;;\n"
+    ."  tlania-email-admin) echo 'config-files tlania-email-admin 5.0.0-12' ;;\n"
+    ."  tlania-dahdi-dkms) echo 'not-installed tlania-dahdi-dkms ' ;;\n"
+    ."  tlania-*|wanpipe-util) echo \"dpkg-query: no packages found matching \$p\" >&2 ;;\n"
+    ."esac; done\nexit 1\n");
+chmod($pq, 0755);
+$GLOBALS['TLANIA_PLATFORM'] = array('bin.pkg_query' => $pq);
+$expectedArgv = '-W -f ${db:Status-Status} ${Package} ${Version}\n -- tlania-asterisk tlania-dahdi-dkms wanpipe-util tlaniapbx '
+    .'tlania tlania-pbx tlania-email-admin tlania-agenda tlania-fax tlania-vtigercrm tlania-a2billing tlania-sugarcrm-addon';
+$expectedVersions = array(
+    'asterisk' => array('version' => '1:24.1.0', 'release' => '1'),
+    'tlaniapbx' => array('version' => '2.11.0', 'release' => '3'),
+    'tlania' => array('version' => '5.0', 'release' => ''),
+);
+if (function_exists('writeInstalledPackagesManifest')) {
+    writeInstalledPackagesManifest("$SCRATCH/versions.xml");
+    $xml = (string)@file_get_contents("$SCRATCH/versions.xml");
+    check(trim((string)@file_get_contents("$SCRATCH/pkgq.argv")) === $expectedArgv,
+        'backupengine manifest: one bin.pkg_query -W call with the Debian names of the logical packages');
+    check(strpos($xml, '<program id="asterisk" ver="1:24.1.0" rel="1"/>') !== FALSE
+        && strpos($xml, '<program id="tlaniapbx" ver="2.11.0" rel="3"/>') !== FALSE
+        && strpos($xml, '<program id="tlania" ver="5.0" rel=""/>') !== FALSE,
+        'backupengine manifest: logical ids kept (asterisk, tlaniapbx), Debian version split at the last -');
+    check(strpos($xml, '<program id="tlania-email_admin" ver="Package not installed" rel="Package not installed"/>') !== FALSE
+        && strpos($xml, '<program id="dahdi" ver="Package not installed"') !== FALSE
+        && strpos($xml, '<program id="wanpipe-util" ver="Package not installed"') !== FALSE
+        && substr_count($xml, '<program ') == 12, 'backupengine manifest: absent, removed and unknown packages are "Package not installed"');
+    check(strpos(file_get_contents("$PRIV/backupengine"), "'rpm'") === FALSE, 'backupengine runs no rpm query');
+}
+check(function_exists('backup_restore_installed_versions'), 'backup_restore exposes backup_restore_installed_versions()');
+if (is_file($BRLIB) && function_exists('backup_restore_installed_versions')) {
+    @unlink("$SCRATCH/pkgq.argv");
+    $v = backup_restore_installed_versions();
+    check(trim((string)@file_get_contents("$SCRATCH/pkgq.argv")) === $expectedArgv,
+        'backup_restore: same bin.pkg_query call as the backupengine manifest');
+    $installed = array_intersect_key($v, $expectedVersions);
+    ksort($installed);
+    $exp = $expectedVersions;
+    ksort($exp);
+    check($installed === $exp && count($v) == 12 && $v['tlania-email_admin']['version'] === 'Package not installed',
+        'backup_restore: current versions with the manifest ids '.json_encode($v));
+    // the restore comparison reads a Debian manifest and an EL-era manifest
+    $deb = '<versions><program id="asterisk" ver="1:24.1.0" rel="1"/><program id="tlaniapbx" ver="2.11.0" rel="3"/>'
+        .'<program id="tlania" ver="5.0" rel=""/></versions>';
+    $elEra = '<versions><program id="asterisk" ver="22.5.0" rel="1.el10"/><program id="tlaniapbx" ver="2.11.0" rel="3"/>'
+        .'<program id="tlania" ver="5.0.0" rel="12.el10"/></versions>';
+    $parsed = array();
+    foreach (array('deb' => $deb, 'el' => $elEra) as $k => $x) {
+        $d = "$SCRATCH/manifest-$k";
+        mkdir("$d/backup", 0700, TRUE);
+        file_put_contents("$d/backup/versions.xml", $x);
+        exec('tar -C '.escapeshellarg($d).' -cf '.escapeshellarg("$d.tar").' backup/versions.xml');
+        $parsed[$k] = backup_restore_versions_xml(backup_restore_tar_member("$d.tar", 'backup/versions.xml'));
+    }
+    check(is_array($parsed['deb']) && $parsed['deb']['tlania'] === array('version' => '5.0', 'release' => '')
+        && is_array($parsed['el']) && $parsed['el']['asterisk'] === array('version' => '22.5.0', 'release' => '1.el10'),
+        'backup_restore: Debian and EL-era manifests are both read');
+    $cmpDeb = backup_restore_compare_versions($v, $parsed['deb']);
+    $cmpEl = backup_restore_compare_versions($v, $parsed['el']);
+    check(!isset($cmpDeb['asterisk']) && !isset($cmpDeb['tlaniapbx']) && !isset($cmpDeb['tlania'])
+        && isset($cmpEl['asterisk']) && isset($cmpEl['tlania']) && !isset($cmpEl['tlaniapbx']),
+        'backup_restore: the comparison flags only the packages whose version differs ('.json_encode(array($cmpDeb, $cmpEl)).')');
+}
+$GLOBALS['TLANIA_PLATFORM'] = array();
+$brIndex = file_get_contents("$REPO/modules/backup_restore/index.php");
+check(strpos($brIndex, 'rpm -q') === FALSE && strpos($brIndex, 'exec(') === FALSE, 'backup_restore runs no rpm query and no shell exec');
+
+// T14.7: the Asterisk module path of restored configuration files is the layer directory
+if (function_exists('be_asterisk_module_path_fix')) {
+    $conf = "astmoddir => /usr/lib64/asterisk/modules\nastvarlibdir => /var/lib/asterisk\n";
+    check(be_asterisk_module_path_fix($conf) === "astmoddir => /usr/lib/asterisk/modules\nastvarlibdir => /var/lib/asterisk\n",
+        'module path of an EL x86_64 backup rewritten to dir.asterisk_modules (/usr/lib/asterisk/modules)');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    check(be_asterisk_module_path_fix("astmoddir => /usr/lib/asterisk/modules\n") === "astmoddir => /usr/lib64/asterisk/modules\n",
+        'EL10 data: rewritten to /usr/lib64/asterisk/modules');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+} else {
+    check(FALSE, 'backupengine exposes be_asterisk_module_path_fix()');
+}
+check(preg_match("/is_dir\\('\\/usr\\/lib64\\/asterisk\\/modules'\\)/", file_get_contents("$PRIV/backupengine")) === 0,
+    'backupengine no longer probes /usr/lib64 for the module directory');
+
 if ($failures == 0) {
     rm_tree($SCRATCH);
     print "ALL PASS\n";
