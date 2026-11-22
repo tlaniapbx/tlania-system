@@ -27,7 +27,7 @@
 /*
  * Helper privilegiado (se ejecuta como root mediante tlania-helper/sudo) para el
  * servidor DHCP. Edición EL10: ISC dhcpd no está disponible, el servidor es Kea
- * DHCPv4 (unit.dhcp4 of the platform layer, /etc/kea/kea-dhcp4.conf JSON, concesiones memfile
+ * DHCPv4 (unit.dhcp4 of the platform layer, /etc/kea/tlania-dhcp4.conf JSON, concesiones memfile
  * en /var/lib/kea/kea-leases4.csv).
  *
  * Los ajustes de la GUI (rango, tiempo de concesión, puerta de enlace, DNS, WINS, PXE) se almacenan
@@ -45,7 +45,10 @@
  */
 
 // Platform layer (T14.1): root-owned copy only, never the web root. The Kea unit is unit.dhcp4
-// (kea-dhcp4-server.service on Debian); the binary and config paths are the same as on EL10.
+// (kea-dhcp4-server.service on Debian). /etc/kea/kea-dhcp4.conf is a conffile of
+// kea-dhcp4-server and is never written (R6): Tlania's configuration is
+// /etc/kea/tlania-dhcp4.conf (kea's AppArmor profile only lets it read /etc/kea/**) and the
+// drop-in /usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf points kea-dhcp4 at it.
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 define('DC_LEASE_FILE', '/var/lib/kea/kea-leases4.csv');
 
@@ -129,7 +132,9 @@ function dc_path($key)
         'kea-dhcp4'     => '/usr/sbin/kea-dhcp4',
         'systemctl'     => '/usr/bin/systemctl',
         'ip'            => '/usr/sbin/ip',
-        'kea_conf'      => '/etc/kea/kea-dhcp4.conf',
+        'kea_conf'      => '/etc/kea/tlania-dhcp4.conf',
+        // read only: settings stored there by older releases, used until kea_conf exists
+        'kea_legacy_conf' => '/etc/kea/kea-dhcp4.conf',
         'kea_lease_dir' => '/var/lib/kea',
         'network_db'    => '/var/www/db/network.db',
         'legacy_dhcpd'  => array('/etc/dhcp/dhcpd.conf', '/etc/dhcpd.conf'),
@@ -479,25 +484,29 @@ function dc_write_config(array $config)
         fwrite(STDERR, "ERR: $dir does not exist (is kea installed?)\n");
         return FALSE;
     }
-    $st = @stat($sPath);
+    // root safety: /etc/kea belongs to the _kea user, so nothing here follows or changes a path
+    // after creating it: a link (or anything but a regular file) at the target is refused, the
+    // temporary file is created exclusively with its final mode (0644: kea-dhcp4 runs as _kea)
+    // and rename() replaces a name, never a link target
+    if (is_link($sPath) || (file_exists($sPath) && !is_file($sPath))) {
+        fwrite(STDERR, "ERR: $sPath is not a regular file, refusing to replace it\n");
+        return FALSE;
+    }
     $tmp = NULL;
     $fh = FALSE;
+    $oldUmask = umask(022);
     for ($i = 0; $i < 10 && is_null($tmp); $i++) {
         $cand = $dir.'/.'.basename($sPath).'.'.bin2hex(random_bytes(6));
         $fh = @fopen($cand, 'x');
         if ($fh !== FALSE) $tmp = $cand;
     }
+    umask($oldUmask);
     if (is_null($tmp)) {
         fwrite(STDERR, "ERR: cannot create a temporary file in $dir\n");
         return FALSE;
     }
-    chmod($tmp, is_array($st) ? ($st['mode'] & 07777) : 0640);
     $ok = (fwrite($fh, $json) === strlen($json)) && fflush($fh);
     fclose($fh);
-    if ($ok && is_array($st) && posix_geteuid() == 0) {
-        @chown($tmp, $st['uid']);
-        @chgrp($tmp, $st['gid']);
-    }
     if ($ok) {
         list($ret, $out, $err) = dc_run(array('kea-dhcp4', '-t', $tmp));
         if ($ret != 0) {
@@ -611,7 +620,10 @@ function dc_parse_legacy_dhcpd($sText)
 // Ajustes almacenados en la configuración de Kea, o sembrados desde el dhcpd.conf heredado
 function dc_read_settings()
 {
+    // Tlania's own file; while it does not exist, the settings an older release stored in
+    // kea-dhcp4.conf (read only)
     $sPath = dc_path('kea_conf');
+    if (!file_exists($sPath) && !is_link($sPath)) $sPath = dc_path('kea_legacy_conf');
     if (is_readable($sPath)) {
         $config = json_decode((string)file_get_contents($sPath), TRUE);
         if (isset($config['Dhcp4']['subnet4']) && is_array($config['Dhcp4']['subnet4'])) {

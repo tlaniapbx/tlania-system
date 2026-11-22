@@ -17,3 +17,4 @@ setup/usr/sbin/* usr/sbin
 menu.xml usr/share/tlania/module_installer/tlania-system
 module.conf usr/share/tlania/module_installer/tlania-system
 setup/db usr/share/tlania/module_installer/tlania-system/setup
+setup/usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf usr/lib/systemd/system/kea-dhcp4-server.service.d

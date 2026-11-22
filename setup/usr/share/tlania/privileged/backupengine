@@ -1633,15 +1633,22 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
     return $ret;
 }
 
-// Archivo cron del backup automático (se puede sobrescribir en los tests)
-$BE_AUTOBACKUP_CRON = '/etc/cron.d/automatic_backup.cron';
+// Automatic backup cron file (overridable in the tests). Debian cron only reads /etc/cron.d
+// names matching ^[A-Za-z0-9_-]+$ (run-parts naming): the name carries no dot.
+$BE_AUTOBACKUP_CRON = '/etc/cron.d/tlania-automatic-backup';
 function be_autobackup_cron_file()
 {
     global $BE_AUTOBACKUP_CRON;
-    return isset($BE_AUTOBACKUP_CRON) ? $BE_AUTOBACKUP_CRON : '/etc/cron.d/automatic_backup.cron';
+    return isset($BE_AUTOBACKUP_CRON) ? $BE_AUTOBACKUP_CRON : '/etc/cron.d/tlania-automatic-backup';
 }
 
-// Línea escrita en /etc/cron.d/automatic_backup.cron para cada frecuencia
+// Name used by older releases (ignored by Debian cron); removed whenever the schedule is written
+function be_autobackup_legacy_cron_file()
+{
+    return dirname(be_autobackup_cron_file()).'/automatic_backup.cron';
+}
+
+// Line written to the automatic backup cron file for each frequency
 function be_autobackup_cron($sFrequency)
 {
     $sCommand = 'root /usr/share/tlania/privileged/backupengine --automatic';
@@ -1748,6 +1755,10 @@ function action_runAutoBackupAdmin($opt)
     }
 
     $sCronFile = be_autobackup_cron_file();
+    // migrate the dotted name of older releases: unlink() removes a link itself, never its target
+    $sLegacy = be_autobackup_legacy_cron_file();
+    if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy)) && !unlink($sLegacy))
+        return FALSE;
     // off: eliminar el archivo cron (un archivo vacío en /etc/cron.d es ruido)
     if ($sFrequency == 'off') {
         if (is_link($sCronFile) || file_exists($sCronFile)) return unlink($sCronFile);

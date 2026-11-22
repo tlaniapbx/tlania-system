@@ -96,8 +96,9 @@ que continúa la numeración del RPM 5.0.0-28). El directorio `debian/` vive jun
   `/var/www/backup`. Ni `remove` ni `purge` los borran: `purge` quita el directorio de puntos
   de restauración solo si está vacío y avisa dónde quedan los datos.
 - **Archivos generados:** `purge` borra los archivos de cron que generan los ayudantes
-  (`/etc/cron.d/automatic_backup.cron`, `/etc/cron.daily/rm_*`). El `postinst` sigue
-  reescribiendo una línea antigua de `automatic_backup.cron` hacia `backupengine --automatic`.
+  (`/etc/cron.d/tlania-automatic-backup`, `/etc/cron.daily/rm_*`). El cron de Debian ignora los
+  nombres con punto, así que el `postinst` renombra un `automatic_backup.cron` anterior a
+  `tlania-automatic-backup` (reescribiendo antes su línea antigua hacia `backupengine --automatic`).
 - **DAHDI:** en la primera instalación, si existe `/etc/dahdi` y no hay
   `genconf_parameters`, se crea con `echo_can oslec`; `purge` lo borra solo si sigue idéntico.
 - **Dependencias:** `tlania-framework (>= 5.0.0.32)` (trae `/usr/share/tlania/migration` y

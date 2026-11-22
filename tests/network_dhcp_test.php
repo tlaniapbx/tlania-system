@@ -141,7 +141,8 @@ $GLOBALS['TLANIA_PRIV_PATHS'] = array(
     'nmcli' => "$bin/nmcli", 'ip' => "$bin/ip", 'hostnamectl' => "$bin/hostnamectl",
     'systemctl' => "$bin/systemctl", 'restorecon' => "$bin/restorecon",
     'hosts' => "$etc/hosts", 'postfix_main' => "$etc/main.cf",
-    'kea-dhcp4' => "$bin/kea-dhcp4", 'kea_conf' => "$etc/kea-dhcp4.conf",
+    'kea-dhcp4' => "$bin/kea-dhcp4", 'kea_conf' => "$etc/tlania-dhcp4.conf",
+    'kea_legacy_conf' => "$etc/kea-dhcp4.conf",
     'kea_lease_dir' => "$tmp/kea", 'network_db' => "$tmp/network.db",
     'legacy_dhcpd' => array("$etc/dhcpd.conf"), 'tlania_conf' => "$etc/tlania.conf",
     'hostname' => "$etc/hostname-proc",
@@ -407,12 +408,26 @@ if (function_exists('dc_build_kea_config')) {
     $GLOBALS['TLANIA_PRIV_PATHS']['service'] = 'other.service';
     check(dc_service() === 'other.service', 'dhcpconfig: TLANIA_PRIV_PATHS override keeps the first priority');
     unset($GLOBALS['TLANIA_PRIV_PATHS']['service']);
-    foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'kea_conf' => '/etc/kea/kea-dhcp4.conf') as $k => $v) {
+    // R6: /etc/kea/kea-dhcp4.conf is a conffile of kea-dhcp4-server; Tlania writes its own file
+    // in /etc/kea (the only directory kea's AppArmor profile lets it read) and a packaged
+    // systemd drop-in points kea-dhcp4 at it
+    foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'kea_conf' => '/etc/kea/tlania-dhcp4.conf',
+                   'kea_legacy_conf' => '/etc/kea/kea-dhcp4.conf') as $k => $v) {
         $saved = $GLOBALS['TLANIA_PRIV_PATHS'][$k];
         unset($GLOBALS['TLANIA_PRIV_PATHS'][$k]);
-        check(dc_path($k) === $v, "dhcpconfig: $k stays $v (same path in Debian's kea-dhcp4-server)");
+        $got = @dc_path($k);
+        check($got === $v, "dhcpconfig: $k is $v (got ".var_export($got, TRUE).')');
         $GLOBALS['TLANIA_PRIV_PATHS'][$k] = $saved;
     }
+    $dropin = "$ROOT/setup/usr/lib/systemd/system/".tp_value('debian13', 'unit.dhcp4').'.service.d/tlania.conf';
+    $dsrc = is_file($dropin) ? file_get_contents($dropin) : '';
+    check(preg_match('/^ExecStart=$/m', $dsrc) === 1
+        && preg_match('#^ExecStart=/usr/sbin/kea-dhcp4 -c /etc/kea/tlania-dhcp4\.conf$#m', $dsrc) === 1
+        && preg_match('#^ConditionPathExists=/etc/kea/tlania-dhcp4\.conf$#m', $dsrc) === 1,
+        'drop-in for unit.dhcp4 resets ExecStart to read /etc/kea/tlania-dhcp4.conf, skipped until it exists');
+    $inst = file_get_contents("$ROOT/debian/tlania-system.install");
+    check(preg_match('#^setup/usr/lib/systemd/system/kea-dhcp4-server\.service\.d/tlania\.conf usr/lib/systemd/system/kea-dhcp4-server\.service\.d$#m', $inst) === 1,
+        'the drop-in is installed under /usr/lib/systemd/system (not a conffile of anyone)');
 
     // Configuración de extremo a extremo: la validación pasa -> archivo reemplazado, servicio inactivo no reiniciado
     $db = new PDO('sqlite:'.$GLOBALS['TLANIA_PRIV_PATHS']['network_db']);
@@ -420,8 +435,10 @@ if (function_exists('dc_build_kea_config')) {
     $db->exec("INSERT INTO dhcp_conf (hostname, ipaddress, macaddress) VALUES ('phone-101', '192.168.1.50', '00:04:f2:aa:bb:cc')");
     $db = NULL;
     $kc = $GLOBALS['TLANIA_PRIV_PATHS']['kea_conf'];
-    file_put_contents($kc, "{\"Dhcp4\": {}}\n");
-    chmod($kc, 0640);
+    $stock = $GLOBALS['TLANIA_PRIV_PATHS']['kea_legacy_conf'];
+    $stockText = "// stock kea-dhcp4.conf of kea-dhcp4-server\n{\"Dhcp4\": {\"interfaces-config\": {\"interfaces\": []}}}\n";
+    file_put_contents($stock, $stockText);
+    @unlink($kc);
     $fx = $baseFx;
     $fx["systemctl is-active --quiet $KEA"] = array('rc' => 3);
     fixtures($fx);
@@ -433,13 +450,34 @@ if (function_exists('dc_build_kea_config')) {
     check($ok === TRUE && isset($written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'])
         && $written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'] == 'phone-101', 'configure: kea-dhcp4.conf written with DB reservations');
     check($tested, 'configure: kea-dhcp4 -t run on the temporary file before replacing');
-    check((fileperms($kc) & 0777) == 0640, 'configure: file mode preserved');
+    check(file_get_contents($stock) === $stockText, 'configure: the conffile kea-dhcp4.conf of kea-dhcp4-server is left byte-identical');
+    check((fileperms($kc) & 0777) == 0644, 'configure: file mode 0644 (kea-dhcp4 runs as _kea), set at creation');
     check(!called(array('systemctl', 'restart', $KEA)), 'configure: inactive service not restarted');
-    check(count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0, 'configure: no temp file left');
+    check(count(glob(dirname($kc).'/.tlania-dhcp4.conf.*')) == 0, 'configure: no temp file left');
 
     // Ida y vuelta de los ajustes mediante dumpconfig
     $dump = dc_read_settings();
     check(is_array($dump) && $dump['ip_start'] == '192.168.1.100' && $dump['wins'] == '192.168.1.5', 'dumpconfig: settings read back from kea user-context');
+    // settings an older release stored in kea-dhcp4.conf are read (never written) until the
+    // first write of Tlania's own file
+    $own = file_get_contents($kc);
+    unlink($kc);
+    file_put_contents($stock, $own);
+    $dump = dc_read_settings();
+    check(is_array($dump) && $dump['ip_start'] == '192.168.1.100', 'dumpconfig: settings of an older release read from kea-dhcp4.conf');
+    file_put_contents($stock, $stockText);
+    file_put_contents($kc, $own);
+    // root safety: a link at Tlania's file name is refused, its target untouched
+    $victim = "$tmp/victim.conf";
+    file_put_contents($victim, "keep\n");
+    rename($kc, "$kc.saved");
+    symlink($victim, $kc);
+    fixtures($fx);
+    $ok = dc_configure($s2);
+    check($ok === FALSE && is_link($kc) && file_get_contents($victim) === "keep\n" && count(glob(dirname($kc).'/.tlania-dhcp4.conf.*')) == 0,
+        'configure: refuses a symbolic link at the configuration path');
+    unlink($kc);
+    rename("$kc.saved", $kc);
 
     // Kea rechaza la configuración -> se conserva el archivo anterior, se informa el error
     $before = file_get_contents($kc);
@@ -448,7 +486,7 @@ if (function_exists('dc_build_kea_config')) {
     file_put_contents("$bin/kea-dhcp4-fail", "#!/bin/sh\necho 'syntax error' >&2\nexit 1\n");
     chmod("$bin/kea-dhcp4-fail", 0755);
     $ok = dc_configure($s2);
-    check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.kea-dhcp4.conf.*')) == 0,
+    check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.tlania-dhcp4.conf.*')) == 0,
         'configure: invalid config (kea-dhcp4 -t rc 1) leaves the old file untouched');
     $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
 

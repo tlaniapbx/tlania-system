@@ -1,3 +1,24 @@
+tlania-system (5.0.0.30) trixie; urgency=medium
+
+  * T15.4d W4 follow-up:
+  * Automatic backups: the backup engine writes
+    /etc/cron.d/tlania-automatic-backup; Debian cron ignores /etc/cron.d names
+    with a dot, so automatic_backup.cron never ran. The postinst moves an
+    existing automatic_backup.cron to the new name (rewriting an old
+    automatic_backup.php line first), the engine removes the dotted file on
+    every write and purge deletes both names.
+  * DHCP (R6): dhcpconfig writes /etc/kea/tlania-dhcp4.conf instead of
+    /etc/kea/kea-dhcp4.conf, a conffile of kea-dhcp4-server, and the drop-in
+    /usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf makes
+    kea-dhcp4 read it (skipped until the file exists). The file is created
+    0644 with no path-based chmod or chown (/etc/kea belongs to _kea) and a
+    symbolic link at its name is refused. Settings stored in kea-dhcp4.conf
+    by an older release are still read. Purge deletes Tlania's file.
+  * Depends: tlania-framework (>= 5.0.0.34): its paloMenu::deleteMenu removes
+    the menus of this package when "system" is the only top-level menu.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 +0000
+
 tlania-system (5.0.0.29) trixie; urgency=medium
 
   * First Debian package (Phase 15, T15.4d). Version 5.0.0.29 continues the
@@ -20,7 +41,7 @@ tlania-system (5.0.0.29) trixie; urgency=medium
     /usr/share/tlania/migration and tlania-import (T18.4, T18.6).
   * Dropped dependencies: rpm, dnf, dnf-plugins-core, policycoreutils and
     php-pecl-imap (not in Debian); php-simplepie is libphp-simplepie
-    (Suggests). Obsoletes/Provides/Conflicts of issabel-* and elastix-*
+    (Suggests). Obsoletes/Provides/Conflicts of the old package names
     dropped (R3).
 
  -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 14:00:00 +0000

@@ -31,7 +31,7 @@ Depends: ${misc:Depends},
          procps,
          sasl2-bin,
          tlania-config-helpers (>= 5.0.0.10),
-         tlania-framework (>= 5.0.0.32)
+         tlania-framework (>= 5.0.0.34)
 Recommends: cyrus-imapd,
             postfix,
             tlania-email-admin

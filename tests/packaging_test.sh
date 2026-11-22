@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text (and the variables and functions it names) later, in eval
 # Built .deb of tlania-system (R2-R9; T15.4d): control fields, contents, modes and maintainer
 # scripts read with dpkg-deb from the package itself (no spec parsing); the postinst and postrm
-# run on a fake root (genconf_parameters seed, automatic_backup.cron rewrite, purge of
+# run on a fake root (genconf_parameters seed, automatic backup cron migration, purge of
 # generated files only, restore points kept, links never followed); then the static checks of
 # the installer, the privileged helpers and the modules.
 # Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
@@ -44,8 +44,8 @@ for p in tlania-framework tlania-config-helpers php-cli php8.4-cli php8.4-sqlite
          lshw mariadb-client sasl2-bin; do
     check "Depends names $p" 'tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
 done
-check "tlania-framework (>= 5.0.0.32): ships /usr/share/tlania/migration and tlania-import" \
-    'grep -q "tlania-framework (>= 5.0.0.32)" <<< "$dep"'
+check "tlania-framework (>= 5.0.0.34): migration, tlania-import and a deleteMenu that removes the only top-level menu" \
+    'grep -q "tlania-framework (>= 5.0.0.34)" <<< "$dep"'
 for p in postfix cyrus-imapd tlania-email-admin; do
     check "$p is a Recommends, not a Depends" \
         'tr "," "\n" <<< "$rec" | grep -qE "^ *$p( |\$)" && ! tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
@@ -126,12 +126,12 @@ chmod 0755 "$T/bin/dpkg-statoverride"
 relocate() { # <script> <root>
     sed -n '1,/^#DEBHELPER#/p' "$T/ctl/$1" | sed \
         -e "s|/var/lib/tlania|$2/var/lib/tlania|g" -e "s|/etc/dahdi|$2/etc/dahdi|g" \
-        -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" \
+        -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" -e "s|/etc/kea/|$2/etc/kea/|g" \
         -e "s|\([ -]\)/var/www/backup\([ \"]\)|\1$2/var/www/backup\2|g" -e 's|command -v dpkg-trigger|false|'
 }
 mkroot() { # <name> -> root path
     local r=$T/fake-$1
-    mkdir -p "$r/var/lib/tlania/backupengine" "$r/var/lib/tlania/modules" "$r/etc/cron.d" "$r/etc/cron.daily" "$r/var/www/backup"
+    mkdir -p "$r/var/lib/tlania/backupengine" "$r/var/lib/tlania/modules" "$r/etc/cron.d" "$r/etc/cron.daily" "$r/var/www/backup" "$r/etc/kea"
     relocate postinst "$r" > "$r/postinst"; relocate postrm "$r" > "$r/postrm"
     echo "$r"
 }
@@ -163,16 +163,41 @@ check "first install: a dangling genconf_parameters link is not followed" '[ ! -
 r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.29
 check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 
-# automatic_backup.cron rewrite (kept from the RPM %post)
+# Kea (R6): kea-dhcp4.conf is a conffile of kea-dhcp4-server; a drop-in (not a conffile) points
+# kea-dhcp4 at Tlania's own /etc/kea/tlania-dhcp4.conf
+KD=/usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf
+check "kea drop-in shipped 0644 under /usr/lib/systemd/system" '[ "$(mode $KD)" = -rw-r--r-- ]'
+check "kea drop-in is not a conffile, and no file under /etc/kea is shipped" \
+    '! grep -q "$KD" "$T/ctl/conffiles" 2>/dev/null && ! awk "{print \$3}" "$T/list" | grep -q "^/etc/kea"'
+check "kea drop-in: ExecStart reset to /etc/kea/tlania-dhcp4.conf, skipped until it exists" \
+    'grep -qx "ExecStart=" "$T/root$KD" && grep -qx "ExecStart=/usr/sbin/kea-dhcp4 -c /etc/kea/tlania-dhcp4.conf" "$T/root$KD" && grep -qx "ConditionPathExists=/etc/kea/tlania-dhcp4.conf" "$T/root$KD"'
+check "dhcpconfig writes /etc/kea/tlania-dhcp4.conf, never the conffile" \
+    'grep -q "'"'"'kea_conf'"'"' *=> '"'"'/etc/kea/tlania-dhcp4.conf'"'"'" "$T/root/usr/share/tlania/privileged/dhcpconfig"'
+# automatic backup cron file: Debian cron ignores /etc/cron.d names with a dot (run-parts
+# naming), so the engine writes tlania-automatic-backup; postinst migrates the dotted
+# automatic_backup.cron of older releases (rewriting its old automatic_backup.php line)
+NEWC=etc/cron.d/tlania-automatic-backup OLDC=etc/cron.d/automatic_backup.cron
+check "the automatic backup cron file name is valid for Debian cron (^[A-Za-z0-9_-]+\$)" \
+    'grep -q "^CRON=/etc/cron\.d/tlania-automatic-backup\$" "$T/ctl/postinst" && echo tlania-automatic-backup | grep -Eqx "[A-Za-z0-9_-]+"'
+check "the backup engine writes the dotless cron file name" \
+    'grep -q "^\$BE_AUTOBACKUP_CRON = '"'"'/etc/cron.d/tlania-automatic-backup'"'"';" "$T/root/usr/share/tlania/privileged/backupengine"'
 r=$(mkroot cron)
-printf '%s\n' "59 23 * * * root /usr/bin/php -q /var/www/backup/automatic_backup.php" > "$r/etc/cron.d/automatic_backup.cron"
+printf '%s\n' "59 23 * * * root /usr/bin/php -q /var/www/backup/automatic_backup.php" > "$r/$OLDC"
 run "$r" postinst configure 5.0.0.29
-check "postinst rewrites the old cron line to the root-owned backupengine (same schedule)" \
-    '[ "$(cat "$r/etc/cron.d/automatic_backup.cron")" = "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" ]'
+check "postinst migrates the old cron line to the root-owned backupengine under the new name (same schedule)" \
+    '[ "$(cat "$r/$NEWC")" = "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" ] && [ ! -e "$r/$OLDC" ]'
+check "run-parts accepts the migrated cron file name" '[ "$(run-parts --list "$r/etc/cron.d")" = "$r/$NEWC" ]'
+check "the migrated cron file keeps mode 0644" '[ "$(stat -c %a "$r/$NEWC")" = 644 ]'
+r=$(mkroot cronboth)
+echo "new" > "$r/$NEWC"; echo "59 23 * * 7 root /usr/share/tlania/privileged/backupengine --automatic" > "$r/$OLDC"
+run "$r" postinst configure 5.0.0.29
+check "postinst removes the dotted cron file when the new one exists (new one kept)" \
+    '[ "$(cat "$r/$NEWC")" = new ] && [ ! -e "$r/$OLDC" ]'
 r=$(mkroot cronlink); mkdir -p "$r/victim"
-printf '%s\n' "x /var/www/backup/automatic_backup.php" > "$r/victim/f"; ln -s "$r/victim/f" "$r/etc/cron.d/automatic_backup.cron"
+printf '%s\n' "x /var/www/backup/automatic_backup.php" > "$r/victim/f"; ln -s "$r/victim/f" "$r/$OLDC"
 run "$r" postinst configure 5.0.0.29
-check "postinst does not edit through a link named automatic_backup.cron" '[ "$(cat "$r/victim/f")" = "x /var/www/backup/automatic_backup.php" ]'
+check "postinst does not edit or move through a link named automatic_backup.cron" \
+    '[ "$(cat "$r/victim/f")" = "x /var/www/backup/automatic_backup.php" ] && [ ! -e "$r/$NEWC" ]'
 
 # purge: generated files go, user data stays
 purge_case() { # <name> <genconf content> <restore point: 0|1>
@@ -181,7 +206,8 @@ purge_case() { # <name> <genconf content> <restore point: 0|1>
     echo "root root 0700 $r/var/lib/tlania/backupengine" > "$r/statoverride"
     [ "$3" = 1 ] && mkdir "$r/var/lib/tlania/backupengine/rp1"
     : > "$r/var/www/backup/back.tar"
-    for c in etc/cron.d/automatic_backup.cron etc/cron.daily/rm_recordings etc/cron.daily/rm_backups etc/cron.daily/rm_faxes; do
+    echo stock > "$r/etc/kea/kea-dhcp4.conf"
+    for c in etc/kea/tlania-dhcp4.conf etc/cron.d/tlania-automatic-backup etc/cron.d/automatic_backup.cron etc/cron.daily/rm_recordings etc/cron.daily/rm_backups etc/cron.daily/rm_faxes; do
         : > "$r/$c"
     done
     run "$r" postrm purge || echo "rc!=0"
@@ -189,7 +215,9 @@ purge_case() { # <name> <genconf content> <restore point: 0|1>
 }
 r=$(purge_case seeded "$seed" 0 | tail -1)
 check "purge: generated cron files deleted" \
-    '[ ! -e "$r/etc/cron.d/automatic_backup.cron" ] && [ ! -e "$r/etc/cron.daily/rm_recordings" ] && [ ! -e "$r/etc/cron.daily/rm_backups" ] && [ ! -e "$r/etc/cron.daily/rm_faxes" ]'
+    '[ ! -e "$r/etc/cron.d/tlania-automatic-backup" ] && [ ! -e "$r/etc/cron.d/automatic_backup.cron" ] && [ ! -e "$r/etc/cron.daily/rm_recordings" ] && [ ! -e "$r/etc/cron.daily/rm_backups" ] && [ ! -e "$r/etc/cron.daily/rm_faxes" ]'
+check "purge: Tlania's Kea configuration deleted, kea-dhcp4.conf of kea-dhcp4-server untouched" \
+    '[ ! -e "$r/etc/kea/tlania-dhcp4.conf" ] && [ "$(cat "$r/etc/kea/kea-dhcp4.conf")" = stock ]'
 check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 check "purge: statoverride removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
 check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'

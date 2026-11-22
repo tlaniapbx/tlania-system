@@ -14,7 +14,8 @@
 #   record); helpers 0755 root; restore point directory root 0700 with its statoverride;
 #   genconf_parameters seeded because /etc/dahdi exists;
 # - upgrade (same .deb reinstalled, the upgrade code path): data kept, an edited
-#   genconf_parameters untouched;
+#   genconf_parameters untouched, the dotted automatic_backup.cron migrated to
+#   tlania-automatic-backup (Debian cron ignores names with a dot) and the engine writing it;
 # - remove: menus gone, databases, backups and restore points kept, record "removed";
 # - reinstall: the pass updates (never installs over the kept databases), data intact;
 # - purge: module databases dropped, acl.db kept, backups and restore points kept (and said),
@@ -70,10 +71,36 @@ check "restore point directory root:root 0700" '[ "$(stat -c "%U:%G %a" $BE)" = 
 check "restore point directory statoverride" 'dpkg-statoverride --list $BE | grep -qE "^root root 0?700 $BE\$"'
 check "genconf_parameters seeded on first install (oslec)" 'grep -qx "echo_can oslec" $GENCONF'
 
+# DHCP (R6): dhcpconfig writes /etc/kea/tlania-dhcp4.conf; kea-dhcp4.conf, a conffile of
+# kea-dhcp4-server, stays byte-identical and the drop-in makes kea-dhcp4 read Tlania's file
+KEA_STOCK=/etc/kea/kea-dhcp4.conf KEA_OWN=/etc/kea/tlania-dhcp4.conf
+stockmd5() { dpkg-query -W -f='${Conffiles}\n' kea-dhcp4-server | awk -v f="$KEA_STOCK" '$1 == f { print $2 }'; }
+stockok() { [ -n "$(stockmd5)" ] && [ "$(md5sum < "$KEA_STOCK" | cut -d" " -f1)" = "$(stockmd5)" ]; }
+check "kea-dhcp4.conf is a conffile of kea-dhcp4-server, unmodified after install" 'stockok'
+check "kea unit: skipped (not failed) while Tlania's file does not exist" \
+    '[ ! -e $KEA_OWN ] && ! systemctl is-failed --quiet kea-dhcp4-server'
+cidr=$(ip -4 -o addr show scope global | awk 'NR == 1 { print $4 }')
+net=${cidr%.*}
+/usr/share/tlania/privileged/dhcpconfig --config --ip-start "$net.200" --ip-end "$net.210" --lease-time 7200 \
+    > "$T/dhcp.log" 2>&1; rc=$?
+check "dhcpconfig --config on $cidr succeeds (rc=$rc)" '[ $rc = 0 ]'
+[ $rc = 0 ] || tail -5 "$T/dhcp.log"
+check "dhcpconfig: Tlania's file written root:root 0644 with the range" \
+    '[ "$(stat -c "%U:%G %a" $KEA_OWN)" = "root:root 644" ] && grep -q "$net.200 - $net.210" $KEA_OWN'
+check "dhcpconfig: kea-dhcp4.conf of kea-dhcp4-server left byte-identical" 'stockok'
+check "kea-dhcp4-server runs kea-dhcp4 -c $KEA_OWN (drop-in)" \
+    'systemctl show -p ExecStart --value kea-dhcp4-server | grep -q -- "-c $KEA_OWN"'
+check "kea-dhcp4 -t accepts the effective configuration" 'kea-dhcp4 -t $KEA_OWN'
+/usr/share/tlania/privileged/dhcpconfig --start > "$T/dhcpstart.log" 2>&1; rc=$?
+check "dhcpconfig --start: kea-dhcp4-server active as _kea on Tlania's file (rc=$rc)" \
+    '[ $rc = 0 ] && systemctl is-active --quiet kea-dhcp4-server && ps -o user=,args= -C kea-dhcp4 | grep -q "^_kea .*-c $KEA_OWN"'
+/usr/share/tlania/privileged/dhcpconfig --stop > /dev/null 2>&1
+
 # seeded backup entry
 sqlite3 $DB/FTP.db "insert or replace into automatic_backup (id, status) values (1, 'DAILY')"
 mkdir -p /var/www/backup; : > /var/www/backup/back-lifecycle-seed.tar
 mkdir -p $BE/lifecycle-seed; : > $BE/lifecycle-seed/manifest
+# the dotted cron file name of older releases (Debian cron never ran it): migrated on upgrade
 printf '%s\n' "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" > /etc/cron.d/automatic_backup.cron
 : > /etc/cron.daily/rm_backups
 check "seed: automatic backup row written" '[ "$(autob)" = 1 ]'
@@ -86,19 +113,23 @@ check "upgrade: backup row, backup and restore point kept" '[ "$(autob)" = 1 ] &
 check "upgrade: an edited genconf_parameters is left alone" '[ "$(cat $GENCONF)" = "echo_can mg2" ]'
 check "upgrade: restore point directory still 0700" '[ "$(stat -c %a $BE)" = 700 ]'
 check "upgrade: menus still there" '[ "$(menus)" = 4 ]'
+check "upgrade: automatic backup cron migrated to a name Debian cron runs (run-parts)" \
+    '[ ! -e /etc/cron.d/automatic_backup.cron ] && run-parts --list /etc/cron.d | grep -qx /etc/cron.d/tlania-automatic-backup && grep -q "^59 23 \* \* \* root /usr/share/tlania/privileged/backupengine --automatic\$" /etc/cron.d/tlania-automatic-backup'
+/usr/share/tlania/privileged/backupengine --autobackup weekly > "$T/autobackup.log" 2>&1; rc=$?
+check "backupengine --autobackup weekly writes the run-parts valid cron file (rc=$rc)" \
+    '[ $rc = 0 ] && run-parts --list /etc/cron.d | grep -qx /etc/cron.d/tlania-automatic-backup && grep -q "^59 23 \* \* 7 root " /etc/cron.d/tlania-automatic-backup && [ -z "$(find /etc/cron.d -name "tlania-automatic-backup.*")" ]'
 
 # --- remove ---
-# paloMenu::deleteMenu (tlania-framework) climbs to the parent while the menu is the only child,
-# so when "system" is the only top-level menu it climbs past the root and deletes nothing
-# (reported to the parent as a framework defect). A real system always has other top-level
-# menus (pbxconfig, reports, ...): one stand-in row reproduces that here.
-sqlite3 $DB/menu.db "insert or ignore into menu (id, IdParent, Link, Name, Type, order_no) values ('lifecycle_top', '', '', 'stand-in', 'module', 99)"
+# "system" is the only top-level menu here: paloMenu::deleteMenu of tlania-framework >= 5.0.0.34
+# stops its climb at the root (older releases climbed past it and deleted nothing)
+check "before remove: system is the only top-level menu" \
+    '[ "$(sqlite3 $DB/menu.db "select group_concat(id) from menu where IdParent = '"''"' or IdParent is null")" = system ]'
 dpkg -r $P > "$T/remove.log" 2>&1; rc=$?
 check "remove succeeds (rc=$rc)" '[ $rc = 0 ]'
 check "remove: system menus gone" '[ "$(menus)" = 0 ]'
 check "remove: databases, backup row, backup and restore point kept (D40)" \
     '[ "$(autob)" = 1 ] && [ -f /var/www/backup/back-lifecycle-seed.tar ] && [ -f $BE/lifecycle-seed/manifest ]'
-check "remove: generated cron files kept until purge" '[ -f /etc/cron.d/automatic_backup.cron ] && [ -f /etc/cron.daily/rm_backups ]'
+check "remove: generated cron files kept until purge" '[ -f /etc/cron.d/tlania-automatic-backup ] && [ -f /etc/cron.daily/rm_backups ]'
 check "remove: record kept as removed" '[ -e /var/lib/tlania/modules/$P.removed ]'
 
 # --- reinstall after remove: update, never install over the kept databases ---
@@ -120,7 +151,8 @@ check "purge: acl.db kept (deletable = no)" '[ -s $DB/acl.db ]'
 check "purge: backup in /var/www/backup kept, and said" '[ -f /var/www/backup/back-lifecycle-seed.tar ] && grep -q "backups kept in /var/www/backup" "$T/purge.log"'
 check "purge: restore point kept, and said" '[ -f $BE/lifecycle-seed/manifest ] && grep -q "restore points kept in $BE" "$T/purge.log"'
 check "purge: statoverride removed" '! dpkg-statoverride --list $BE'
-check "purge: generated cron files deleted" '[ ! -e /etc/cron.d/automatic_backup.cron ] && [ ! -e /etc/cron.daily/rm_backups ]'
+check "purge: generated cron files deleted" '[ ! -e /etc/cron.d/tlania-automatic-backup ] && [ ! -e /etc/cron.d/automatic_backup.cron ] && [ ! -e /etc/cron.daily/rm_backups ]'
+check "purge: Tlania's Kea file deleted, kea-dhcp4.conf of kea-dhcp4-server byte-identical" '[ ! -e $KEA_OWN ] && stockok'
 check "purge: unchanged genconf_parameters seed deleted" '[ ! -e $GENCONF ]'
 check "purge: module record gone" '[ ! -e $REC ] && [ ! -e /var/lib/tlania/modules/$P.purge ]'
 check "purge: tlania-module-sync --check exits 0" 'tlania-module-sync --check'

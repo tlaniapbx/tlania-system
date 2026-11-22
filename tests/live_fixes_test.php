@@ -152,10 +152,31 @@ $ME = posix_getpwuid(posix_geteuid())['name'];
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 
+/* --autobackup: Debian cron (run-parts naming) ignores /etc/cron.d names with a dot, so the
+ * default file name must match ^[A-Za-z0-9_-]+$ or automatic backups never run */
+$defaultCron = be_autobackup_cron_file();
+check(dirname($defaultCron) === '/etc/cron.d' && preg_match('/^[A-Za-z0-9_-]+$/D', basename($defaultCron)) === 1,
+    "autobackup default cron file has a run-parts valid name ($defaultCron)");
+
 /* --autobackup: off elimina el archivo cron en lugar de dejarlo vacío */
 mkdir("$SCRATCH/cron.d");
-$cron = "$SCRATCH/cron.d/automatic_backup.cron";
+$cron = "$SCRATCH/cron.d/".basename($defaultCron);
+$legacyCron = "$SCRATCH/cron.d/automatic_backup.cron";
 $GLOBALS['BE_AUTOBACKUP_CRON'] = $cron;
+/* the dotted file of an older release is migrated (removed) when the schedule is written */
+file_put_contents($legacyCron, "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n");
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'weekly')), array()));
+check($r === TRUE && !file_exists($legacyCron) && @file_get_contents($cron) === "59 23 * * 7 root /usr/share/tlania/privileged/backupengine --automatic\n",
+    'autobackup weekly replaces the legacy dotted cron file with the new one');
+file_put_contents($legacyCron, "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n");
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
+check($r === TRUE && !file_exists($legacyCron) && !file_exists($cron), 'autobackup off also removes the legacy dotted cron file');
+/* a link under the legacy name is removed, never followed */
+file_put_contents("$SCRATCH/victim", "keep\n");
+symlink("$SCRATCH/victim", $legacyCron);
+$r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
+check($r === TRUE && !is_link($legacyCron) && @file_get_contents("$SCRATCH/victim") === "keep\n",
+    'autobackup removes a legacy-named link without touching its target');
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'daily')), array()));
 check($r === TRUE && @file_get_contents($cron) === "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n",
     'autobackup daily writes the cron entry');
