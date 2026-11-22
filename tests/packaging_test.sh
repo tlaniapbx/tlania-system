@@ -123,6 +123,13 @@ case "$1" in
 esac
 EOS
 chmod 0755 "$T/bin/dpkg-statoverride"
+cat > "$T/bin/dpkg-query" <<'EOS'
+#!/bin/sh
+# only the conffile list of kea-dhcp4-server is asked for; KEA_DIST_MD5 is its shipped hash
+[ -n "$KEA_DIST_MD5" ] || exit 1
+printf ' /etc/kea/kea-dhcp4.conf %s\n' "$KEA_DIST_MD5"
+EOS
+chmod 0755 "$T/bin/dpkg-query"
 relocate() { # <script> <root>
     sed -n '1,/^#DEBHELPER#/p' "$T/ctl/$1" | sed \
         -e "s|/var/lib/tlania|$2/var/lib/tlania|g" -e "s|/etc/dahdi|$2/etc/dahdi|g" \
@@ -137,7 +144,7 @@ mkroot() { # <name> -> root path
 }
 run() { # <root> <script> <args...>
     local r=$1 s=$2; shift 2
-    PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride sh "$r/$s" "$@" 2>"$r/$s.err"
+    PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride KEA_DIST_MD5=${KEA_DIST_MD5:-} sh "$r/$s" "$@" 2>"$r/$s.err"
 }
 seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
@@ -198,6 +205,31 @@ printf '%s\n' "x /var/www/backup/automatic_backup.php" > "$r/victim/f"; ln -s "$
 run "$r" postinst configure 5.0.0.29
 check "postinst does not edit or move through a link named automatic_backup.cron" \
     '[ "$(cat "$r/victim/f")" = "x /var/www/backup/automatic_backup.php" ] && [ ! -e "$r/$NEWC" ]'
+# gentle-ai R1-001: the migration activates the old file under a name cron runs, so it only
+# moves a file whose every command line is the engine's own; anything else stays inert
+r=$(mkroot cronforeign)
+printf '%s\n' "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" "* * * * * root /tmp/foreign" > "$r/$OLDC"
+run "$r" postinst configure 5.0.0.29
+check "postinst leaves a dotted cron file with a foreign root command inert (not renamed)" \
+    '[ -e "$r/$OLDC" ] && [ ! -e "$r/$NEWC" ] && grep -q "automatic_backup.cron" "$r/postinst.err"'
+# gentle-ai R3/R4-kea-upgrade-outage: a configured kea-dhcp4.conf (written by an older
+# dhcpconfig or by hand) is copied once to tlania-dhcp4.conf, so the drop-in keeps serving it
+KC=etc/kea/kea-dhcp4.conf TC=etc/kea/tlania-dhcp4.conf
+r=$(mkroot keacfg); echo '{"Dhcp4":{"subnet4":[{"id":1}]}}' > "$r/$KC"
+KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
+check "upgrade: a configured kea-dhcp4.conf is copied to tlania-dhcp4.conf (no DHCP outage)" \
+    'cmp -s "$r/$KC" "$r/$TC" && [ "$(stat -c %a "$r/$TC")" = 644 ]'
+r=$(mkroot keastock); echo stock > "$r/$KC"
+KEA_DIST_MD5=$(md5sum < "$r/$KC" | cut -d" " -f1) run "$r" postinst configure 5.0.0.29
+check "upgrade: the unmodified stock kea-dhcp4.conf is not copied (DHCP stays off)" '[ ! -e "$r/$TC" ]'
+r=$(mkroot keaboth); echo old > "$r/$KC"; echo mine > "$r/$TC"
+KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
+check "upgrade: an existing tlania-dhcp4.conf is kept" '[ "$(cat "$r/$TC")" = mine ]'
+r=$(mkroot kealink); mkdir -p "$r/victim"; echo old > "$r/$KC"; ln -s "$r/victim/k" "$r/$TC"
+KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
+check "upgrade: a link at tlania-dhcp4.conf is not followed" '[ ! -e "$r/victim/k" ]'
+check "postinst reloads systemd so the kea drop-in takes effect (R3-dropin-no-reload)" \
+    'grep -q "systemctl --system daemon-reload" "$T/ctl/postinst"'
 
 # purge: generated files go, user data stays
 purge_case() { # <name> <genconf content> <restore point: 0|1>

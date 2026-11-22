@@ -11,6 +11,10 @@ BE_DIR=/var/lib/tlania/backupengine
 # tlania-automatic-backup; automatic_backup.cron is the name of older releases
 CRON=/etc/cron.d/tlania-automatic-backup
 OLD_CRON=/etc/cron.d/automatic_backup.cron
+# Kea: the drop-in of this package points kea-dhcp4 at Tlania's own file; kea-dhcp4.conf is a
+# conffile of kea-dhcp4-server (R6: read here, never written)
+KEA_TLANIA=/etc/kea/tlania-dhcp4.conf
+KEA_STOCK=/etc/kea/kea-dhcp4.conf
 
 case "$1" in
     configure)
@@ -35,16 +39,39 @@ case "$1" in
         # user can replace: such a line is pointed at the root-owned backup engine first (same
         # schedule); an imported EL system may still carry it. When the new file already
         # exists it was written by the engine and wins.
+        # The rename activates the file (cron runs the new name), so it is only renamed when
+        # every command line is the engine's own; anything else stays inert under the old name.
         if [ -f "$OLD_CRON" ] && [ ! -L "$OLD_CRON" ]; then
             if grep -q '/var/www/backup/automatic_backup.php' "$OLD_CRON"; then
                 sed -i 's#root[[:space:]].*/var/www/backup/automatic_backup\.php.*$#root /usr/share/tlania/privileged/backupengine --automatic#' "$OLD_CRON"
             fi
             if [ -e "$CRON" ] || [ -L "$CRON" ]; then
                 rm -f "$OLD_CRON"
+            elif grep -vE '^[[:space:]]*(#|$)|^[A-Za-z_][A-Za-z0-9_]*=' "$OLD_CRON" | \
+                    grep -qvE '^[0-9*/,-]+([[:space:]]+[0-9*/,-]+){4}[[:space:]]+root[[:space:]]+/usr/share/tlania/privileged/backupengine --automatic$'; then
+                echo "tlania-system: $OLD_CRON has commands other than the backup engine: left inert (Debian cron ignores this name); save the automatic backup schedule again to recreate it" >&2
             else
                 chmod 0644 "$OLD_CRON"
                 mv "$OLD_CRON" "$CRON"
             fi
+        fi
+
+        # A DHCP server configured before the drop-in (older dhcpconfig, or by hand) has its
+        # settings in kea-dhcp4.conf: copy them once to Tlania's file so the drop-in keeps
+        # serving them. The unmodified stock file (dpkg's recorded hash) means DHCP was never
+        # configured and nothing is copied; an existing Tlania file, or a link there, is kept.
+        if [ ! -e "$KEA_TLANIA" ] && [ ! -L "$KEA_TLANIA" ] && [ -f "$KEA_STOCK" ] && [ ! -L "$KEA_STOCK" ]; then
+            stock_md5=$(dpkg-query -W -f='${Conffiles}\n' kea-dhcp4-server 2>/dev/null | awk '$1 ~ /\/kea-dhcp4\.conf$/ {print $2}')
+            cur_md5=$(md5sum < "$KEA_STOCK" | cut -d' ' -f1)
+            if [ -n "$stock_md5" ] && [ "$stock_md5" != "$cur_md5" ]; then
+                cp "$KEA_STOCK" "$KEA_TLANIA.tmp.$$" && chmod 0644 "$KEA_TLANIA.tmp.$$" && \
+                    mv "$KEA_TLANIA.tmp.$$" "$KEA_TLANIA"
+            fi
+        fi
+
+        # the kea-dhcp4-server drop-in is a new unit file: load it now, not at the next boot
+        if [ -d /run/systemd/system ]; then
+            systemctl --system daemon-reload >/dev/null 2>&1 || true
         fi
         ;;
 

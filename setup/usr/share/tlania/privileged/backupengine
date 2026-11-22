@@ -1755,14 +1755,17 @@ function action_runAutoBackupAdmin($opt)
     }
 
     $sCronFile = be_autobackup_cron_file();
-    // migrate the dotted name of older releases: unlink() removes a link itself, never its target
+    // the dotted name of older releases is removed only after the new schedule is in place;
+    // unlink() removes a link itself, never its target
     $sLegacy = be_autobackup_legacy_cron_file();
-    if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy)) && !unlink($sLegacy))
-        return FALSE;
+    $removeLegacy = function () use ($sLegacy, $sCronFile) {
+        if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy))) return unlink($sLegacy);
+        return TRUE;
+    };
     // off: eliminar el archivo cron (un archivo vacío en /etc/cron.d es ruido)
     if ($sFrequency == 'off') {
-        if (is_link($sCronFile) || file_exists($sCronFile)) return unlink($sCronFile);
-        return TRUE;
+        if ((is_link($sCronFile) || file_exists($sCronFile)) && !unlink($sCronFile)) return FALSE;
+        return $removeLegacy();
     }
 
     // Escribir un archivo temporal junto al archivo cron fijo y luego renombrarlo
@@ -1771,8 +1774,8 @@ function action_runAutoBackupAdmin($opt)
     if (!$h) return FALSE;
     $bOk = (fwrite($h, be_autobackup_cron($sFrequency)) !== FALSE) && fclose($h);
     if ($bOk) $bOk = chmod($sTemp, 0644) && rename($sTemp, $sCronFile);
-    if (!$bOk) @unlink($sTemp);
-    return $bOk;
+    if (!$bOk) { @unlink($sTemp); return FALSE; }
+    return $removeLegacy();
 }
 
 /**
