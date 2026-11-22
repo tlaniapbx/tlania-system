@@ -380,6 +380,22 @@ if (!is_null($root)) {
     check($r === TRUE && $digest() === $before && strpos($o, 'names: SUMMARY mariadb asterisk: applied 0,') !== FALSE
         && strpos($o, 'is replaced by') === FALSE, 'a Tlania backup: postrestore_as_db changes no row and drops nothing (0 applied)');
 
+    /* T18.6 F1: the GUI restore of a database (restoreComponent_mysqldb, the same loader as
+     * tlania-import) runs the real client with --sandbox: a client command in a dump, at the start
+     * of a line or after a statement, aborts the load and never runs */
+    foreach (array('line start' => "\\! touch %s\nCREATE TABLE t (a int);\n", 'after a statement' => "CREATE TABLE t (a int);\nSELECT 1; \\! touch %s\n") as $how => $fmt) {
+        $HD = "$SCRATCH/hostile-dump";
+        @mkdir($HD, 0700);
+        $mark = "$SCRATCH/sql-pwned";
+        @unlink($mark);
+        file_put_contents("$HD/hostiledb.sql", sprintf($fmt, $mark));
+        $root->exec('DROP DATABASE IF EXISTS hostiledb; CREATE DATABASE hostiledb');
+        $hc = array('type' => 'mysqldb', 'database' => 'hostiledb');
+        list($r, $o) = quiet(function () use (&$hc, $HD) { return restoreComponent_mysqldb('t186/hostiledb', $hc, $HD); });
+        check($r === FALSE && !file_exists($mark), "GUI restore: a client command (\\!) in a dump ($how) fails the load and is never run");
+    }
+    $root->exec('DROP DATABASE IF EXISTS hostiledb');
+
     $GLOBALS['BE_MIGRATION_DIR'] = "$SCRATCH/no-such-dir";
     list($r, $o) = quiet(function () { return be_name_migration_mariadb('asterisk/as_db'); });
     check($r === FALSE, 'without the statement files the MariaDB step fails (ERR)');

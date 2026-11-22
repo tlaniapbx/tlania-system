@@ -1,2 +1,3 @@
 # Console_Getopt (scripts privilegiados de respaldo y restauración)
 php-pear
+mariadb-server  # restore tests, MariaDB sections (the real client in --sandbox mode, T18.6 F1)

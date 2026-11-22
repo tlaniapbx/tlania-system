@@ -3997,12 +3997,15 @@ function be_mysql_restore_account_drop($sLevelTag, array $acct)
 
 /* Carga el volcado no confiable $sPath en $sDb: el cliente se ejecuta como un
  * usuario de sistema sin privilegios y se conecta con una be_mysql_restore_account(). Sin esa
- * cuenta no se carga nada. Devuelve el código de salida del cliente (-1: no se ejecutó). */
+ * cuenta no se carga nada. Devuelve el código de salida del cliente (-1: no se ejecutó).
+ * --sandbox (T18.6 F1): the client refuses its file system commands (\! system, \. source,
+ * tee, pager with an argument) and aborts the load at the first one, wherever it is in the dump
+ * (MariaDB client >= 10.5.25/10.6.18/10.11.8; Debian 13 ships 11.8, EL10 10.11). */
 function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
 {
     $acct = be_mysql_restore_account($sLevelTag, $sDb);
     if (is_null($acct)) return -1;
-    $retval = be_mysql_run('mysql', array('-h', 'localhost', $sDb), $output,
+    $retval = be_mysql_run('mysql', array('--sandbox', '-h', 'localhost', $sDb), $output,
         array('stdin' => $sPath, 'user' => be_sql_user(), 'sqlaccount' => $acct));
     be_mysql_restore_account_drop($sLevelTag, $acct);
     return $retval;
