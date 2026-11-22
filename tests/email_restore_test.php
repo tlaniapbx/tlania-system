@@ -432,8 +432,10 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "evil.org"), a
 rm_tree("$SCRATCH/spool");
 $headers = array(
     'uuid/4/7/470c2f16-edb1-441c-bef6-40f56a803a31/cyrus.header' => TRUE,
-    // Debian: the default partition is a directory of the spool (partition-default: /var/spool/cyrus/mail)
-    'mail/uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => TRUE,
+    // the scan runs on the default partition (dir.cyrus_partition; Debian: /var/spool/cyrus/mail),
+    // so a Debian uuid mailbox sits at the top of it and a nested partition name is not accepted
+    'uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => TRUE,
+    'mail/uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => FALSE,
     'domain/e/example.com/a/user/alice/cyrus.header' => TRUE,
     'domain/e/example.com/a/user/alice/Sent/cyrus.header' => TRUE,
     'domain/n/notindb.org/x/user/x/cyrus.header' => FALSE,
@@ -500,18 +502,28 @@ check($r === FALSE, 'a quota failure on an email.db account still fails the rest
 if (function_exists('be_plan_platform')) {
     $plan = $GLOBALS['BACKUP_PLAN']['email'];
     $mb = $plan['em_mailbox']['components'];
-    check($mb[0]['parentdir'] === '/var/spool' && $mb[0]['dirname'] === 'cyrus' && $mb[0]['archivedir'] === 'imap'
+    check($mb[0]['parentdir'] === '/var/spool/cyrus' && $mb[0]['dirname'] === 'mail' && $mb[0]['archivedir'] === 'imap'
         && $mb[0]['backupfile'] === 'var.spool.imap.tgz' && $mb[0]['restoreown'] === array('cyrus', 'mail'),
-        'em_mailbox: spool from dir.cyrus_spool (/var/spool/cyrus), archive member var.spool.imap.tgz with top directory imap ('.json_encode($mb[0]).')');
+        'em_mailbox: partition from dir.cyrus_partition (/var/spool/cyrus/mail), archive member var.spool.imap.tgz with top directory imap ('.json_encode($mb[0]).')');
     check($mb[1]['parentdir'] === tp_value('debian13', 'dir.cyrus_lib') && $mb[1]['dirname'] === 'domain'
         && $mb[1]['backupfile'] === 'var.lib.imap.tgz', 'em_mailbox: metadata from dir.cyrus_lib, archive member var.lib.imap.tgz');
-    unset($GLOBALS['BE_EMAIL_SPOOL'], $GLOBALS['BE_EMAIL_SASLDB'], $GLOBALS['BE_EMAIL_TOOLS']['reconstruct']);
-    check(be_email_cfg('spool') === '/var/spool/cyrus' && be_email_cfg('sasldb') === '/etc/sasldb2'
+    $savedTools = $GLOBALS['BE_EMAIL_TOOLS'];
+    unset($GLOBALS['BE_EMAIL_SPOOL'], $GLOBALS['BE_EMAIL_SASLDB'], $GLOBALS['BE_EMAIL_TOOLS']);
+    check(be_email_cfg('spool') === '/var/spool/cyrus/mail' && be_email_cfg('sasldb') === '/etc/sasldb2'
         && be_email_tool('reconstruct') === tp_value('debian13', 'bin.reconstruct'),
-        'mail paths and reconstruct default to the platform layer');
+        'mail paths and reconstruct default to the platform layer (spool = dir.cyrus_partition)');
+    check(be_email_tool('cyr_quota') === tp_value('debian13', 'bin.cyr_quota')
+        && be_email_tool('cyr_expire') === tp_value('debian13', 'bin.cyr_expire')
+        && be_email_tool('cyr_quota') === '/usr/lib/cyrus/bin/quota',
+        'cyr_quota and cyr_expire default to bin.cyr_quota and bin.cyr_expire (got '.be_email_tool('cyr_quota').', '.be_email_tool('cyr_expire').')');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    check(be_email_tool('cyr_quota') === '/usr/sbin/cyr_quota' && be_email_tool('cyr_expire') === '/usr/sbin/cyr_expire'
+        && be_email_cfg('spool') === '/var/spool/imap',
+        'EL10 data: /usr/sbin/cyr_quota, /usr/sbin/cyr_expire and the spool /var/spool/imap as before');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
     $GLOBALS['BE_EMAIL_SPOOL'] = "$SCRATCH/spool";
     $GLOBALS['BE_EMAIL_SASLDB'] = "$SCRATCH/sasldb2";
-    $GLOBALS['BE_EMAIL_TOOLS']['reconstruct'] = "$stubDir/reconstruct";
+    $GLOBALS['BE_EMAIL_TOOLS'] = $savedTools;
     check(be_email_cfg('spool') === "$SCRATCH/spool", 'the test overrides keep the first priority');
 
     // units from the layer: a different unit name in the data reaches systemctl
@@ -542,22 +554,24 @@ if (function_exists('be_plan_platform')) {
     be_plan_platform();
 
     /* An EL-era backup (members imap/... in var.spool.imap.tgz, domain/... in var.lib.imap.tgz,
-     * sasldb2) restores into a Debian fake root: /var/spool/cyrus, /var/lib/cyrus, /etc/sasldb2 */
+     * sasldb2) restores into a Debian fake root: the partition /var/spool/cyrus/mail (not the
+     * spool root /var/spool/cyrus), /var/lib/cyrus, /etc/sasldb2 */
     $ME = posix_getpwuid(posix_geteuid())['name'];
     $GLOBALS['BE_RESTORE_USERS'] = array($ME);
     $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
     $FAKE = "$SCRATCH/debroot";
-    foreach (array('var/spool/cyrus', 'var/lib/cyrus', 'etc') as $d) mkdir("$FAKE/$d", 0700, TRUE);
+    foreach (array('var/spool/cyrus/mail', 'var/lib/cyrus', 'etc') as $d) mkdir("$FAKE/$d", 0700, TRUE);
     $W = "$SCRATCH/elbackup";
     mkdir("$W/src/imap/domain/e/example.com/a/user/alice", 0700, TRUE);
     file_put_contents("$W/src/imap/domain/e/example.com/a/user/alice/1.", "Subject: hi\n");
+    file_put_contents("$W/src/imap/domain/e/example.com/a/user/alice/cyrus.header", "header\n");
     mkdir("$W/src/lib/domain/e/example.com", 0700, TRUE);
     file_put_contents("$W/src/lib/domain/e/example.com/x.seen", "seen\n");
     exec('tar -C '.escapeshellarg("$W/src").' -czf '.escapeshellarg("$W/var.spool.imap.tgz").' imap', $o, $rcTar1);
     exec('tar -C '.escapeshellarg("$W/src/lib").' -czf '.escapeshellarg("$W/var.lib.imap.tgz").' domain', $o, $rcTar2);
     file_put_contents("$W/sasldb2", "SASLDB\n");
     $spoolC = $mb[0];
-    $spoolC['parentdir'] = "$FAKE/var/spool";
+    $spoolC['parentdir'] = "$FAKE/var/spool/cyrus";
     $libC = $mb[1];
     $libC['parentdir'] = "$FAKE/var/lib/cyrus";
     $saslC = $saslc[0];
@@ -570,12 +584,19 @@ if (function_exists('be_plan_platform')) {
     clearstatcache();
     check($rcTar1 == 0 && $rcTar2 == 0 && $r1 === TRUE && $r2 === TRUE && $r3 === TRUE,
         'EL-era archives restore into the Debian layout');
-    check(@file_get_contents("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice/1.") === "Subject: hi\n"
-        && !file_exists("$FAKE/var/spool/imap") && !file_exists("$FAKE/var/spool/cyrus/imap"),
-        'spool archive imap/... lands in dir.cyrus_spool (/var/spool/cyrus), no imap directory created');
-    check((fileperms("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice/1.") & 0777) === 0600
-        && (fileperms("$FAKE/var/spool/cyrus/domain/e/example.com/a/user/alice") & 0777) === 0700,
+    check(@file_get_contents("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice/1.") === "Subject: hi\n"
+        && !file_exists("$FAKE/var/spool/imap") && !file_exists("$FAKE/var/spool/cyrus/imap")
+        && !file_exists("$FAKE/var/spool/cyrus/domain") && !file_exists("$FAKE/var/spool/cyrus/mail/imap"),
+        'EL-era spool archive imap/... lands in the partition dir.cyrus_partition (/var/spool/cyrus/mail), not the spool root');
+    check((fileperms("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice/1.") & 0777) === 0600
+        && (fileperms("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice") & 0777) === 0700,
         'restored spool keeps the private modes (0600 files, 0700 directories)');
+    // the mailbox header scan of the restore finds the mailbox in the Debian partition
+    ob_start();
+    $hdr = be_email_spool_headers('email/em_mailbox', "$FAKE/var/spool/cyrus/mail", array('example.com'));
+    $hdrErr = ob_get_clean();
+    check($hdr === array("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice/cyrus.header"),
+        'the header scan finds the restored EL-era mailbox in the Debian partition ('.json_encode($hdr).')');
     check(@file_get_contents("$FAKE/var/lib/cyrus/domain/e/example.com/x.seen") === "seen\n", 'metadata lands in dir.cyrus_lib');
     check(@file_get_contents("$FAKE/etc/sasldb2") === "SASLDB\n" && (fileperms("$FAKE/etc/sasldb2") & 0777) === 0640,
         'sasldb2 member lands in file.sasldb with mode 0640');
@@ -586,17 +607,56 @@ if (function_exists('be_plan_platform')) {
     mkdir("$W/out", 0700);
     $r = backupComponent_dir('email/em_mailbox', $spoolC, "$W/out");
     exec('tar -tzf '.escapeshellarg("$W/out/var.spool.imap.tgz"), $members, $rcList);
-    check($r === TRUE && $rcList == 0 && in_array('imap/mail/uuid/o/r/u1/cyrus.header', $members)
-        && count(preg_grep('#^(?!imap(/|$))#', $members)) == 0,
-        'Debian backup of /var/spool/cyrus: var.spool.imap.tgz with every member under imap/ ('.implode(' ', array_slice($members, 0, 4)).')');
-    // and it restores back into the Debian spool
-    rm_tree("$FAKE/var/spool/cyrus");
-    mkdir("$FAKE/var/spool/cyrus", 0700);
+    check($r === TRUE && $rcList == 0 && in_array('imap/uuid/o/r/u1/cyrus.header', $members)
+        && count(preg_grep('#^(?!imap(/|$))#', $members)) == 0 && count(preg_grep('#^imap/mail/#', $members)) == 0,
+        'Debian backup of the partition /var/spool/cyrus/mail: var.spool.imap.tgz with the EL layout imap/<partition> ('.implode(' ', array_slice($members, 0, 4)).')');
+    // and it restores back into the Debian partition
+    rm_tree("$FAKE/var/spool/cyrus/mail");
+    mkdir("$FAKE/var/spool/cyrus/mail", 0700);
     ob_start();
     $r = restoreComponent_dir('email/em_mailbox', $spoolC, "$W/out");
     ob_end_clean();
     check($r === TRUE && @file_get_contents("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1/cyrus.header") === "h\n",
-        'a Debian backup restores into the Debian spool');
+        'a Debian backup restores into the Debian partition');
+
+    /* T18.1: the endpoint provisioning files (ep_config_files) restore into dir.tftp_root; the
+     * archive keeps its member names (tftpboot.tgz with top directory tftpboot/) */
+    $ep = $GLOBALS['BACKUP_PLAN']['endpoint']['ep_config_files']['components'][0];
+    check($ep['parentdir'] === '/srv' && $ep['dirname'] === 'tftp' && ($ep['archivedir'] ?? NULL) === 'tftpboot'
+        && $ep['backupfile'] === 'tftpboot.tgz' && $ep['restoreown'] === array('root', 'root'),
+        'ep_config_files: target from dir.tftp_root (/srv/tftp), archive member tftpboot.tgz with top directory tftpboot ('.json_encode($ep).')');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
+    be_plan_platform();
+    $epEl = $GLOBALS['BACKUP_PLAN']['endpoint']['ep_config_files']['components'][0];
+    check($epEl['parentdir'] === '/' && $epEl['dirname'] === 'tftpboot' && $epEl['backupfile'] === 'tftpboot.tgz',
+        'EL10 data: ep_config_files stays /tftpboot');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+    $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
+    be_plan_platform();
+    mkdir("$W/src/tftpboot/polycom", 0755, TRUE);
+    file_put_contents("$W/src/tftpboot/SEP001122334455.cnf.xml", "phone\n");
+    file_put_contents("$W/src/tftpboot/polycom/sip.cfg", "sip\n");
+    exec('tar -C '.escapeshellarg("$W/src").' -czf '.escapeshellarg("$W/tftpboot.tgz").' tftpboot', $o, $rcTar3);
+    mkdir("$FAKE/srv/tftp", 0755, TRUE);
+    $epC = $ep;
+    $epC['parentdir'] = "$FAKE/srv";
+    $epC['restoreown'] = array($ME, posix_getgrgid(posix_getegid())['name']);
+    ob_start();
+    $r = restoreComponent_dir('endpoint/ep_config_files', $epC, $W);
+    ob_end_clean();
+    clearstatcache();
+    check($rcTar3 == 0 && $r === TRUE && @file_get_contents("$FAKE/srv/tftp/SEP001122334455.cnf.xml") === "phone\n"
+        && @file_get_contents("$FAKE/srv/tftp/polycom/sip.cfg") === "sip\n"
+        && !file_exists("$FAKE/tftpboot") && !file_exists("$FAKE/srv/tftpboot") && !file_exists("$FAKE/srv/tftp/tftpboot"),
+        'EL-era tftpboot.tgz restores into dir.tftp_root (/srv/tftp), no /tftpboot created');
+    mkdir("$W/out-ep", 0700);
+    $r = backupComponent_dir('endpoint/ep_config_files', $epC, "$W/out-ep");
+    $members = array();
+    exec('tar -tzf '.escapeshellarg("$W/out-ep/tftpboot.tgz"), $members, $rcList);
+    check($r === TRUE && $rcList == 0 && in_array('tftpboot/polycom/sip.cfg', $members)
+        && count(preg_grep('#^(?!tftpboot(/|$))#', $members)) == 0,
+        'Debian backup of /srv/tftp: tftpboot.tgz with every member under tftpboot/ ('.implode(' ', array_slice($members, 0, 3)).')');
     unset($GLOBALS['BE_RESTORE_USERS']);
 }
 

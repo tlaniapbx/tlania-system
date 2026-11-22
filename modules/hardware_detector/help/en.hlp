@@ -16,7 +16,7 @@
 <p>There are 3 options to detect hardware:</p>
 <p><b>Replace file chan_dahdi.conf: </b>This option allows us to replace the original file "chan_dahdi.conf" of the card by the Tlania's "chan_dahdi.conf".</p>
 <p><b>Detect Sangoma hardware: </b>This option allows detecting cards from Sangoma Technologies</p>
-<p><b>Detect ISDN hardware: </b>Select this option if you want to detect the card using the mISDN driver. To enable this option you must have the mISDN driver already installed. To do this, just install the rpm "mISDNUser" from the "extra" repository using yum command.</p>
+<p><b>Detect ISDN hardware: </b>Select this option if you want to detect the card using the mISDN driver. To enable this option you must have the mISDN driver already installed. To do this, install the "mISDNUser" package with apt (check that it is installed with dpkg -l).</p>
 
 </body>
 </html>

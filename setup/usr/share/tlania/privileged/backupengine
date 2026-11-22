@@ -289,9 +289,10 @@ $BACKUP_PLAN = array(
             'components'    =>  array(
                 array(
                     'type'          =>  'dir',
-                    // parentdir and dirname from dir.cyrus_spool (/var/spool/cyrus on Debian);
-                    // inside the archive the top directory stays imap/
-                    'platform'      =>  'cyrus_spool',
+                    // parentdir and dirname from dir.cyrus_partition, the default mail partition
+                    // (EL: /var/spool/imap, Debian: /var/spool/cyrus/mail); inside the archive the
+                    // top directory stays imap/, so EL and Debian backups hold the same tree
+                    'platform'      =>  'cyrus_partition',
                     'archivedir'    =>  'imap',
                     'backupfile'    =>  'var.spool.imap.tgz',
                     /* Opcional en EL10 (paquete no instalado): se omite con una
@@ -352,8 +353,10 @@ $BACKUP_PLAN = array(
             'components'    =>  array(
                 array(
                     'type'          =>  'dir',
-                    'parentdir'     =>  '/',
-                    'dirname'       =>  'tftpboot',
+                    // parentdir and dirname from dir.tftp_root (EL: /tftpboot, Debian: /srv/tftp);
+                    // inside the archive the top directory stays tftpboot/
+                    'platform'      =>  'tftp_root',
+                    'archivedir'    =>  'tftpboot',
                     'backupfile'    =>  'tftpboot.tgz',
                     /* Opcional en EL10 (paquete no instalado): se omite con una
                      * advertencia al respaldar y restaurar cuando está ausente. */
@@ -675,8 +678,9 @@ function be_platform_unit($sName)
  * Fill in the paths of the plan components marked 'platform' (be called before a backup or a
  * restore; again after the platform data changed, with $GLOBALS['BACKUP_PLAN_RESOLVED'] reset):
  *  - sasldb:      path = file.sasldb, restoreown = root:group.sasldb, rootfiles = its name
- *  - cyrus_spool: parentdir/dirname = dir.cyrus_spool (the archive keeps its archivedir)
+ *  - cyrus_partition: parentdir/dirname = dir.cyrus_partition (the archive keeps its archivedir)
  *  - cyrus_lib:   parentdir = dir.cyrus_lib
+ *  - tftp_root:   parentdir/dirname = dir.tftp_root (the archive keeps its archivedir tftpboot)
  * A platform key that cannot be read is fatal.
  */
 function be_plan_platform()
@@ -693,13 +697,18 @@ function be_plan_platform()
                     $c['restoreown'] = array('root', be_platform('group.sasldb'));
                     $c['rootfiles'] = array(basename($c['path']));
                     break;
-                case 'cyrus_spool':
-                    $sSpool = rtrim(be_platform('dir.cyrus_spool'), '/');
+                case 'cyrus_partition':
+                    $sSpool = rtrim(be_platform('dir.cyrus_partition'), '/');
                     $c['parentdir'] = dirname($sSpool);
                     $c['dirname'] = basename($sSpool);
                     break;
                 case 'cyrus_lib':
                     $c['parentdir'] = be_platform('dir.cyrus_lib');
+                    break;
+                case 'tftp_root':
+                    $sTftp = rtrim(be_platform('dir.tftp_root'), '/');
+                    $c['parentdir'] = dirname($sTftp);
+                    $c['dirname'] = basename($sTftp);
                     break;
                 default:
                     throw new RuntimeException("unknown platform component {$c['platform']}");
@@ -2549,7 +2558,7 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
 
     $writer = be_restore_writer($sLevelTag, $backupComponent, $sTarget);
     if ($writer === FALSE) return FALSE;
-    // Un directorio compartido propiedad de root (p. ej. /tftpboot) contiene archivos de root que el
+    // Un directorio compartido propiedad de root (p. ej. dir.tftp_root) contiene archivos de root que el
     // escritor sin privilegios no puede eliminar: sobrescribir en lugar de reemplazar
     if ($writer['shared'] && $sMode == 'replace') $sMode = 'overwrite';
 
@@ -3103,19 +3112,20 @@ function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
  * IMAP, saslpasswd2, postconf o las herramientas de Cyrus. Los dominios de Postfix cambian
  * mediante postconf -e como lo hace email_account (los verbos del helper insertan
  * filas en email.db, que la base de datos restaurada ya contiene). Las herramientas de Cyrus
- * (EL10 cyrus-imapd 3.8: /usr/sbin/reconstruct, /usr/sbin/cyr_quota) se ejecutan como
+ * (bin.reconstruct, bin.cyr_quota, bin.cyr_expire de la capa de plataforma) se ejecutan como
  * cyrus con argv.
  */
 
-// Ajustes de la restauración de correo (los sobrescribe la suite de tests); the spool and the
-// sasldb path default to the platform layer (dir.cyrus_spool, file.sasldb)
+// Ajustes de la restauración de correo (los sobrescribe la suite de tests); the spool (the default
+// mail partition, where the mailbox headers are scanned) and the sasldb path default to the
+// platform layer (dir.cyrus_partition, file.sasldb)
 function be_email_cfg($sKey)
 {
     static $defaults = array(
         'lib_dir'   =>  '/usr/share/tlania/libs/email',
         'db'        =>  '/var/www/db/email.db',
     );
-    static $platform = array('spool' => 'dir.cyrus_spool', 'sasldb' => 'file.sasldb');
+    static $platform = array('spool' => 'dir.cyrus_partition', 'sasldb' => 'file.sasldb');
     $globals = array('lib_dir' => 'BE_EMAIL_LIB_DIR', 'db' => 'BE_EMAIL_DB',
         'spool' => 'BE_EMAIL_SPOOL', 'sasldb' => 'BE_EMAIL_SASLDB');
     if (isset($GLOBALS[$globals[$sKey]])) return $GLOBALS[$globals[$sKey]];
@@ -3124,18 +3134,17 @@ function be_email_cfg($sKey)
 
 function be_email_tool($sTool)
 {
-    /* reconstruct is bin.reconstruct of the platform layer (/usr/lib/cyrus/bin on Debian).
-     * cyr_quota and cyr_expire keep their EL10 paths: the layer has no key for them yet
-     * (reported to its owner; Debian names them /usr/lib/cyrus/bin/quota and cyr_expire). */
+    /* The Cyrus tools come from the platform layer (Debian: /usr/lib/cyrus/bin/reconstruct,
+     * /usr/lib/cyrus/bin/quota, /usr/lib/cyrus/bin/cyr_expire). */
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
-        'cyr_quota'     =>  '/usr/sbin/cyr_quota',
-        'cyr_expire'    =>  '/usr/sbin/cyr_expire',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
+    static $platform = array('reconstruct' => 'bin.reconstruct', 'cyr_quota' => 'bin.cyr_quota',
+        'cyr_expire' => 'bin.cyr_expire');
     if (isset($GLOBALS['BE_EMAIL_TOOLS'][$sTool])) return $GLOBALS['BE_EMAIL_TOOLS'][$sTool];
-    if ($sTool == 'reconstruct') return be_platform('bin.reconstruct');
+    if (isset($platform[$sTool])) return be_platform($platform[$sTool]);
     return $defaults[$sTool];
 }
 
@@ -3593,12 +3602,12 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
         if ($f->getFilename() !== 'cyrus.header' || $f->isLink() || !$f->isFile()) continue;
         $sRel = substr($f->getPathname(), strlen($sSpool) + 1);
         $regs = NULL;
-        // the default partition is the spool itself (EL: /var/spool/imap) or one directory of it
-        // (Debian: partition-default /var/spool/cyrus/mail)
+        // $sSpool is the default partition (dir.cyrus_partition: EL /var/spool/imap, Debian
+        // /var/spool/cyrus/mail), the same tree on both platforms
         $bOk = !preg_match('/[\x00-\x1f\x7f]/', $sRel) && (
-            preg_match('#^(?:[^/]+/)?uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
-            || preg_match('#^(?:(?!domain/)[^/]{2,}/)?(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
-            || (preg_match('#^(?:[^/]+/)?domain/[^/]/([^/]+)/.+/cyrus\.header$#D', $sRel, $regs)
+            preg_match('#^uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
+            || preg_match('#^(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
+            || (preg_match('#^domain/[^/]/([^/]+)/.+/cyrus\.header$#D', $sRel, $regs)
                 && in_array($regs[1], $domains, TRUE)));
         if ($bOk) {
             $headers[] = $f->getPathname();

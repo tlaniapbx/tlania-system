@@ -559,6 +559,58 @@ if (function_exists('be_asterisk_module_path_fix')) {
 check(preg_match("/is_dir\\('\\/usr\\/lib64\\/asterisk\\/modules'\\)/", file_get_contents("$PRIV/backupengine")) === 0,
     'backupengine no longer probes /usr/lib64 for the module directory');
 
+/* ------------------------------------------------------------------------ */
+/* T14.5: migration scripts restore EL-era archives into the platform paths     */
+/* ------------------------------------------------------------------------ */
+/* The archives of an old Elastix/Issabel/FreePBX backup keep their member names (tftpboot.tgz,
+ * var.spool.imap.tgz: the source format); the directories they are restored into, and the local
+ * copy taken before the migration, are the current system's: dir.tftp_root, dir.cyrus_partition. */
+$MIG = "$SCRATCH/migration";
+mkdir("$MIG/data/backup/src/tftpboot", 0700, TRUE);
+mkdir("$MIG/data/backup/src/imap/user/alice", 0700, TRUE);
+file_put_contents("$MIG/data/backup/src/tftpboot/SEP001.cnf.xml", "phone\n");
+file_put_contents("$MIG/data/backup/src/imap/user/alice/1.", "mail\n");
+run_argv(array('tar', '-C', "$MIG/data/backup/src", '-czf', "$MIG/data/backup/tftpboot.tgz", 'tftpboot'));
+run_argv(array('tar', '-C', "$MIG/data/backup/src", '-czf', "$MIG/data/backup/var.spool.imap.tgz", 'imap'));
+file_put_contents("$MIG/data/backup/endpointconfig.sql", "-- sql\n");
+file_put_contents("$MIG/data/backup/roundcubedb.sql", "-- sql\n");
+mkdir("$MIG/srv/tftp", 0700, TRUE);
+mkdir("$MIG/spool/cyrus/mail", 0700, TRUE);
+$migConf = (string)file_get_contents(tp_conf('debian13'));
+$migConf = preg_replace('/^dir\.tftp_root=.*$/m', "dir.tftp_root=$MIG/srv/tftp", $migConf);
+$migConf = preg_replace('/^dir\.cyrus_partition=.*$/m', "dir.cyrus_partition=$MIG/spool/cyrus/mail", $migConf);
+file_put_contents("$MIG/platform.conf", $migConf);
+foreach (array('tlania_migration.sh', 'tlania_migration_fpbx.sh') as $f) {
+    $s = file_get_contents("$REPO/setup/usr/sbin/$f");
+    check(strpos($s, ". /usr/share/tlania/platform.sh\n") !== FALSE
+        && preg_match('/^TFTP_ROOT=\$\(platform_get dir\.tftp_root\) \|\|/m', $s) === 1,
+        "$f loads the platform layer and takes the TFTP directory from dir.tftp_root");
+    check(preg_match('#(?<![.\w])/(tftpboot|tftboot|var/spool/imap)\b#', $s) === 0,
+        "$f has no EL target directory (/tftpboot, /var/spool/imap)");
+    check(strpos($s, 'tftpboot.tgz.pre') !== FALSE
+        && preg_match('/tar -czf \$DATADIR\/tftpboot\.tgz\.pre -C "\$\(dirname "\$TFTP_ROOT"\)" "\$\(basename "\$TFTP_ROOT"\)"/', $s) === 1,
+        "$f keeps a copy of the current dir.tftp_root before the migration");
+}
+$mig = file_get_contents("$REPO/setup/usr/sbin/tlania_migration.sh");
+check(preg_match('/^MAIL_PARTITION=\$\(platform_get dir\.cyrus_partition\) \|\|/m', $mig) === 1,
+    'tlania_migration.sh takes the mail partition from dir.cyrus_partition');
+check(strpos($mig, 'tftpboot.tgz') !== FALSE && strpos($mig, 'var.spool.imap.tgz') !== FALSE,
+    'tlania_migration.sh still reads the archive names of the old backups');
+check(strpos($mig, 'dnf') === FALSE, 'tlania_migration.sh: no dnf wording');
+// functional: the two restore functions of tlania_migration.sh with the variables of its header
+$harness = "set -u\n. ".escapeshellarg(tp_sh())."\nDATADIR=".escapeshellarg("$MIG/data")."\n"
+    ."mysql() { echo \"mysql \$*\" >> ".escapeshellarg("$MIG/mysql.log")."; cat > /dev/null; }\n"
+    .'eval "$(sed -n -e \'/^TFTP_ROOT=/p\' -e \'/^MAIL_PARTITION=/p\' "$1")"'."\n"
+    .'eval "$(sed -n -e \'/^function restore_endpoint {/,/^}/p\' -e \'/^function restore_mail {/,/^}/p\' "$1")"'."\n"
+    ."restore_endpoint; echo \"endpoint=\$?\"\nrestore_mail; echo \"mail=\$?\"\n";
+file_put_contents("$MIG/harness.sh", $harness);
+list($rc, $out, $err) = run_argv(array('bash', "$MIG/harness.sh", "$REPO/setup/usr/sbin/tlania_migration.sh"),
+    array('PATH' => getenv('PATH'), 'TLANIA_PLATFORM_FILE' => "$MIG/platform.conf"));
+check($rc == 0 && strpos($out, "endpoint=0\n") !== FALSE && strpos($out, "mail=0\n") !== FALSE
+    && @file_get_contents("$MIG/srv/tftp/SEP001.cnf.xml") === "phone\n"
+    && @file_get_contents("$MIG/spool/cyrus/mail/user/alice/1.") === "mail\n",
+    "tlania_migration.sh restores tftpboot.tgz into dir.tftp_root and var.spool.imap.tgz into dir.cyrus_partition (rc=$rc out=".json_encode($out).' err='.json_encode($err).')');
+
 if ($failures == 0) {
     rm_tree($SCRATCH);
     print "ALL PASS\n";

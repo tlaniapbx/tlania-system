@@ -171,6 +171,11 @@ mkdir("$live/etc/asterisk", 0755, TRUE);
 file_put_contents("$live/etc/asterisk/extensions.conf", "[default]\n");
 mkdir("$live/var/www/html/admin/modules", 0755, TRUE);
 mkdir("$live/var/www/backup", 0755, TRUE);
+// the plan paths marked 'platform' (mail, TFTP) come from the layer: Debian 13 data of the
+// sibling checkout ../tlania-config_helpers, resolved before the entries are relocated
+require_once __DIR__.'/platform_fixture.php';
+tp_load('debian13');
+be_plan_platform();
 $realPlan = $BACKUP_PLAN;
 function relocated($c, $live)
 {
@@ -240,7 +245,8 @@ $GLOBALS['BACKUP_PLAN']['grp']['present_comp']['components'][0]['mustExist'] = '
 $r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010102-ab.tar'),
     array('--tmpdir', $outDir), array('--components', $components)));
 check($r === TRUE, 'restore with optional targets absent on this system succeeds (rc 0)');
-check(!file_exists("$live/etc/dahdi") && !file_exists("$live/var/www/faxes") && !file_exists("$live/tftpboot")
+check(!file_exists("$live/etc/dahdi") && !file_exists("$live/var/www/faxes") && !file_exists("$live/srv/tftp")
+    && !file_exists("$live/tftpboot")
     && !file_exists("$live/var/www/html/admin/modules/fw_fop"), 'absent optional targets are not created by the restore');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree is removed');
 

@@ -469,6 +469,30 @@ if (function_exists('dc_build_kea_config')) {
         'stop: systemctl stop + disable');
 }
 
+// ============================================================ dhcp_server module
+echo "--- dhcp_server\n";
+try {
+    // web include path: framework stubs, the platform class already loaded from the sibling layer
+    $inc = "$tmp/inc-dhcp";
+    @mkdir("$inc/libs", 0700, TRUE);
+    file_put_contents("$inc/libs/paloSantoDB.class.php", "<?php\n");
+    set_include_path($inc.PATH_SEPARATOR.get_include_path());
+    require_once "$ROOT/modules/dhcp_server/libs/paloSantoDHCP.class.php";
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+    check(method_exists('PaloSantoDHCP', 'serviceUnit') && PaloSantoDHCP::serviceUnit() === 'kea-dhcp4-server.service',
+        'dhcp_server: the status unit is unit.dhcp4 of the layer (Debian: kea-dhcp4-server.service)');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
+    check(method_exists('PaloSantoDHCP', 'serviceUnit') && PaloSantoDHCP::serviceUnit() === 'kea-dhcp4.service',
+        'dhcp_server: EL10 data still gives kea-dhcp4.service');
+    $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('debian13');
+    $dhcpSrc = file_get_contents("$ROOT/modules/dhcp_server/libs/paloSantoDHCP.class.php");
+    check(strpos($dhcpSrc, 'kea-dhcp4.service') === FALSE
+        && preg_match("/'is-active', '--quiet', self::serviceUnit\(\)/", $dhcpSrc) === 1,
+        'dhcp_server: getStatusServiceDHCP asks systemctl about serviceUnit(), no hard-coded unit');
+} catch (Throwable $e) {
+    check(FALSE, 'dhcp_server: '.$e->getMessage());
+}
+
 // ============================================================ lease CSV parser
 echo "--- dhcp_clientlist\n";
 try {

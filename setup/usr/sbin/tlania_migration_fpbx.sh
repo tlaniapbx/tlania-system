@@ -20,6 +20,13 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
+# Platform layer (T14.1, root-owned copy only). The old backup keeps its archive names
+# (tftpboot.tgz: the source format, read as they are); the directories they are
+# restored into, and the copy taken before the migration, are this system's.
+# shellcheck source=/dev/null
+. /usr/share/tlania/platform.sh
+TFTP_ROOT=$(platform_get dir.tftp_root) || { echo "Error: platform layer unavailable (dir.tftp_root)"; exit 1; }
+
 # Se ejecuta como root (tlania-helper migration). La contraseña de root de MariaDB nunca
 # va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
 # directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
@@ -183,7 +190,7 @@ function restore_endpoint {
         then
                 return 1
 	else
-		cp -Rp $DATADIR/backup/tftpboot/* /tftboot
+		cp -Rp $DATADIR/backup/tftpboot/* "$TFTP_ROOT"
 		return 0
         fi
 }
@@ -396,7 +403,7 @@ function keep_files {
         tar -czf $DATADIR/etc.dahdi.tgz.pre etc/dahdi 2>&1 >/dev/null
         tar -czf $DATADIR/etc.dahdi.tgz.pre etc/dahdi 2>&1 >/dev/null
         tar -czf $DATADIR/var.lib.asterisk.sounds.custom.tgz.pre var/lib/asterisk/sounds/custom 2>&1 >/dev/null
-        tar -czf $DATADIR/tftpboot.tgz.pre tftpboot 2>&1 >/dev/null
+        tar -czf $DATADIR/tftpboot.tgz.pre -C "$(dirname "$TFTP_ROOT")" "$(basename "$TFTP_ROOT")" 2>&1 >/dev/null
 }
 
 function check_versions {

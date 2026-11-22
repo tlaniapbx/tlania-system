@@ -16,7 +16,7 @@
 <p>Existen tres opciones para detectar hardware:</p>
 <p><b>Reemplazar el archivo chan_dahdi.conf: </b>Esta opción permite reemplazar el archivo chan_dahdi.conf con las nuevas configuraciones cada vez que se procede a detectar hardware.</p>
 <p><b>Detección de hardware Sangoma: </b>Esta opción permite detectar tarjetas del fabricante Sangoma</p>
-<p><b>Detección de hardware ISDN (Driver mISDNuser no Instalado): </b>Seleccione esta opción si desea detectar el hardware usando el controlador mISDN. Para que esto sea posible usted debe tener ya instalado dicho controlador en su servidor. Si aún no lo tiene puede instalarlo por medio del paquete rpm llamado "mISDNUser" disponible en el repositorio "extra" usando el comando yum.</p>
+<p><b>Detección de hardware ISDN (Driver mISDNuser no Instalado): </b>Seleccione esta opción si desea detectar el hardware usando el controlador mISDN. Para que esto sea posible usted debe tener ya instalado dicho controlador en su servidor. Si aún no lo tiene puede instalarlo con apt, mediante el paquete llamado "mISDNUser" (compruebe que está instalado con dpkg -l).</p>
 
 </body>
 </html>

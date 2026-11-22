@@ -20,6 +20,14 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
+# Platform layer (T14.1, root-owned copy only). The old backup keeps its archive names
+# (tftpboot.tgz, var.spool.imap.tgz: the source format, read as they are); the directories they are
+# restored into, and the copy taken before the migration, are this system's.
+# shellcheck source=/dev/null
+. /usr/share/tlania/platform.sh
+TFTP_ROOT=$(platform_get dir.tftp_root) || { echo "Error: platform layer unavailable (dir.tftp_root)"; exit 1; }
+MAIL_PARTITION=$(platform_get dir.cyrus_partition) || { echo "Error: platform layer unavailable (dir.cyrus_partition)"; exit 1; }
+
 # Se ejecuta como root (tlania-helper migration). La contraseña de root de MariaDB nunca
 # va en una línea de comandos: mysql/mysqldump la leen de un archivo de opciones 0600 en un
 # directorio privado bajo /run (tmpfs solo de root) que se elimina al salir.
@@ -129,7 +137,7 @@ function restore_asterisksql {
     sed -i -e s/freepbx_settings/issabelpbx_settings/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql
     sed -i -e s/freepbx_log/issabelpbx_log/g $DATADIR/backup/mysqldb_asterisk/asterisk.sql    
     mysql -uroot asterisk < $DATADIR/backup/mysqldb_asterisk/asterisk.sql
-    # sin repositorio de módulos en línea: los módulos se actualizan con dnf (Tlania T3.2)
+    # sin repositorio de módulos en línea: los módulos se actualizan con apt (Tlania T3.2)
     echo "update tlaniapbx_settings set value='',defaultval='',emptyok=1 where keyword='MODULE_REPO';" | mysql -uroot asterisk
     if ! [ -f $DATADIR/backup/mysqldb_asterisk/asteriskcdrdb.sql ] 
         then
@@ -200,11 +208,11 @@ function restore_endpoint {
         return 1
     fi
 
-    if ! [ -d '/tftpboot' ]; then
+    if ! [ -d "$TFTP_ROOT" ]; then
         return 1
     fi
 
-    tar -xzf $DATADIR/backup/tftpboot.tgz --strip-components=1 -C /tftpboot 2>&1 >/dev/null
+    tar -xzf $DATADIR/backup/tftpboot.tgz --strip-components=1 -C "$TFTP_ROOT" 2>&1 >/dev/null
     if ! [ -f $DATADIR/backup/endpointconfig.sql ]; then
         return 1
     fi
@@ -224,7 +232,7 @@ function restore_mail {
     then
                 return 1
         fi
-    tar -xzf $DATADIR/backup/var.spool.imap.tgz --strip-components=1 -C /var/spool/imap 2>&1 >/dev/null
+    tar -xzf $DATADIR/backup/var.spool.imap.tgz --strip-components=1 -C "$MAIL_PARTITION" 2>&1 >/dev/null
     if ! [ -f $DATADIR/backup/roundcubedb.sql ]
     then
                 return 1
@@ -331,8 +339,8 @@ function keep_files {
     tar -czf $DATADIR/etc.dahdi.tgz.pre etc/dahdi 2>&1 >/dev/null
     tar -czf $DATADIR/etc.dahdi.tgz.pre etc/dahdi 2>&1 >/dev/null
     tar -czf $DATADIR/var.lib.asterisk.sounds.custom.tgz.pre var/lib/asterisk/sounds/custom 2>&1 >/dev/null
-    if [ -d '/tftpboot' ]; then
-        tar -czf $DATADIR/tftpboot.tgz.pre tftpboot 2>&1 >/dev/null
+    if [ -d "$TFTP_ROOT" ]; then
+        tar -czf $DATADIR/tftpboot.tgz.pre -C "$(dirname "$TFTP_ROOT")" "$(basename "$TFTP_ROOT")" 2>&1 >/dev/null
     fi
 }
 

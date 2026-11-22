@@ -40,11 +40,14 @@ o de FreePBX; `-h` muestra la ayuda), `switch_wanpipe_media`, y los programas pr
   NetworkManager.
 - **DHCP con Kea:** el servidor ISC `dhcpd` ya no existe en EL10. `dhcpconfig` genera
   `/etc/kea/kea-dhcp4.conf` (JSON), lo valida con `kea-dhcp4 -t` antes de reemplazarlo y
-  maneja el servicio `kea-dhcp4` con systemctl. La lista de clientes lee el archivo de
+  maneja con systemctl el servicio de Kea que indica la capa de plataforma (`kea-dhcp4-server`
+  en Debian 13). La lista de clientes lee el archivo de
   concesiones de Kea. Una configuración vieja de `dhcpd.conf` se usa una vez para migrar.
 - **Fecha y hora:** `timedatectl` y chrony (sin `/etc/sysconfig/clock`). Poner la hora a mano
   apaga NTP y, si falla, lo deja como estaba.
-- **Servicios y paquetes:** systemctl y dnf en lugar de service, chkconfig y yum.
+- **Servicios y paquetes:** systemctl en lugar de service y chkconfig. Las versiones de los
+  paquetes se consultan con `dpkg-query` y los paquetes `tlania*` se actualizan con el helper
+  `tlania_apt` (`apt-get`), que reemplaza a `ryum`; el helper `repoconfig` se quitó.
 - **Opcionales:** IMAP para PHP (`php-pecl-imap` de Remi), DAHDI, fax, agenda, correo,
   y SimplePie no existen en EL10 o no están portados: el panel y los respaldos siguen
   funcionando y avisan lo que falta. El panel ya no usa JpGraph: los indicadores se dibujan
@@ -53,7 +56,7 @@ o de FreePBX; `-h` muestra la ayuda), `switch_wanpipe_media`, y los programas pr
 **Seguridad (helpers que corren como root):**
 
 - Todos los comandos se ejecutan con su lista de argumentos, sin shell, y las entradas se
-  validan con listas permitidas (servicios, operaciones de dnf, repositorios, nombres de
+  validan con listas permitidas (servicios, operaciones de apt, repositorios, nombres de
   respaldo, días de los crons).
 - La contraseña root de MariaDB nunca va en la línea de comandos: se pasa en un archivo de
   opciones privado en `/run`.
@@ -98,10 +101,10 @@ GPLv2 or Later
 ### jQuery 3 (noviembre 2026)
 
 Requiere `tlania-framework >= 5.0.0-11` (jQuery 3.7.1, jQuery UI 1.14.2). Se reemplazó jquery.ibutton por un interruptor on/off propio compatible con jQuery 3 y se modernizó el código jQuery de los módulos (flot, facebox y jquery-filestyle parchados).
-- Canal beta: en EL10 no hay repositorio beta de Tlania; desactivarlo ya no da error y activarlo informa que no está configurado.
+- Canal beta: el helper `betachannel` cambia el campo `Enabled:` de la sección del canal de pruebas en `/etc/apt/sources.list.d/tlania.sources` (formato deb822) y deja igual el resto del archivo; si falta el archivo o esa sección, desactivarlo no da error y activarlo informa que no está configurado.
 - `hardware_detector` (corre como root) ya no sigue enlaces simbólicos en `/etc/asterisk` (que es de `asterisk`): escribe con un archivo temporal que renombra encima y lee con `O_NOFOLLOW`.
 - DHCP "solo teléfonos" sin ningún prefijo MAC de teléfono válido se rechaza; antes dejaba el rango abierto a cualquier equipo.
-- Respaldo de correo: incluye `/etc/sasl2/sasldb2`; la restauración acepta cuentas sin contraseña en `email.db` (desde email_admin 5.0.0-12 solo están en `sasldb2`); los respaldos viejos siguen recreando las contraseñas desde `email.db` y después se borran esas copias en claro.
+- Respaldo de correo: incluye la base SASL (`/etc/sasldb2` en Debian 13; el miembro `sasldb2` de un respaldo de EL10, que venía de `/etc/sasl2/sasldb2`, se restaura en esa ruta); la restauración acepta cuentas sin contraseña en `email.db` (desde email_admin 5.0.0-12 solo están en `sasldb2`); los respaldos viejos siguen recreando las contraseñas desde `email.db` y después se borran esas copias en claro.
 
 Créditos y licencia
 ----

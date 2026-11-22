@@ -89,9 +89,16 @@ class PaloSantoDHCP
         return $arrConfigurationDHCP;
     }
 
+    // systemd unit of the DHCPv4 server: unit.dhcp4 of the platform layer (Debian: kea-dhcp4-server)
+    static function serviceUnit()
+    {
+        if (!class_exists('TlaniaPlatform', FALSE)) require_once 'libs/TlaniaPlatform.class.php';
+        return TlaniaPlatform::unit('dhcp4');
+    }
+
     function getStatusServiceDHCP()
     {
-        list($ret) = self::runCommand(array('/usr/bin/systemctl', 'is-active', '--quiet', 'kea-dhcp4.service'));
+        list($ret) = self::runCommand(array('/usr/bin/systemctl', 'is-active', '--quiet', self::serviceUnit()));
         return ($ret == 0) ? 'active' : 'desactive';
     }
 
