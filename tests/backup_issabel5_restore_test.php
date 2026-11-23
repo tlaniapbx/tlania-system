@@ -394,6 +394,18 @@ if (!is_null($root)) {
         list($r, $o) = quiet(function () use (&$hc, $HD) { return restoreComponent_mysqldb('t186/hostiledb', $hc, $HD); });
         check($r === FALSE && !file_exists($mark), "GUI restore: a client command (\\!) in a dump ($how) fails the load and is never run");
     }
+    /* B1: --sandbox does not block LOAD DATA LOCAL INFILE (the MariaDB 11.8 client and server allow
+     * it by default): a dump could copy any file the client's user can read (e.g. /etc/tlania.conf)
+     * into a table the GUI shows. The client runs with --local-infile=0: the load fails, no row */
+    $secret = "$SCRATCH/b1-secret.conf";
+    file_put_contents($secret, "mysqlrootpwd=B1-LEAK-MARKER\n");
+    file_put_contents("$HD/hostiledb.sql", "CREATE TABLE leak (l TEXT);\nLOAD DATA LOCAL INFILE '$secret' INTO TABLE leak;\n");
+    $root->exec('DROP DATABASE IF EXISTS hostiledb; CREATE DATABASE hostiledb');
+    $hc = array('type' => 'mysqldb', 'database' => 'hostiledb');
+    list($r, $o) = quiet(function () use (&$hc, $HD) { return restoreComponent_mysqldb('b1/hostiledb', $hc, $HD); });
+    $rows = q1('SELECT COUNT(*) FROM hostiledb.leak');
+    check($r === FALSE && (string)$rows[0][0] === '0',
+        'GUI restore: LOAD DATA LOCAL INFILE in a dump fails the load and copies no row (rows='.json_encode($rows).')');
     $root->exec('DROP DATABASE IF EXISTS hostiledb');
 
     $GLOBALS['BE_MIGRATION_DIR'] = "$SCRATCH/no-such-dir";

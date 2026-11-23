@@ -1,3 +1,14 @@
+tlania-system (5.0.0.37) trixie; urgency=high
+
+  * FX-102 (security): the MariaDB client that loads untrusted dumps (GUI
+    restore and tlania-import) now runs with --local-infile=0 as well as
+    --sandbox. --sandbox does not block LOAD DATA LOCAL INFILE, so a crafted
+    dump could copy any file readable by the client's user (for example
+    /etc/tlania.conf) into a table the GUI shows. The load now fails and no
+    row is copied.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 20:00:00 +0000
+
 tlania-system (5.0.0.36) trixie; urgency=medium
 
   * FX-70: harden the detached GUI restore. systemd-run gets

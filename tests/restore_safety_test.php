@@ -360,9 +360,10 @@ $rootSql = implode("\n", $GLOBALS['rootconn']->log);
 $GLOBALS['rootconn'] = NULL;
 $log = is_file($runuserLog) ? file_get_contents($runuserLog) : '';
 $mlog = is_file($mysqlLog) ? file_get_contents($mysqlLog) : '';
-$acct = preg_match("/RUNUSER -u $ME -- mysql --user=(tlania_rst_[0-9a-f]{12}) --sandbox -h localhost asterisk/", $log, $m) ? $m[1] : NULL;
+$acct = preg_match("/RUNUSER -u $ME -- mysql --user=(tlania_rst_[0-9a-f]{12}) --sandbox --local-infile=0 -h localhost asterisk/", $log, $m) ? $m[1] : NULL;
 check($r === TRUE && !is_null($acct),
-    'mysql client for restored dumps runs as the unprivileged user with the throwaway restore account, in --sandbox mode (T18.6 F1: no \\!, system, source, tee, pager)');
+    'mysql client for restored dumps runs as the unprivileged user with the throwaway restore account, in --sandbox mode (T18.6 F1: no \\!, system, source, tee, pager)'
+    .' and with --local-infile=0 (B1: --sandbox does not block LOAD DATA LOCAL INFILE)');
 $pw = preg_match("/CREATE USER '$acct'@'localhost' IDENTIFIED BY '([0-9a-f]{48})'/", $rootSql, $m) ? $m[1] : NULL;
 check(!is_null($pw) && strpos($log, $pw) === FALSE && strpos($mlog, "PWD $pw") !== FALSE
     && strpos($mlog, 'R00t') === FALSE && strpos($mlog, '--user=root') === FALSE,
