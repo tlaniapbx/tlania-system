@@ -77,6 +77,9 @@ function _moduleContent(&$smarty, $module_name)
         case 'process_restore':
             $content = process_restore($smarty, $local_templates_dir, $dir_backup, $module_name);
             break;
+        case 'restore_status':
+            $content = restore_status();
+            break;
         case 'download_file':
             $content = downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup);
             break;
@@ -603,14 +606,17 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         $smarty->assign('ERROR_MSG', _tr("File doesn't exist"));
     } else {
         // Ejecución del comando en sí
+        // FX-64: the restore runs detached (transient unit); the page polls restore_status
         $sOpcionesBackup = implode(',', $clavesSeleccion);
         $sOutput = '';
-        $retval = backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore',
-            '--backupfile', (string)$_POST['backup_file'], '--tmpdir', $path_backup,
-            '--components', $sOpcionesBackup), $sOutput, TRUE);
+        $retval = backup_restore_start_restore((string)$_POST['backup_file'], $path_backup,
+            $sOpcionesBackup, $sOutput);
         $output = explode("\n", rtrim($sOutput, "\n"));
         if ($retval == 0) {
-            $smarty->assign('ERROR_MSG', _tr('Restore Complete!'));
+            $smarty->assign('ERROR_MSG', '<div id="restore_status" data-status-url="?menu='.
+                htmlspecialchars(rawurlencode($module_name), ENT_QUOTES, 'UTF-8').'&amp;action=restore_status&amp;rawmode=yes">'.
+                _tr('Restore in progress. This page shows the result when it finishes; it may take several minutes.').
+                '</div>');
         } else {
             $sMensaje = _tr('Could not restore from backup file').': '.htmlspecialchars($_POST['backup_file'], ENT_QUOTES, 'UTF-8').'<br/>'.
                 _tr('Output follows: ').'<br/><br/>'.
@@ -619,6 +625,33 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         }
     }
     return restore_form($smarty, $local_templates_dir, $path_backup, $module_name);
+}
+
+/* JSON state of the last detached restore for the poller in backup.tpl (FX-64) */
+function restore_status()
+{
+    $status = backup_restore_restore_status();
+    switch ($status['state']) {
+    case 'ok':
+        $sMessage = _tr('Restore Complete!');
+        break;
+    case 'failed':
+        $output = explode("\n", rtrim($status['output'], "\n"));
+        $sMessage = _tr('Could not restore from backup file').'<br/>'._tr('Output follows: ').'<br/><br/>'.
+            implode("<br/>\n", array_map(function ($s) { return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }, $output));
+        break;
+    case 'running':
+        $sMessage = _tr('Restore in progress. This page shows the result when it finishes; it may take several minutes.');
+        break;
+    case 'none':
+        $sMessage = _tr('No restore has been started');
+        break;
+    default:
+        $sMessage = _tr('Could not read the restore status');
+        break;
+    }
+    if (!headers_sent()) header('Content-Type: application/json');
+    return json_encode(array('state' => $status['state'], 'message' => $sMessage));
 }
 
 function Array_Options($disabled="")
@@ -1018,6 +1051,7 @@ function getAction()
 /******************************* PARA FTP BACKUP *************************************/
     else if (isset($_POST["upload"])) return "upload";
     else if (getParameter("action")=="download_file") return "download_file";
+    else if (getParameter("action")=="restore_status") return "restore_status";
     else if (isset($_POST["ftp_backup"])) return "ftp_backup";
     else if (isset($_POST["save_new_FTP"])) return "save_new_FTP";
     else if (isset($_POST["view_form_FTP"])) return "view_form_FTP";

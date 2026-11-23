@@ -577,6 +577,8 @@ function be_main($argv)
     $opt = Console_Getopt::getopt($argv, '', array(
         'backup',       // Run a backup operation
         'restore',      // Ejecutar una operación de restauración
+        'detach',       // con --restore: ejecutarla como la unidad transitoria tlania-restore
+        'restore-status', // estado de la última restauración separada (--detach)
         'automatic',    // Ejecutar el backup programado (cron)
         'autobackup=',  // Gestionar el backup automático mediante crontab
         'tmpdir=',      // Usar este directorio temporal para la operación de backup/restauración
@@ -585,6 +587,11 @@ function be_main($argv)
     ));
     if (PEAR::isError($opt)) error_exit($opt->getMessage()."\n");
     validateOptions($opt);
+    $sActions = array();
+    foreach ($opt[0] as $option) $sActions[] = $option[0];
+    $bDetach = in_array('--detach', $sActions, TRUE);
+    if ($bDetach && !in_array('--restore', $sActions, TRUE))
+        error_exit("Option --detach is only valid with --restore\n");
     foreach ($opt[0] as $option) switch ($option[0]) {
     case '--backup':
         return action_runBackup($opt) ? 0 : 1;
@@ -595,11 +602,13 @@ function be_main($argv)
             array('--components', AUTOMATIC_BACKUP_COMPONENTS),
         ), array())) ? 0 : 1;
     case '--restore':
-        return action_runRestore($opt) ? 0 : 1;
+        return ($bDetach ? action_detachRestore($opt) : action_runRestore($opt)) ? 0 : 1;
+    case '--restore-status':
+        return action_restoreStatus() ? 0 : 1;
     case '--autobackup':
         return action_runAutoBackupAdmin($opt) ? 0 : 1;
     }
-    error_exit("No action specified (--backup, --automatic, --restore or --autobackup)\n");
+    error_exit("No action specified (--backup, --automatic, --restore, --restore-status or --autobackup)\n");
 }
 
 /**
@@ -2268,14 +2277,17 @@ function backupComponent_bundle($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bGlobalSuccess;
 }
 
-function action_runRestore($opt)
+/**
+ * Opciones de una restauración ya validadas por validateOptions():
+ * array(tmpdir sin barra final, backupfile, cadena de componentes, componentes expandidos).
+ * Termina con error si falta el archivo de backup (o es un enlace simbólico) o la lista
+ * de componentes queda vacía.
+ */
+function be_restore_options($opt)
 {
-    global $BACKUP_PLAN, $adminpwd;
-
     $sBackupFile = NULL;
     $sTempDir = DEFAULT_BACKUP_DIR;
     $sComponentString = 'all';
-    $selectedComponents = array();
 
     // Validación específica de la restauración de las opciones
     foreach ($opt[0] as $option) switch ($option[0]) {
@@ -2304,6 +2316,92 @@ function action_runRestore($opt)
     if (count($selectedComponents) <= 0) {
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
+    return array($sTempDir, $sBackupFile, $sComponentString, $selectedComponents);
+}
+
+/* Restauración desde la GUI (FX-64): una restauración larga superaba el Timeout 300 de Apache
+ * dentro de la petición web (HTTP 504). --restore --detach valida las opciones igual que
+ * --restore y ejecuta esa misma restauración como la unidad transitoria tlania-restore
+ * (fuera del cgroup de php-fpm, una sola a la vez); su salida va a un registro solo de root
+ * que termina con la línea BACKUPENGINE-EXIT rc=N. La página consulta --restore-status. */
+define('BE_RESTORE_UNIT', 'tlania-restore');
+define('BE_RESTORE_EXIT_MARKER', 'BACKUPENGINE-EXIT rc=');
+
+function be_restore_log()
+{
+    return '/run/tlania-restore.log';
+}
+
+function be_restore_unit_active()
+{
+    return be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_RESTORE_UNIT.'.service'), $output) == 0;
+}
+
+function action_detachRestore($opt)
+{
+    list($sTempDir, $sBackupFile, $sComponentString) = be_restore_options($opt);
+    if (be_restore_unit_active()) {
+        error_exit("ERR: a restore is already running (".BE_RESTORE_UNIT.".service)\n");
+    }
+
+    // registro truncado y solo de root antes de arrancar la unidad (systemd lo abre en modo append)
+    $sLog = be_restore_log();
+    $iUmask = umask(0077);
+    $bOk = (file_put_contents($sLog, '') !== FALSE);
+    umask($iUmask);
+    if (!$bOk || !chmod($sLog, 0600)) {
+        error_exit("FATAL: failed to create $sLog\n");
+    }
+
+    $child = array(__FILE__, '--restore', '--backupfile', $sBackupFile, '--tmpdir', $sTempDir,
+        '--components', $sComponentString);
+    $output = NULL;
+    $ret = be_run(array_merge(array('/usr/bin/systemd-run', '--quiet', '--collect', '--unit='.BE_RESTORE_UNIT,
+        '--description=Tlania restore from the web interface',
+        '--property=StandardOutput=append:'.$sLog, '--property=StandardError=inherit',
+        '--', '/bin/sh', '-c', '"$@"; echo "'.BE_RESTORE_EXIT_MARKER.'$?"', 'backupengine'), $child), $output);
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to start ".BE_RESTORE_UNIT.".service\n".implode("\n", (array)$output)."\n");
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* Estado de la última restauración desde la GUI: "STATE running|ok|failed|none" y luego la
+ * salida registrada (sin la línea de salida). Una unidad inactiva sin línea de salida fue
+ * interrumpida y cuenta como failed. */
+function action_restoreStatus()
+{
+    $sLog = be_restore_log();
+    $sText = (is_file($sLog) && !is_link($sLog)) ? file_get_contents($sLog) : FALSE;
+    $iExit = NULL;
+    $lines = array();
+    if ($sText !== FALSE) {
+        foreach (explode("\n", $sText) as $sLine) {
+            if (strpos($sLine, BE_RESTORE_EXIT_MARKER) === 0) {
+                $iExit = (int)substr($sLine, strlen(BE_RESTORE_EXIT_MARKER));
+            } else {
+                $lines[] = $sLine;
+            }
+        }
+    }
+    if (!is_null($iExit)) {
+        $sState = ($iExit == 0) ? 'ok' : 'failed';
+    } elseif (be_restore_unit_active()) {
+        $sState = 'running';
+    } else {
+        $sState = ($sText === FALSE) ? 'none' : 'failed';
+    }
+    print "STATE $sState\n".implode("\n", $lines);
+    return TRUE;
+}
+
+function action_runRestore($opt)
+{
+    global $BACKUP_PLAN, $adminpwd;
+
+    list($sTempDir, $sBackupFile, $sComponentString, $selectedComponents) = be_restore_options($opt);
+    $sBackupPath = $sTempDir.'/'.$sBackupFile;
 
     // Conservar la contraseña actual de administrador de Tlania durante la restauración
     $adminpwd = be_admin_credentials_read('/var/www/db/acl.db');

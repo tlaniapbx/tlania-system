@@ -46,6 +46,29 @@ function popup_dif(content_popup)
 	my_window = window.open(content_popup,"my_window","width="+ancho+",height="+alto+",top="+winal+",left="+winiz+",location=no,status=no,resizable=no,scrollbars=no,fullscreen=no,toolbar=no,directories=no");
         my_window.document.close();
 }
+// FX-64: a restore runs detached from the web request; poll its state until it finishes
+function pollRestoreStatus()
+{
+    var box = document.getElementById('restore_status');
+    if (!box) return;
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', box.getAttribute('data-status-url'), true);
+    xhr.onload = function () {
+        var r = null;
+        try { r = JSON.parse(xhr.responseText); } catch (e) { r = null; }
+        if (r && typeof r.message == 'string') box.innerHTML = r.message;
+        if (r && (r.state == 'ok' || r.state == 'failed' || r.state == 'none')) return;
+        setTimeout(pollRestoreStatus, 5000);
+    };
+    // the web server may be briefly unavailable while services restart: keep polling
+    xhr.onerror = function () { setTimeout(pollRestoreStatus, 5000); };
+    xhr.send();
+}
+if (document.readyState == 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(pollRestoreStatus, 3000); });
+} else {
+    setTimeout(pollRestoreStatus, 3000);
+}
 </script>
 {/literal}
 <form method="POST" enctype="multipart/form-data" id="backup_form">

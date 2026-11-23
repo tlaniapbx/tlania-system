@@ -1,3 +1,16 @@
+tlania-system (5.0.0.35) trixie; urgency=medium
+
+  * FX-64: a GUI restore no longer runs inside the web request, where
+    Apache's Timeout 300 answered HTTP 504 on a loaded host. The module asks
+    backupengine for "--restore --detach": the helper validates the options
+    as before and runs the same restore as the transient unit
+    tlania-restore.service (systemd-run, argv only, one at a time), its
+    output in the root-only /run/tlania-restore.log. The page polls the new
+    restore_status action, backed by "backupengine --restore-status"
+    (running, ok, failed, none). tests/restore_detach_test.php.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 09:00:00 +0000
+
 tlania-system (5.0.0.34) trixie; urgency=medium
 
   * Maintainer is the official project identity (FX-51); Homepage, Vcs and

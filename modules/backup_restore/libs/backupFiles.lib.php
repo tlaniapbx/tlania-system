@@ -136,6 +136,29 @@ function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FA
     return proc_close($proc);
 }
 
+/* FX-64: the GUI restore runs as the transient unit tlania-restore started by the root helper
+ * (backupengine --restore --detach), so the web request returns at once instead of running into
+ * Apache's Timeout (HTTP 504). The options go as argv only; backupengine validates them again as
+ * root before starting the unit. Returns the helper exit code; $sOutput holds its messages. */
+function backup_restore_start_restore($sBackupFile, $sBackupDir, $sComponents, &$sOutput)
+{
+    return backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore', '--detach',
+        '--backupfile', $sBackupFile, '--tmpdir', $sBackupDir, '--components', $sComponents), $sOutput, TRUE);
+}
+
+/* State of the last detached restore from backupengine --restore-status:
+ * array('state' => running|ok|failed|none|unknown, 'output' => log text) */
+function backup_restore_restore_status()
+{
+    $sOutput = '';
+    $ret = backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore-status'), $sOutput);
+    $regs = NULL;
+    if ($ret != 0 || !preg_match('/^STATE (running|ok|failed|none)\n?/', (string)$sOutput, $regs)) {
+        return array('state' => 'unknown', 'output' => '');
+    }
+    return array('state' => $regs[1], 'output' => (string)substr($sOutput, strlen($regs[0])));
+}
+
 // Contenido de $sMember dentro del archivo comprimido $sArchive, o '' cuando no se puede leer
 function backup_restore_tar_member($sArchive, $sMember)
 {
