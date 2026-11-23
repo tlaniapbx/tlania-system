@@ -265,7 +265,8 @@ $BACKUP_PLAN = array(
                 array(
                     'type'          =>  'sqlitedb',
                     'path'          =>  '/var/www/db/email.db',
-                    'restoreperm'   =>  0644,
+                    // mail account passwords: 0640 like the framework install (T18.6 F6)
+                    'restoreperm'   =>  0640,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
                 /* Las contraseñas de buzón viven solo aquí (email_admin >= 5.0.0-12
@@ -459,7 +460,8 @@ $BACKUP_PLAN = array(
                 array(
                     'type'          =>  'sqlitedb',
                     'path'          =>  '/var/www/db/acl.db',
-                    'restoreperm'   =>  0644,
+                    // password hashes: 0640 like the framework install (T18.6 F6)
+                    'restoreperm'   =>  0640,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
             ),
@@ -4324,7 +4326,27 @@ function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDi
     global $adminpwd;
     // D18 rows of the restored menu.db/acl.db (menu ids, Meet description) before the admin row
     $bNames = be_name_migration_sqlite($sLevelTag, $backupComponent);
-    return be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd) && $bNames;
+    $bAdmin = be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
+    be_prosody_refresh($sLevelTag);
+    return $bAdmin && $bNames;
+}
+
+/* The restored acl.db is written as asterisk:asterisk 0640, so Prosody (mod_auth_tlania reads it as
+ * user prosody) lost access and every XMPP login failed until the next prosodygroup run (T18.5
+ * follow-up of D4). The root helper of tlania-prosody-auth gives acl.db the prosody group and
+ * rebuilds the shared roster from the restored users; backupengine already runs as root through
+ * tlania-helper, so it is run directly, with an argv array, like faxconfig --refresh. XMPP is not
+ * part of the restored data: a failure is reported and the restore is not failed. */
+function be_prosody_refresh($sLevelTag)
+{
+    $sHelper = isset($GLOBALS['BE_PROSODYGROUP'])
+        ? $GLOBALS['BE_PROSODYGROUP'] : '/usr/share/tlania/privileged/prosodygroup';
+    if (!is_executable($sHelper)) return TRUE;  // tlania-prosody-auth not installed
+    $output = NULL;
+    if (be_run(array($sHelper), $output) != 0) {
+        fwrite(STDERR, "WARN: $sLevelTag: prosodygroup failed, XMPP logins may fail until it is run again as root\n");
+    }
+    return TRUE;
 }
 
 /* Credenciales web actuales del administrador de $sDb: array(md5_password, password_hash),

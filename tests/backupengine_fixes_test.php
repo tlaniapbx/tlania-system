@@ -623,6 +623,42 @@ $db = NULL;
 check($ok === TRUE && $m === md5('frombackup'), 'without current credentials the restored admin row is kept as is', $m);
 check(strpos($beSrc, "'issabel456'") === FALSE, 'no fixed default admin password in backupengine');
 
+// ---- T18.5 follow-up: a GUI restore of acl.db keeps XMPP working -----------------------------
+// The restored acl.db is written as asterisk:asterisk, so Prosody (group prosody, mod_auth_tlania)
+// lost read access until the next prosodygroup run. The menus/permissions post-restore runs the
+// prosodygroup root helper of tlania-prosody-auth when it is installed (backupengine runs as root
+// through tlania-helper, like faxconfig --refresh). Secrets stay 0640 after a restore (T18.6 F6).
+$mp = $BACKUP_PLAN['otros']['menus_permissions']['components'];
+$aclPerm = $emailPerm = NULL;
+foreach ($mp as $c) if ($c['path'] === '/var/www/db/acl.db') $aclPerm = $c['restoreperm'];
+foreach ($BACKUP_PLAN['email']['em_db']['components'] as $c) if ($c['path'] === '/var/www/db/email.db') $emailPerm = $c['restoreperm'];
+check($aclPerm === 0640, 'restored acl.db is 0640 (password hashes, T18.6 F6)', sprintf('%o', (int)$aclPerm));
+check($emailPerm === 0640, 'restored email.db is 0640 (mail passwords, T18.6 F6)', sprintf('%o', (int)$emailPerm));
+
+$pgMark = "$SCRATCH/prosodygroup.ran";
+$pgStub = "$SCRATCH/prosodygroup-ok";
+file_put_contents($pgStub, "#!/bin/sh\n[ \$# -eq 0 ] || exit 9\necho ran >> '$pgMark'\nexit 0\n");
+chmod($pgStub, 0755);
+$GLOBALS['BE_PROSODYGROUP'] = $pgStub;
+$comp = $BACKUP_PLAN['otros']['menus_permissions'];
+run_quiet(function () use ($comp) { $c = $comp; return postrestore_menu_permissions('menus_permissions', $c, '/nonexistent'); });
+check(is_file($pgMark) && trim(file_get_contents($pgMark)) === 'ran',
+    'menus/permissions post-restore runs the prosodygroup helper once, without arguments');
+
+@unlink($pgMark);
+$GLOBALS['BE_PROSODYGROUP'] = "$SCRATCH/not-installed/prosodygroup";
+$r = run_quiet(function () { return be_prosody_refresh('menus_permissions'); });
+check($r === TRUE && !is_file($pgMark), 'without tlania-prosody-auth nothing runs and the restore is not failed');
+
+$pgFail = "$SCRATCH/prosodygroup-fail";
+file_put_contents($pgFail, "#!/bin/sh\necho ran >> '$pgMark'\nexit 1\n");
+chmod($pgFail, 0755);
+$GLOBALS['BE_PROSODYGROUP'] = $pgFail;
+$r = run_quiet(function () { return be_prosody_refresh('menus_permissions'); });
+check($r === TRUE && is_file($pgMark), 'a failing prosodygroup is reported, not a failed restore (the data is restored)');
+check(strpos($beSrc, "be_run(array(\$sHelper)") !== FALSE, 'prosodygroup runs through be_run with an argv array (no shell)');
+unset($GLOBALS['BE_PROSODYGROUP']);
+
 if ($failures == 0) {
     rm_tree($SCRATCH);
     print "ALL PASS\n";

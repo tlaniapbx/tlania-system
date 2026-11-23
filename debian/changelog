@@ -1,3 +1,14 @@
+tlania-system (5.0.0.32) trixie; urgency=medium
+
+  * T18.5 follow-up: a GUI restore of "Menus and Permissions" runs the
+    prosodygroup root helper of tlania-prosody-auth (when installed) after
+    acl.db is replaced, so Prosody keeps its group and XMPP logins keep
+    working; a helper failure is a warning, not a failed restore.
+  * The restored acl.db and email.db are 0640 (password hashes and mail
+    passwords), as the framework installs them (T18.6 F6), not 0644.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 01:45:00 +0000
+
 tlania-system (5.0.0.31) trixie; urgency=medium
 
   * T15.5 seam defects:
