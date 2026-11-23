@@ -1,3 +1,10 @@
+tlania-system (5.0.0.34) trixie; urgency=medium
+
+  * Maintainer is the official project identity (FX-51); Homepage, Vcs and
+    Source fields point at github.com/tlaniapbx.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 07:30:00 +0000
+
 tlania-system (5.0.0.33) trixie; urgency=medium
 
   * FX-45: the News applet's default feed is the official project at
