@@ -74,6 +74,7 @@ $arrLangModule=array(
 "Restore in progress. This page shows the result when it finishes; it may take several minutes."=>"Restore in progress. This page shows the result when it finishes; it may take several minutes.",
 "No restore has been started"=>"No restore has been started",
 "Could not read the restore status"=>"Could not read the restore status",
+"The restore status could not be read: the session may have expired or the server is unavailable. Reload the page."=>"The restore status could not be read: the session may have expired or the server is unavailable. Reload the page.",
 "Backup File Location"=>"Backup File Location",
 "Select All options"=>"Select All options",
 "Backup/Restore" => "Backup/Restore",

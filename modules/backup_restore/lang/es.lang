@@ -72,6 +72,7 @@ La <i>Passphrase</i> debería ser la contraseña de administrador web del sistem
 "Restore in progress. This page shows the result when it finishes; it may take several minutes." => "Restauración en curso. Esta página muestra el resultado cuando termine; puede tardar varios minutos.",
 "No restore has been started" => "No se ha iniciado ninguna restauración",
 "Could not read the restore status" => "No se pudo leer el estado de la restauración",
+"The restore status could not be read: the session may have expired or the server is unavailable. Reload the page." => "No se pudo consultar el estado de la restauración: la sesión pudo haber caducado o el servidor no está disponible. Recargue la página.",
 "Backup File Location" => "Ruta de Archivo de Respaldo",
 "Select All options" => "Selecciona todas las opciones",
 "Backup/Restore" => "Respaldar/Restaurar",

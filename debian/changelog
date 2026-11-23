@@ -1,3 +1,20 @@
+tlania-system (5.0.0.36) trixie; urgency=medium
+
+  * FX-70: harden the detached GUI restore. systemd-run gets
+    --expand-environment=no. The start holds a root-only lock
+    (/run/tlania-restore.lock, a symlink is refused) around the is-active
+    check, the log truncation and systemd-run, so a second start cannot
+    truncate the log of a restore just started; the log is opened without
+    following symlinks. --restore-status trusts "BACKUPENGINE-EXIT rc=N"
+    only as the last non-empty line of the log of an inactive unit
+    (running while active, failed without the marker). The page stops
+    polling after 36 failed or non-JSON answers in a row and says the
+    session may have expired or the server is unavailable (en, es). New
+    tests for the --detach path: symlinked backup, --tmpdir outside the
+    backup directories, unknown component, symlinked log.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 12:00:00 +0000
+
 tlania-system (5.0.0.35) trixie; urgency=medium
 
   * FX-64: a GUI restore no longer runs inside the web request, where

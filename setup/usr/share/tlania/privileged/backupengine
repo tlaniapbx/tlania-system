@@ -2332,34 +2332,76 @@ function be_restore_log()
     return '/run/tlania-restore.log';
 }
 
+/* Cerrojo de arranque (FX-70): dos arranques simultáneos podían pasar ambos la comprobación
+ * is-active y el segundo truncaba el registro de la restauración que el primero acababa de
+ * lanzar. Se mantiene durante is-active + truncado + systemd-run. */
+function be_restore_lock()
+{
+    return '/run/tlania-restore.lock';
+}
+
 function be_restore_unit_active()
 {
     return be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_RESTORE_UNIT.'.service'), $output) == 0;
 }
 
+/* Abre (y crea solo de root, 0600) un archivo regular sin seguir enlaces simbólicos: PHP no
+ * ofrece O_NOFOLLOW, así que rechaza un enlace y, ya abierto, comprueba que el descriptor es el
+ * mismo inodo regular que nombra la ruta y que pertenece a este usuario (FX-70). */
+function be_open_private_file($sPath)
+{
+    clearstatcache(TRUE, $sPath);
+    if (is_link($sPath)) return FALSE;
+    $iUmask = umask(0077);
+    $h = @fopen($sPath, 'c');
+    umask($iUmask);
+    if ($h === FALSE) return FALSE;
+    clearstatcache(TRUE, $sPath);
+    $st = fstat($h);
+    $lst = @lstat($sPath);
+    if ($st === FALSE || $lst === FALSE || ($lst['mode'] & 0170000) != 0100000
+        || $st['dev'] != $lst['dev'] || $st['ino'] != $lst['ino']
+        || $st['uid'] != posix_geteuid() || !@chmod($sPath, 0600)) {
+        fclose($h);
+        return FALSE;
+    }
+    return $h;
+}
+
 function action_detachRestore($opt)
 {
     list($sTempDir, $sBackupFile, $sComponentString) = be_restore_options($opt);
+
+    $hLock = be_open_private_file(be_restore_lock());
+    if ($hLock === FALSE) {
+        error_exit("FATAL: failed to open ".be_restore_lock()."\n");
+    }
+    if (!flock($hLock, LOCK_EX | LOCK_NB)) {
+        error_exit("ERR: a restore is already being started\n");
+    }
     if (be_restore_unit_active()) {
         error_exit("ERR: a restore is already running (".BE_RESTORE_UNIT.".service)\n");
     }
 
     // registro truncado y solo de root antes de arrancar la unidad (systemd lo abre en modo append)
     $sLog = be_restore_log();
-    $iUmask = umask(0077);
-    $bOk = (file_put_contents($sLog, '') !== FALSE);
-    umask($iUmask);
-    if (!$bOk || !chmod($sLog, 0600)) {
+    $hLog = be_open_private_file($sLog);
+    if ($hLog === FALSE || !ftruncate($hLog, 0)) {
         error_exit("FATAL: failed to create $sLog\n");
     }
+    fclose($hLog);
 
     $child = array(__FILE__, '--restore', '--backupfile', $sBackupFile, '--tmpdir', $sTempDir,
         '--components', $sComponentString);
     $output = NULL;
-    $ret = be_run(array_merge(array('/usr/bin/systemd-run', '--quiet', '--collect', '--unit='.BE_RESTORE_UNIT,
+    // --expand-environment=no: systemd no expande $VAR/${VAR} en los argumentos (systemd >= 254)
+    $ret = be_run(array_merge(array('/usr/bin/systemd-run', '--quiet', '--collect', '--expand-environment=no',
+        '--unit='.BE_RESTORE_UNIT,
         '--description=Tlania restore from the web interface',
         '--property=StandardOutput=append:'.$sLog, '--property=StandardError=inherit',
         '--', '/bin/sh', '-c', '"$@"; echo "'.BE_RESTORE_EXIT_MARKER.'$?"', 'backupengine'), $child), $output);
+    flock($hLock, LOCK_UN);
+    fclose($hLock);
     if ($ret != 0) {
         fwrite(STDERR, "ERR: failed to start ".BE_RESTORE_UNIT.".service\n".implode("\n", (array)$output)."\n");
         return FALSE;
@@ -2368,31 +2410,37 @@ function action_detachRestore($opt)
 }
 
 /* Estado de la última restauración desde la GUI: "STATE running|ok|failed|none" y luego la
- * salida registrada (sin la línea de salida). Una unidad inactiva sin línea de salida fue
- * interrumpida y cuenta como failed. */
+ * salida registrada (sin la línea de salida). Mientras la unidad está activa es running; ya
+ * inactiva, su registro está completo y la línea BACKUPENGINE-EXIT rc=N solo cuenta si es la
+ * última no vacía (FX-70); sin ella la restauración fue interrumpida y cuenta como failed. */
 function action_restoreStatus()
 {
+    // primero el estado de la unidad: si ya está inactiva, el registro leído después está completo
+    $bActive = be_restore_unit_active();
     $sLog = be_restore_log();
-    $sText = (is_file($sLog) && !is_link($sLog)) ? file_get_contents($sLog) : FALSE;
+    clearstatcache(TRUE, $sLog);
+    $sText = (is_file($sLog) && !is_link($sLog)) ? @file_get_contents($sLog) : FALSE;
     $iExit = NULL;
-    $lines = array();
+    $sOutput = ($sText === FALSE) ? '' : $sText;
     if ($sText !== FALSE) {
-        foreach (explode("\n", $sText) as $sLine) {
-            if (strpos($sLine, BE_RESTORE_EXIT_MARKER) === 0) {
-                $iExit = (int)substr($sLine, strlen(BE_RESTORE_EXIT_MARKER));
-            } else {
-                $lines[] = $sLine;
-            }
+        $lines = explode("\n", $sText);
+        while (count($lines) > 0 && trim(end($lines)) === '') array_pop($lines);
+        $regs = NULL;
+        if (count($lines) > 0
+            && preg_match('/^'.preg_quote(BE_RESTORE_EXIT_MARKER, '/').'([0-9]{1,3})$/', end($lines), $regs)) {
+            $iExit = (int)$regs[1];
+            array_pop($lines);
+            $sOutput = (count($lines) > 0) ? implode("\n", $lines)."\n" : '';
         }
     }
-    if (!is_null($iExit)) {
-        $sState = ($iExit == 0) ? 'ok' : 'failed';
-    } elseif (be_restore_unit_active()) {
+    if ($bActive) {
         $sState = 'running';
+    } elseif ($sText === FALSE) {
+        $sState = 'none';
     } else {
-        $sState = ($sText === FALSE) ? 'none' : 'failed';
+        $sState = ($iExit === 0) ? 'ok' : 'failed';
     }
-    print "STATE $sState\n".implode("\n", $lines);
+    print "STATE $sState\n".$sOutput;
     return TRUE;
 }
 

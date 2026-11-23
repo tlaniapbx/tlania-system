@@ -47,6 +47,22 @@ function popup_dif(content_popup)
         my_window.document.close();
 }
 // FX-64: a restore runs detached from the web request; poll its state until it finishes
+/* FX-70: the web server may be briefly unavailable while services restart, so failed answers
+ * are retried, but only RESTORE_POLL_MAX_FAILURES times in a row (an expired session answers
+ * with the login page, not JSON); then the page says so instead of polling forever. */
+var RESTORE_POLL_MAX_FAILURES = 36;
+var restorePollFailures = 0;
+function restoreStatusFailed()
+{
+    var box = document.getElementById('restore_status');
+    if (!box) return;
+    restorePollFailures++;
+    if (restorePollFailures >= RESTORE_POLL_MAX_FAILURES) {
+        box.textContent = box.getAttribute('data-lost-message') || '';
+        return;
+    }
+    setTimeout(pollRestoreStatus, 5000);
+}
 function pollRestoreStatus()
 {
     var box = document.getElementById('restore_status');
@@ -56,12 +72,16 @@ function pollRestoreStatus()
     xhr.onload = function () {
         var r = null;
         try { r = JSON.parse(xhr.responseText); } catch (e) { r = null; }
-        if (r && typeof r.message == 'string') box.innerHTML = r.message;
-        if (r && (r.state == 'ok' || r.state == 'failed' || r.state == 'none')) return;
+        if (xhr.status != 200 || !r || typeof r.message != 'string' || r.state == 'unknown') {
+            restoreStatusFailed();
+            return;
+        }
+        restorePollFailures = 0;
+        box.innerHTML = r.message;
+        if (r.state == 'ok' || r.state == 'failed' || r.state == 'none') return;
         setTimeout(pollRestoreStatus, 5000);
     };
-    // the web server may be briefly unavailable while services restart: keep polling
-    xhr.onerror = function () { setTimeout(pollRestoreStatus, 5000); };
+    xhr.onerror = function () { restoreStatusFailed(); };
     xhr.send();
 }
 if (document.readyState == 'loading') {

@@ -614,7 +614,8 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         $output = explode("\n", rtrim($sOutput, "\n"));
         if ($retval == 0) {
             $smarty->assign('ERROR_MSG', '<div id="restore_status" data-status-url="?menu='.
-                htmlspecialchars(rawurlencode($module_name), ENT_QUOTES, 'UTF-8').'&amp;action=restore_status&amp;rawmode=yes">'.
+                htmlspecialchars(rawurlencode($module_name), ENT_QUOTES, 'UTF-8').'&amp;action=restore_status&amp;rawmode=yes"'.
+                ' data-lost-message="'.htmlspecialchars(_tr('The restore status could not be read: the session may have expired or the server is unavailable. Reload the page.'), ENT_QUOTES, 'UTF-8').'">'.
                 _tr('Restore in progress. This page shows the result when it finishes; it may take several minutes.').
                 '</div>');
         } else {
