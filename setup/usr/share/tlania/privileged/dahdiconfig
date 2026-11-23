@@ -37,6 +37,7 @@ require_once 'Console/Getopt.php';
 
 define('DAHDI_PROC_DIR', '/proc/dahdi');
 define('DAHDI_SYSTEM_CONF', '/etc/dahdi/system.conf');
+if (!defined('DAHDI_HW_DB')) define('DAHDI_HW_DB', '/var/www/db/hardware_detector.db');
 
 if (!function_exists('error_exit')) {
     function error_exit($sMsg, $errorcode = 1)
@@ -81,6 +82,20 @@ function dahdi_run(array $command)
     return is_resource($proc) ? proc_close($proc) : -1;
 }
 
+/* Base de datos del detector de hardware en solo lectura: /var/www/db pertenece a asterisk y root
+ * nunca crea ni escribe allí (T15.5 B3: un SQLite abierto en lectura-escritura sobre un archivo
+ * ausente lo crea vacío y propiedad de root, y el módulo web lo ve como "readonly database"). */
+function dahdi_open_hw_db($sDb = DAHDI_HW_DB)
+{
+    $iFlags = defined('Pdo\Sqlite::ATTR_OPEN_FLAGS')
+        ? constant('Pdo\Sqlite::ATTR_OPEN_FLAGS') : constant('PDO::SQLITE_ATTR_OPEN_FLAGS');
+    $iReadOnly = defined('Pdo\Sqlite::OPEN_READONLY')
+        ? constant('Pdo\Sqlite::OPEN_READONLY') : constant('PDO::SQLITE_OPEN_READONLY');
+    $conn = new PDO('sqlite:'.$sDb, NULL, NULL, array($iFlags => $iReadOnly));
+    $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    return $conn;
+}
+
 function action_refreshConfiguration($opt)
 {
     $bExito = TRUE;
@@ -100,7 +115,7 @@ function action_refreshConfiguration($opt)
     $spanData = array();
     $echoData = array();
     try {
-        $conn = new PDO('sqlite:/var/www/db/hardware_detector.db');
+        $conn = dahdi_open_hw_db();
 
         // Leer toda la información de configuración de los spans
         $sth = $conn->query(

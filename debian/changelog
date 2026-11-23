@@ -1,3 +1,22 @@
+tlania-system (5.0.0.31) trixie; urgency=medium
+
+  * T15.5 seam defects:
+  * B1: /var/www/backup (a directory of tlania-framework) gets the
+    statoverride asterisk asterisk 0750, as the EL package owned it: the web
+    interface (php-fpm as asterisk) stores uploaded backups there and deletes
+    backups, which failed with "Permission denied" on root:root 0755. An
+    administrator's override is kept, a link is never followed, and purge
+    removes only this override (the backups stay).
+  * B2: Depends iputils-tracepath: the Ping module runs /usr/bin/tracepath,
+    which Debian ships apart from iputils-ping.
+  * B3: dahdiconfig (root) opens /var/www/db/hardware_detector.db read-only:
+    a read-write SQLite open of a missing database there created it empty
+    and root-owned, which the web modules report as "attempt to write a
+    readonly database". (meet.db of the seam run was created that way by the
+    GUI test's own root sqlite3 snapshot, fixed in tlania-distro.)
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 +0000
+
 tlania-system (5.0.0.30) trixie; urgency=medium
 
   * T15.4d W4 follow-up:

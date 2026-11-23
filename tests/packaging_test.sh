@@ -40,7 +40,7 @@ check "Architecture: all" '[ "$(field Architecture)" = all ]'
 check "Section: admin" '[ "$(field Section)" = admin ]'
 dep=$(field Depends); rec=$(field Recommends)
 for p in tlania-framework tlania-config-helpers php-cli php8.4-cli php8.4-sqlite3 php-pear php8.4-soap \
-         dmsetup procps iproute2 network-manager kea-dhcp4-server iputils-ping gawk chrony at hdparm \
+         dmsetup procps iproute2 network-manager kea-dhcp4-server iputils-ping iputils-tracepath gawk chrony at hdparm \
          lshw mariadb-client sasl2-bin; do
     check "Depends names $p" 'tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
 done
@@ -130,11 +130,14 @@ cat > "$T/bin/dpkg-query" <<'EOS'
 printf ' /etc/kea/kea-dhcp4.conf %s\n' "$KEA_DIST_MD5"
 EOS
 chmod 0755 "$T/bin/dpkg-query"
+# the asterisk user exists (tlania-framework's sysusers)
+printf '#!/bin/sh\n[ "$1 $2" = "passwd asterisk" ] && echo "asterisk:x:999:999::/var/lib/asterisk:/usr/sbin/nologin"\n' > "$T/bin/getent"
+chmod 0755 "$T/bin/getent"
 relocate() { # <script> <root>
     sed -n '1,/^#DEBHELPER#/p' "$T/ctl/$1" | sed \
         -e "s|/var/lib/tlania|$2/var/lib/tlania|g" -e "s|/etc/dahdi|$2/etc/dahdi|g" \
         -e "s|/etc/cron\.daily/|$2/etc/cron.daily/|g" -e "s|/etc/cron\.d/|$2/etc/cron.d/|g" -e "s|/etc/kea/|$2/etc/kea/|g" -e "s|mktemp /etc/\.tlania-kea|mktemp $2/etc/.tlania-kea|g" \
-        -e "s|\([ -]\)/var/www/backup\([ \"]\)|\1$2/var/www/backup\2|g" -e 's|command -v dpkg-trigger|false|'
+        -e "s|\([ -]\)/var/www/backup\([ \"]\)|\1$2/var/www/backup\2|g" -e "s|^BK_DIR=/var/www/backup\$|BK_DIR=$2/var/www/backup|" -e 's|command -v dpkg-trigger|false|'
 }
 mkroot() { # <name> -> root path
     local r=$T/fake-$1
@@ -155,8 +158,14 @@ check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
 check "first install: genconf_parameters seeded (oslec)" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
 check "first install: statoverride root root 0700 on the restore point directory" \
     'grep -qx "root root 0700 $r/var/lib/tlania/backupengine" "$r/statoverride" && [ "$(stat -c %a "$r/var/lib/tlania/backupengine")" = 700 ]'
+check "first install: statoverride asterisk asterisk 0750 on /var/www/backup (GUI uploads and deletes, T15.5 B1)" \
+    'grep -qx "asterisk asterisk 0750 $r/var/www/backup" "$r/statoverride" && [ "$(stat -c %a "$r/var/www/backup")" = 750 ]'
 run "$r" postinst configure 5.0.0.29
-check "configure again: an administrator's override is kept (one line)" '[ "$(wc -l < "$r/statoverride")" = 1 ]'
+check "configure again: an administrator's override is kept (one line each)" '[ "$(wc -l < "$r/statoverride")" = 2 ]'
+r=$(mkroot bkadmin); echo "root root 0700 $r/var/www/backup" > "$r/statoverride"; run "$r" postinst configure ""
+check "an administrator's override on /var/www/backup is kept" '[ "$(grep -c "/var/www/backup\$" "$r/statoverride")" = 1 ] && grep -qx "root root 0700 $r/var/www/backup" "$r/statoverride"'
+r=$(mkroot bklink); rmdir "$r/var/www/backup"; mkdir "$r/victim"; ln -s "$r/victim" "$r/var/www/backup"; run "$r" postinst configure ""
+check "a link at /var/www/backup gets no override" '! grep -q "/var/www/backup\$" "$r/statoverride"'
 
 # first install without /etc/dahdi: nothing created; existing file or link: kept
 r=$(mkroot nodahdi); run "$r" postinst configure ""
@@ -245,7 +254,7 @@ check "postrm reloads systemd on remove and purge so kea drops the drop-in (R3-p
 purge_case() { # <name> <genconf content> <restore point: 0|1>
     local r; r=$(mkroot "$1"); mkdir -p "$r/etc/dahdi"
     printf '%s\n' "$2" > "$r/etc/dahdi/genconf_parameters"
-    echo "root root 0700 $r/var/lib/tlania/backupengine" > "$r/statoverride"
+    printf '%s\n' "root root 0700 $r/var/lib/tlania/backupengine" "asterisk asterisk 0750 $r/var/www/backup" > "$r/statoverride"
     [ "$3" = 1 ] && mkdir "$r/var/lib/tlania/backupengine/rp1"
     : > "$r/var/www/backup/back.tar"
     echo stock > "$r/etc/kea/kea-dhcp4.conf"
@@ -261,7 +270,7 @@ check "purge: generated cron files deleted" \
 check "purge: Tlania's Kea configuration deleted, kea-dhcp4.conf of kea-dhcp4-server untouched" \
     '[ ! -e "$r/etc/kea/tlania-dhcp4.conf" ] && [ "$(cat "$r/etc/kea/kea-dhcp4.conf")" = stock ]'
 check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
-check "purge: statoverride removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
+check "purge: both statoverrides removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
 check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'
 check "purge: purge request written" '[ -f "$r/var/lib/tlania/modules/$P.purge" ]'
 r=$(purge_case changed "echo_can mg2" 1 | tail -1)

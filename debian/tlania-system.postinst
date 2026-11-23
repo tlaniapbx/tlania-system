@@ -7,6 +7,10 @@
 set -e
 
 BE_DIR=/var/lib/tlania/backupengine
+# User backups (directory of tlania-framework): the web interface (php-fpm as asterisk) stores
+# uploads there and deletes backups, and the backup engine hands its tarballs to asterisk, as
+# the EL package did (asterisk:asterisk); 0750, the backups hold every secret of the system
+BK_DIR=/var/www/backup
 # Debian cron ignores /etc/cron.d names with a dot (run-parts naming): the engine writes
 # tlania-automatic-backup; automatic_backup.cron is the name of older releases
 CRON=/etc/cron.d/tlania-automatic-backup
@@ -21,6 +25,12 @@ case "$1" in
         # R7: restore points of the backup engine, root only; an administrator's override is kept
         if ! dpkg-statoverride --list "$BE_DIR" >/dev/null 2>&1; then
             dpkg-statoverride --update --add root root 0700 "$BE_DIR"
+        fi
+        # T15.5 B1: without it the directory is root:root 0755 and every GUI upload or delete
+        # fails; an administrator's override is kept, a link at that name is never followed
+        if [ -d "$BK_DIR" ] && [ ! -L "$BK_DIR" ] && getent passwd asterisk >/dev/null && \
+           ! dpkg-statoverride --list "$BK_DIR" >/dev/null 2>&1; then
+            dpkg-statoverride --update --add asterisk asterisk 0750 "$BK_DIR"
         fi
 
         if [ -z "$2" ]; then

@@ -11,6 +11,7 @@
 set -e
 
 BE_DIR=/var/lib/tlania/backupengine
+BK_DIR=/var/www/backup
 GENCONF=/etc/dahdi/genconf_parameters
 
 case "$1" in
@@ -31,6 +32,9 @@ case "$1" in
         # R7: only the override this package added
         if dpkg-statoverride --list "$BE_DIR" 2>/dev/null | grep -q '^root root 0\?700 '; then
             dpkg-statoverride --remove "$BE_DIR"
+        fi
+        if dpkg-statoverride --list "$BK_DIR" 2>/dev/null | grep -q '^asterisk asterisk 0\?750 '; then
+            dpkg-statoverride --remove "$BK_DIR"
         fi
         if [ -d "$BE_DIR" ] && [ ! -L "$BE_DIR" ] && ! rmdir "$BE_DIR" 2>/dev/null; then
             echo "tlania-system: restore points kept in $BE_DIR" >&2
