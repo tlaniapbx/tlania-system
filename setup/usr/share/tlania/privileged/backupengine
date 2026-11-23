@@ -3727,7 +3727,7 @@ function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
         $bSuccess = FALSE;
     if (count($accountList) <= 0) return $bSuccess;
 
-    // el sasldb2 restaurado (si existe) debe ser legible por Cyrus (root:mail 0640)
+    // el sasldb2 restaurado (si existe) debe ser legible por Cyrus (root:<group.sasldb> 0640)
     // antes de que alguien inicie sesión, incluido el administrador de Cyrus
     be_email_fix_sasldb();
 

@@ -1,3 +1,12 @@
+tlania-system (5.0.0.33) trixie; urgency=medium
+
+  * FX-45: the News applet's default feed is the official project at
+    https://github.com/tlaniapbx/tlania-distro/releases.atom.
+  * FX-46: backupengine comment states the restored sasldb mode as
+    root:<group.sasldb> 0640 (the platform group, not root:mail).
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 07:00:00 +0000
+
 tlania-system (5.0.0.32) trixie; urgency=medium
 
   * T18.5 follow-up: a GUI restore of "Menus and Permissions" runs the
