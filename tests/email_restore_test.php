@@ -76,7 +76,10 @@ class test_imap_transport
         foreach (explode("\r\n", rtrim($data, "\r\n")) as $sLine) {
             if (preg_match('/^(\S+) (.*)$/s', $sLine, $m)) {
                 $GLOBALS['IMAP_LOG'][] = $m[2];
-                $this->queue[] = $m[1].' OK done'."\r\n";
+                // IMAP_LOGIN_GATE: Cyrus authenticating the LOGIN against the (restored) sasldb2
+                $bOk = !(strncmp($m[2], 'LOGIN ', 6) == 0 && isset($GLOBALS['IMAP_LOGIN_GATE'])
+                    && !call_user_func($GLOBALS['IMAP_LOGIN_GATE']));
+                $this->queue[] = $m[1].($bOk ? ' OK done' : ' NO Login failed: authentication failure')."\r\n";
             }
         }
         return TRUE;
@@ -659,6 +662,38 @@ if (function_exists('be_plan_platform')) {
         'Debian backup of /srv/tftp: tftpboot.tgz with every member under tftpboot/ ('.implode(' ', array_slice($members, 0, 3)).')');
     unset($GLOBALS['BE_RESTORE_USERS']);
 }
+
+/* ------------------------------------------------------------------------ */
+/* FX-108: el sasldb2 restaurado trae la contraseña del admin de Cyrus del ORIGEN */
+/* ------------------------------------------------------------------------ */
+/* La restauración de em_db copia el sasldb2 del origen; Cyrus valida el LOGIN del admin
+ * contra él, de modo que la entrada cyrus del destino debe volver a fijarse con el
+ * cyrususerpwd de /etc/tlania.conf del destino (como tlania-admin-passwords:
+ * saslpasswd2 -c cyrus -u example.com) antes de cualquier LOGIN de admin. */
+$sAdminSet = "ARGV [-p] [-c] [-u] [example.com] [--] [cyrus]\nSTDIN [secretx]";
+$GLOBALS['IMAP_LOGIN_GATE'] = function () use ($LOGS, $sAdminSet) {
+    return strpos(read_log($LOGS['saslpasswd2']), $sAdminSet) !== FALSE;
+};
+foreach (array('with accounts' => array(array(1, 'nopw@example.com', '', 100)), 'without accounts' => array()) as $sCase => $acc) {
+    make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), $acc, array());
+    chmod("$SCRATCH/email.db", 0640);
+    reset_logs();
+    $dummy = array();
+    ob_start();
+    $r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+    ob_end_clean();
+    $sasl = read_log($LOGS['saslpasswd2']);
+    $imap = implode("\n", $IMAP_LOG);
+    check($r === TRUE, "FX-108 ($sCase): restore succeeds when Cyrus checks the admin against the restored sasldb2");
+    check(strpos($sasl, $sAdminSet) !== FALSE,
+        "FX-108 ($sCase): Cyrus admin SASL entry re-set from the target cyrususerpwd (saslpasswd2 -p -c -u example.com, password on stdin)");
+    check(!preg_match('/^ARGV.*secret/m', $sasl), "FX-108 ($sCase): the admin password never appears in the saslpasswd2 argv");
+    check(strpos($sasl, '[-d]') === FALSE && strpos($sasl, 'nopw') === FALSE,
+        "FX-108 ($sCase): the users' own restored SASL entries are kept (no saslpasswd2 -d, no re-set)");
+    if ($acc) check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE && strpos($imap, 'user/nopw@example.com') !== FALSE,
+        "FX-108 ($sCase): the admin IMAP login works and the mailbox is created");
+}
+unset($GLOBALS['IMAP_LOGIN_GATE']);
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

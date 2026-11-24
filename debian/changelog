@@ -1,3 +1,16 @@
+tlania-system (5.0.0.38) trixie; urgency=medium
+
+  * FX-108: restoring the email database (em_db) copies the source's
+    sasldb2, which holds the source's Cyrus admin password, so the target's
+    cyrususerpwd no longer logged in: the restore ended "failed" (IMAP LOGIN
+    failed: authentication failure) and new mail accounts could not be
+    created afterwards. The restore now re-sets the Cyrus admin SASL entry
+    from the target's /etc/tlania.conf (saslpasswd2 -c cyrus -u example.com,
+    password on stdin) before any admin IMAP login; the users' own SASL
+    entries from the backup are kept.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 22:00:00 +0000
+
 tlania-system (5.0.0.37) trixie; urgency=high
 
   * FX-102 (security): the MariaDB client that loads untrusted dumps (GUI

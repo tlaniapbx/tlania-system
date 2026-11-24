@@ -3615,6 +3615,17 @@ function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
     return TRUE;
 }
 
+/* FX-108: the restored sasldb2 holds the SOURCE's Cyrus admin entry, so the target's
+ * cyrususerpwd (/etc/tlania.conf) no longer logs in. Re-set only the admin entry from the
+ * target's password, as tlania-admin-passwords does (saslpasswd2 -c cyrus -u example.com,
+ * password on stdin); the users' own restored SASL entries are kept. */
+function be_email_reset_admin_sasl($sLevelTag)
+{
+    $cfg = email_cyrus_config();
+    if (is_null($cfg)) return TRUE;     // nothing to re-set; be_email_imap_login reports it
+    return be_email_sasl_set($sLevelTag, $cfg['ADMIN'], $cfg['PASS'], FALSE);
+}
+
 // cyradm con sesión iniciada (se reintenta mientras Cyrus arranca), o FALSE
 function be_email_imap_login($sLevelTag, $iAttempts = 1)
 {
@@ -3859,12 +3870,15 @@ function be_email_purge_worker_main($sDb)
 function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     if (!be_email_lib($sLevelTag)) return FALSE;
+    // the restored sasldb2 carries the source's Cyrus admin password (FX-108): restore the
+    // target's before any admin IMAP login here, in em_mailbox or in the GUI afterwards
+    $bAdmin = be_email_reset_admin_sasl($sLevelTag);
     $bVirt = email_virtdomains();
     $iRefused = 0;
     $r = be_email_load_restored($sLevelTag, $bVirt, $iRefused);
     if ($r === FALSE) return FALSE;
     list($domainList, $accountList, $refused) = $r;
-    $bSuccess = ($iRefused == 0);
+    $bSuccess = ($iRefused == 0) && $bAdmin;
     // las filas hostiles no deben permanecer en el email.db activo (GUI, siguiente restauración)
     if (!be_email_purge_restored($sLevelTag, $refused)) $bSuccess = FALSE;
 
