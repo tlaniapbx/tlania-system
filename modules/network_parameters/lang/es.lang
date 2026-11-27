@@ -49,5 +49,6 @@ $arrLangModule=array(
 "Required field" => "Campo requerido",
 "Apply changes" => "Aplicar cambios",
 "Are you sure you want to edit network parameters?" => "¿Está seguro que desea editar los parámetros de red?",
+"Gateway Device" => "Dispositivo de puerta de enlace",
 );
 ?>

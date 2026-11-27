@@ -35,5 +35,9 @@ $arrLangModule=array(
 "End Date" => "Fecha Fin",
 "MAC Address" => "Dirección MAC",
 "View Details" => "Ver Detalles",
+"Yes" => "Sí",
+"No" => "No",
+"Active" => "Activo",
+"Error get Data" => "Error al obtener los datos",
 );
 ?>

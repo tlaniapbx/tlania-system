@@ -54,5 +54,6 @@ $arrLangModule=array(
 "Inactive" => "Inactivo",
 "Information" => "Informacion",
 "Active"=>"Activo",
+"PXE Boot Server" => "Servidor de arranque PXE",
 );
 ?>

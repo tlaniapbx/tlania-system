@@ -23,6 +23,9 @@ $PAGES = array(
     array('scan' => 'modules/{dashboard,backup_restore,betachannel}', 'catalogs' => array('{SCAN}'),
           'exclude' => array('modules/dashboard/applets')),
     array('scan' => 'modules/dashboard/applets/*/', 'catalogs' => array('{SCAN}', 'modules/dashboard')),
+    // network, DHCP, hardware, date/time, currency, ping, shutdown and dashboard applet admin pages
+    array('scan' => 'modules/{applet_admin,currency,dhcp_by_mac,dhcp_clientlist,dhcp_server,hardware_detector,network_parameters,ping,shutdown,time_config}',
+          'catalogs' => array('{SCAN}')),
 );
 
 $fails = 0; $skips = 0; $checked = 0;

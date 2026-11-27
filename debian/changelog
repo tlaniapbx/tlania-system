@@ -1,3 +1,12 @@
+tlania-system (5.0.0.44) trixie; urgency=medium
+
+  * Spanish translations for the currency, DHCP (server, client list, MAC
+    assignments), hardware detector, network parameters, shutdown and
+    date/time pages: 23 strings that showed in English. These pages and the
+    ping and applet admin pages join tests/lang_es_coverage_test.php.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 09:27:14 +0000
+
 tlania-system (5.0.0.43) trixie; urgency=medium
 
   * Spanish translations for the dashboard (and its applets), backup/restore

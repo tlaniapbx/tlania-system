@@ -32,5 +32,8 @@ $arrLangModule=array(
 "You can not change the system time" => "No puede cambiar la hora del sistema",
 "Can not find file" => "No se puede encontrar el archivo",
 "System time changed successfully" => "La fecha/hora del sistema ha sido cambiada exitosamente",
+"Date not valid" => "Fecha no válida",
+"System time can not be changed" => "No se puede cambiar la hora del sistema",
+"Failed to change timezone" => "No se pudo cambiar la zona horaria",
 );
 ?>

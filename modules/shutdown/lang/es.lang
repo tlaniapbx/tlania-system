@@ -29,6 +29,9 @@ $arrLangModule=array(
 "Shutdown in progress" => "Apagado en proceso",
 "Your system in shutting down now. Please, try again later." => "La señal de apagado ha sido enviada exitosamente",
 "The reboot signal has been sent correctly." => "La señal de reinicio ha sido enviada exitosamente",
-"Continue" => "Continuar"
+"Continue" => "Continuar",
+"Invalid mode" => "Modo inválido",
+"There was a problem sending the shutdown signal." => "Hubo un problema al enviar la señal de apagado.",
+"There was a problem sending the reboot signal." => "Hubo un problema al enviar la señal de reinicio.",
 );
 ?>
