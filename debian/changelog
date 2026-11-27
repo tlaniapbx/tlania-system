@@ -1,3 +1,17 @@
+tlania-system (5.0.0.42) trixie; urgency=medium
+
+  * FX-110: new dahdiconfig action --cfg runs /usr/sbin/dahdi_cfg as root
+    with fixed arguments only (-c /etc/dahdi/system.conf, no shell, no
+    caller-supplied paths or options). It refuses when /etc/dahdi is not a
+    root-owned directory without group/other write or when system.conf is
+    not a regular file (a link); system.conf stays the web user's file, as
+    dahdi_cfg only parses it. It returns dahdi_cfg's exit code and prints a
+    one-line message (on failure, the last line of dahdi_cfg's stderr). The
+    tlaniaPBX DAHDI page uses it instead of running dahdi_cfg as the web
+    user, which failed silently when /dev/dahdi/ctl was not writable by it.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 06:39:19 +0000
+
 tlania-system (5.0.0.41) trixie; urgency=medium
 
   * FX-110 review: dahdiconfig --write-modules reads /etc/dahdi/modules only

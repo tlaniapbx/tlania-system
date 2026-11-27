@@ -16,16 +16,16 @@ error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
 
 $fails = 0;
-function ok($cond, $desc)
+function ok($cond, $desc, $detail = '')
 {
     global $fails;
-    echo ($cond ? 'PASS' : 'FAIL').": $desc\n";
+    echo ($cond ? 'PASS' : 'FAIL').": $desc".($cond || $detail === '' ? '' : ' -- '.json_encode($detail))."\n";
     if (!$cond) $fails++;
 }
 
 $T = rtrim(sys_get_temp_dir(), '/').'/dahdiconfig-actions-test.'.bin2hex(random_bytes(6));
 mkdir($T, 0700);
-foreach (array('dahdi', 'modprobe.d', 'bin') as $d) mkdir("$T/$d", 0700);
+foreach (array('dahdi', 'modprobe.d', 'bin', 'bin dir;x') as $d) mkdir("$T/$d", 0700);
 register_shutdown_function(function () use ($T) {
     exec('rm -rf '.escapeshellarg($T));
 });
@@ -38,6 +38,8 @@ define('DAHDI_MODULES_CONF', "$T/dahdi/modules");
 define('DAHDI_MODPROBE_CONF', "$T/modprobe.d/dahdi.conf");
 define('WANPIPE_GLOBAL_CONF', "$T/wanpipe/global.conf");
 define('DAHDI_GENCONF', "$T/bin/dahdi_genconf");
+// a directory name a shell would split: the helper must run dahdi_cfg as an argv, never a command line
+define('DAHDI_CFG', "$T/bin dir;x/dahdi_cfg");
 define('DAHDI_WEB_USER', $me['name']);
 // the directories and files of the test are owned by this user: it plays root's part
 define('DAHDI_ROOT_UID', posix_geteuid());
@@ -61,7 +63,7 @@ function run_action(array $args)
 $other_uid = posix_geteuid() === 0 ? 65534 : 0;
 $consts = '';
 foreach (array('DAHDI_HW_DB', 'DAHDI_SYSTEM_CONF', 'DAHDI_MODULES_CONF', 'DAHDI_MODPROBE_CONF',
-    'WANPIPE_GLOBAL_CONF', 'DAHDI_GENCONF', 'DAHDI_WEB_USER') as $c) {
+    'WANPIPE_GLOBAL_CONF', 'DAHDI_GENCONF', 'DAHDI_CFG', 'DAHDI_WEB_USER') as $c) {
     $consts .= "define('$c', ".var_export(constant($c), TRUE).");\n";
 }
 file_put_contents("$T/child.php", "<?php\ndefine('TLANIA_HELPER_NO_MAIN', TRUE);\n$consts"
@@ -80,7 +82,7 @@ function run_child($uid, $mode, array $args = array())
 }
 
 ok(function_exists('dahdiconfig_main'), 'dahdiconfig_main() exists');
-foreach (array('dahdi_known_modules', 'action_genconf', 'action_writeModules',
+foreach (array('dahdi_known_modules', 'action_genconf', 'action_cfg', 'action_writeModules',
     'action_writeModprobe', 'action_writeWanpipe') as $f) {
     ok(function_exists($f), "$f() exists");
 }
@@ -342,6 +344,62 @@ file_put_contents(DAHDI_GENCONF, "#!/bin/sh\nexit 0\n");
 unlink(DAHDI_SYSTEM_CONF);
 symlink("$T/victim", DAHDI_SYSTEM_CONF);
 ok(run_action(array('--genconf')) !== 0, 'genconf: system.conf being a link is refused (never chowned)');
+
+/* ---------- --cfg: dahdi_cfg as root, fixed arguments (FX-110) ---------- */
+// the page used to exec /usr/sbin/dahdi_cfg as the web user, which fails silently when
+// /dev/dahdi/ctl is not writable by it; the helper runs it with fixed arguments only
+unlink(DAHDI_SYSTEM_CONF);
+file_put_contents(DAHDI_SYSTEM_CONF, "span=1,1,0,esf,b8zs\n");
+$cfglog = "$T/cfg.argv";
+$cfgrc = "$T/cfg.rc";
+@unlink($cfglog);
+list($rc, $o, $e) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc !== 0 && !file_exists($cfglog) && strpos($e, 'dahdi_cfg is not installed') !== FALSE,
+    'cfg: dahdi_cfg missing -> failure with a message');
+// stand-in dahdi_cfg: records its argv (one per line) and exits with the code in cfg.rc
+file_put_contents(DAHDI_CFG, "#!/bin/sh\n: > ".escapeshellarg($cfglog)."\nfor a in \"\$@\"; do printf '%s\\n' \"\$a\" >> "
+    .escapeshellarg($cfglog)."; done\nrc=\$(cat ".escapeshellarg($cfgrc).")\n"
+    ."[ \"\$rc\" = 0 ] || echo \"DAHDI_SPANCONFIG failed on span 1: No such device or address (6)\" >&2\nexit \$rc\n");
+chmod(DAHDI_CFG, 0755);
+file_put_contents($cfgrc, "0\n");
+list($rc, $o, $e) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc === 0, 'cfg: dahdi_cfg success -> exit 0');
+ok(file_exists($cfglog) && file_get_contents($cfglog) === "-c\n".DAHDI_SYSTEM_CONF."\n",
+    'cfg: exact argv "-c <system.conf>", run without a shell (path with a space and ;)', file_exists($cfglog) ? file_get_contents($cfglog) : '');
+ok(strpos($o, 'OK') === 0 && strpos($o, 'dahdi_cfg') !== FALSE, 'cfg: a short OK message on stdout');
+ok(file_get_contents(DAHDI_SYSTEM_CONF) === "span=1,1,0,esf,b8zs\n", 'cfg: system.conf only read, not changed');
+file_put_contents($cfgrc, "5\n");
+list($rc, $o, $e) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc === 5, 'cfg: the exit code of dahdi_cfg is propagated', "rc=$rc");
+ok(strpos($e, 'ERR: dahdi_cfg') === 0 && strpos($e, '5') !== FALSE && strpos($e, 'No such device or address') !== FALSE,
+    'cfg: failure message names the exit code and the last error line of dahdi_cfg', $e);
+ok(substr_count(trim($e), "\n") === 0 && strlen($e) < 400, 'cfg: the failure message is short (one line)', $e);
+file_put_contents($cfgrc, "0\n");
+foreach (array(array('--cfg', 'extra'), array('--cfg', '-c', '/etc/shadow'), array('--cfg', '/tmp/x.conf'),
+    array('--cfg=x'), array('--cfg', '--genconf'), array('--cfg', '--reset')) as $bad) {
+    @unlink($cfglog);
+    list($rc) = run_child(posix_geteuid(), 'run', $bad);
+    ok($rc !== 0 && !file_exists($cfglog), 'cfg: refused '.json_encode($bad).', dahdi_cfg not run');
+}
+// the root-owned /etc/dahdi and a regular system.conf are required (it is the web user's file by design)
+@unlink($cfglog);
+list($rc) = run_child($other_uid, 'run', array('--cfg'));
+ok($rc !== 0 && !file_exists($cfglog), 'cfg: /etc/dahdi owned by another uid -> refused, dahdi_cfg not run');
+chmod("$T/dahdi", 0770);
+list($rc) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc !== 0 && !file_exists($cfglog), 'cfg: group-writable /etc/dahdi -> refused, dahdi_cfg not run');
+chmod("$T/dahdi", 0700);
+unlink(DAHDI_SYSTEM_CONF);
+symlink("$T/victim", DAHDI_SYSTEM_CONF);
+list($rc) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc !== 0 && !file_exists($cfglog), 'cfg: system.conf being a link -> refused, dahdi_cfg not run');
+unlink(DAHDI_SYSTEM_CONF);
+list($rc, , $e) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc !== 0 && !file_exists($cfglog) && strpos($e, 'system.conf') !== FALSE, 'cfg: missing system.conf -> refused, dahdi_cfg not run');
+file_put_contents(DAHDI_SYSTEM_CONF, "span=1,1,0,esf,b8zs\n");
+chmod(DAHDI_SYSTEM_CONF, 0644);
+list($rc) = run_child(posix_geteuid(), 'run', array('--cfg'));
+ok($rc === 0 && file_exists($cfglog), 'cfg: system.conf owned by the web user (asterisk) is accepted');
 
 /* ---------- dispatch ---------- */
 ok(run_action(array()) !== 0, 'no action: failure');

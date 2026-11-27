@@ -44,6 +44,7 @@ if (!defined('DAHDI_MODULES_CONF')) define('DAHDI_MODULES_CONF', '/etc/dahdi/mod
 if (!defined('DAHDI_MODPROBE_CONF')) define('DAHDI_MODPROBE_CONF', '/etc/modprobe.d/dahdi.conf');
 if (!defined('WANPIPE_GLOBAL_CONF')) define('WANPIPE_GLOBAL_CONF', '/etc/wanpipe/global.conf');
 if (!defined('DAHDI_GENCONF')) define('DAHDI_GENCONF', '/usr/sbin/dahdi_genconf');
+if (!defined('DAHDI_CFG')) define('DAHDI_CFG', '/usr/sbin/dahdi_cfg');
 // dueño de system.conf, como lo deja el hook de dahdiconfig de tlaniaPBX (solo ese archivo)
 if (!defined('DAHDI_WEB_USER')) define('DAHDI_WEB_USER', 'asterisk');
 // dueño exigido de los directorios que se escriben y del /etc/dahdi/modules que se lee (las
@@ -64,6 +65,7 @@ if (!function_exists('error_exit')) {
  * usuario web y se valida aquí:
  *   --refresh                         system.conf desde hardware_detector.db
  *   --genconf                         dahdi_genconf system; system.conf queda del usuario web
+ *   --cfg                             dahdi_cfg -c /etc/dahdi/system.conf (aplica los spans)
  *   --write-modules (sys|ud):NOMBRE:(0|1) ...   /etc/dahdi/modules, en ese orden
  *   --write-modules --reset           /etc/dahdi/modules con la lista de serie
  *   --write-modprobe MÓDULO:CLAVE=VALOR ...     /etc/modprobe.d/dahdi.conf
@@ -75,6 +77,7 @@ function dahdiconfig_main($argv)
     $opt = Console_Getopt::getopt($argv, '', array(
         'refresh',          // Refrescar la configuración desde la base de datos
         'genconf',
+        'cfg',
         'write-modules',
         'reset',
         'write-modprobe',
@@ -92,7 +95,7 @@ function dahdiconfig_main($argv)
     }
     $args = $opt[1];
     if (count($actions) != 1)
-        return dahdi_fail('Specify exactly one action: --refresh, --genconf, --write-modules, --write-modprobe, --write-wanpipe');
+        return dahdi_fail('Specify exactly one action: --refresh, --genconf, --cfg, --write-modules, --write-modprobe, --write-wanpipe');
     if ($bReset && $actions[0] != '--write-modules') return dahdi_fail('--reset goes only with --write-modules');
     switch ($actions[0]) {
     case '--refresh':
@@ -101,6 +104,9 @@ function dahdiconfig_main($argv)
     case '--genconf':
         if (count($args) > 0) return dahdi_fail('--genconf takes no arguments');
         return action_genconf() ? 0 : 1;
+    case '--cfg':
+        if (count($args) > 0) return dahdi_fail('--cfg takes no arguments');
+        return action_cfg();
     case '--write-modules':
         return action_writeModules($bReset, $args) ? 0 : 1;
     case '--write-modprobe':
@@ -361,6 +367,37 @@ function action_genconf()
     return TRUE;
 }
 
+/* dahdi_cfg como root con argumentos fijos: aplica a los spans la configuración de system.conf (la
+ * página DAHDI lo pide al detectar hardware nuevo; como usuario web falla sin aviso si
+ * /dev/dahdi/ctl no es suyo). system.conf es del usuario web por diseño y dahdi_cfg solo lo lee;
+ * se exige un /etc/dahdi de root sin escritura para grupo ni otros y un system.conf archivo
+ * regular (no un enlace). Devuelve el código de salida de dahdi_cfg (1 si no se ejecuta) e
+ * imprime un mensaje de una línea. */
+function action_cfg()
+{
+    if (!is_file(DAHDI_CFG)) return dahdi_fail('dahdi_cfg is not installed');
+    $sProblema = dahdi_root_dir_problem(dirname(DAHDI_SYSTEM_CONF));
+    if ($sProblema !== NULL) return dahdi_fail("$sProblema, not running dahdi_cfg");
+    clearstatcache();
+    if (is_link(DAHDI_SYSTEM_CONF) || !is_file(DAHDI_SYSTEM_CONF))
+        return dahdi_fail(DAHDI_SYSTEM_CONF.' is not a regular file, not running dahdi_cfg');
+    $sError = '';
+    $iRet = dahdi_run_stderr(array(DAHDI_CFG, '-c', DAHDI_SYSTEM_CONF), $sError);
+    if ($iRet == 0) {
+        print 'OK: dahdi_cfg applied '.DAHDI_SYSTEM_CONF."\n";
+        return 0;
+    }
+    // la última línea no vacía de su stderr, solo caracteres imprimibles y acotada
+    $sUltima = '';
+    foreach (explode("\n", $sError) as $l) {
+        $l = trim(preg_replace('/[^\x20-\x7e]+/', ' ', $l));
+        if ($l !== '') $sUltima = $l;
+    }
+    if (strlen($sUltima) > 200) $sUltima = substr($sUltima, 0, 200).'...';
+    dahdi_fail("dahdi_cfg failed (exit $iRet)".($sUltima === '' ? '' : ": $sUltima"));
+    return ($iRet > 0 && $iRet < 256) ? $iRet : 1;
+}
+
 /* /etc/dahdi/modules en el orden pedido. Cada entrada es TIPO:NOMBRE:ESTADO: TIPO "sys" (un
  * módulo del archivo) o "ud" (definido por el usuario, se agrega bajo "# UserDefined" si falta),
  * ESTADO 1 activo, 0 comentado. Los comentarios de cada módulo (las líneas encima de él en su
@@ -509,6 +546,19 @@ function dahdi_run(array $command)
     $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
         1 => array('file', '/dev/null', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
     return is_resource($proc) ? proc_close($proc) : -1;
+}
+
+/* Ejecutar un comando dado como argv (sin shell), descartando stdout; $sError recibe su stderr.
+ * Devuelve el estado de salida (-1 si no se pudo ejecutar). */
+function dahdi_run_stderr(array $command, &$sError)
+{
+    $sError = '';
+    $proc = proc_open($command, array(0 => array('file', '/dev/null', 'r'),
+        1 => array('file', '/dev/null', 'w'), 2 => array('pipe', 'w')), $pipes);
+    if (!is_resource($proc)) return -1;
+    $sError = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    return proc_close($proc);
 }
 
 /* Base de datos del detector de hardware en solo lectura: /var/www/db pertenece a asterisk y root
