@@ -1,0 +1,1 @@
+tests/backup_privesc_root_test.sh   # symlink/hard-link backup reads and DAHDI restore run as root against the real /etc and /var/www paths

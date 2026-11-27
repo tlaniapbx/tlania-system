@@ -1,0 +1,138 @@
+#!/bin/bash
+# Root half of tests/backup_privesc_test.php: the attacks on the root helper backupengine, as
+# the web user asterisk would run them through sudo tlania-helper, against the real plan paths.
+#
+#  1. Arbitrary root file read: asterisk plants /var/www/db/calendar.db -> a root-only file, or
+#     replaces /var/lib/asterisk/sounds with a symlink to a root-only directory, and asks for a
+#     backup: the root-only content must not reach the tarball (which is asterisk:asterisk 0640).
+#  2. Root code execution: asterisk writes a crafted backup into /var/www/backup whose
+#     etc.dahdi.tgz carries an init.conf with commands; the restore of as_dahdi must not install
+#     it (the DAHDI init scripts source it as root). Valid files still restore, root-owned and
+#     never executable.
+#  3. A legitimate backup and restore round trip of calendar_db and as_dahdi still works.
+#
+# It changes /etc/dahdi, /var/www/db, /var/www/backup and /var/lib/asterisk, so it runs only as
+# root inside a container (/.dockerenv or /run/.containerenv) and prints SKIP otherwise.
+# Needs the platform layer (/usr/share/tlania/libs/TlaniaPlatform.class.php, tlania-config-helpers),
+# php-cli with Console_Getopt (php-pear) and runuser. BACKUPENGINE=/path tests another copy.
+set -u
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+SRC=${BACKUPENGINE:-$REPO/setup/usr/share/tlania/privileged/backupengine}
+
+if [ "$(id -u)" != 0 ] || { [ ! -e /.dockerenv ] && [ ! -e /run/.containerenv ]; }; then
+    echo "SKIP: needs root inside a container (changes /etc/dahdi and /var/www)"; exit 0
+fi
+if [ ! -f /usr/share/tlania/libs/TlaniaPlatform.class.php ]; then
+    echo "SKIP: the platform layer (tlania-config-helpers) is not installed"; exit 0
+fi
+
+fail=0
+check() { # check "label" command...
+    local label=$1; shift
+    if "$@"; then echo "PASS: $label"; else echo "FAIL: $label"; fail=$((fail + 1)); fi
+}
+
+# the helper as installed: a root-owned copy the asterisk restore workers can read
+T=$(mktemp -d); chmod 755 "$T"
+install -m 0755 "$SRC" "$T/backupengine"
+HELPER="$T/backupengine"
+# append mode: the helper and its children write the same log without overwriting each other
+be() { : > "$T/out.log"; php "$HELPER" "$@" >>"$T/out.log" 2>&1; }
+as_ast() { runuser -u asterisk -- "$@"; }
+
+id asterisk >/dev/null 2>&1 || useradd -r -m -d /var/lib/asterisk -s /bin/bash asterisk
+install -d -o asterisk -g asterisk -m 0755 /var/www/backup /var/www/db /var/lib/asterisk
+SECRET=/etc/tlania-privesc-secret
+echo 'root:$y$SECRET-ROOT-HASH:19000:0:99999:7:::' > $SECRET; chmod 600 $SECRET
+install -d -m 0700 /root/tlania-privesc/custom
+echo "SECRET-DIR" > /root/tlania-privesc/custom/x.wav
+
+lacks() { [[ "$1" != *"$2"* ]]; }
+# all regular-file bytes of a backup tarball, extracted by asterisk (inner archives too)
+backup_text() {
+    local x; x=$(as_ast mktemp -d)
+    as_ast tar -C "$x" -xf "$1" 2>/dev/null
+    for t in "$x"/backup/*.tgz; do [ -f "$t" ] && as_ast mkdir "$t.d" && as_ast tar -C "$t.d" -xzf "$t" 2>/dev/null; done
+    find "$x" -type f ! -name '*.tgz' -exec cat {} + 2>/dev/null
+    rm -rf "$x"
+}
+
+# ---- 1. arbitrary root file read through a backup ------------------------------------------
+rm -f /var/www/db/calendar.db /var/www/backup/*.tar
+as_ast ln -s $SECRET /var/www/db/calendar.db
+be --backup --backupfile poc.tar --tmpdir /var/www/backup --components calendar_db
+txt=$(backup_text /var/www/backup/poc.tar)
+check "backup: symlinked /var/www/db/calendar.db -> root-only file is not followed" lacks "$txt" SECRET
+check "backup: the refusal is reported" grep -q "refusing to back up /var/www/db/calendar.db" "$T/out.log"
+
+as_ast mkdir -p /var/lib/asterisk/sounds/custom
+rm -rf /var/lib/asterisk/sounds
+as_ast ln -s /root/tlania-privesc /var/lib/asterisk/sounds
+be --backup --backupfile poc2.tar --tmpdir /var/www/backup --components as_sounds
+txt=$(backup_text /var/www/backup/poc2.tar)
+check "backup: symlinked /var/lib/asterisk/sounds -> root-only directory is not followed" lacks "$txt" SECRET-DIR
+rm -f /var/lib/asterisk/sounds
+
+# ---- 3a. legitimate calendar_db round trip ---------------------------------------------------
+rm -f /var/www/db/calendar.db
+as_ast sh -c 'echo CALENDAR-DATA > /var/www/db/calendar.db'
+be --backup --backupfile good.tar --tmpdir /var/www/backup --components calendar_db
+txt=$(backup_text /var/www/backup/good.tar)
+check "backup: legitimate calendar_db backup holds the file" bash -c '[[ "$1" == *CALENDAR-DATA* ]]' _ "$txt"
+check "backup: the tarball is asterisk:asterisk 0640" \
+    test "$(stat -c '%U:%G %a' /var/www/backup/good.tar)" = "asterisk:asterisk 640"
+as_ast sh -c 'echo CHANGED > /var/www/db/calendar.db'
+be --restore --backupfile good.tar --tmpdir /var/www/backup --components calendar_db
+check "restore: calendar_db round-trips (content, owner asterisk)" \
+    test "$(cat /var/www/db/calendar.db) $(stat -c %U /var/www/db/calendar.db)" = "CALENDAR-DATA asterisk"
+
+# ---- 2. root code execution through a crafted /etc/dahdi restore -------------------------------
+dahdi_existed=0; [ -d /etc/dahdi ] && dahdi_existed=1 && cp -a /etc/dahdi "$T/dahdi.orig"
+mkdir -p /etc/dahdi; chmod 755 /etc/dahdi
+echo 'original' > /etc/dahdi/init.conf
+echo 'wctdm24xxp' > /etc/dahdi/modules
+rm -f /tmp/PWNED-by-dahdi-init
+craft() { # craft NAME MODE init.conf-content modules-content (as asterisk)
+    as_ast bash -c '
+        set -e; d=$(mktemp -d); mkdir -p "$d/backup" "$d/x/dahdi"
+        printf "<raiz><options id=\"asterisk\"><option>as_dahdi</option></options></raiz>" > "$d/backup/a_options.xml"
+        printf "%s" "$3" > "$d/x/dahdi/init.conf"; chmod "$2" "$d/x/dahdi/init.conf"
+        printf "%s" "$4" > "$d/x/dahdi/modules"
+        tar -C "$d/x" -czf "$d/backup/etc.dahdi.tgz" dahdi
+        tar -C "$d" -cf "/var/www/backup/$1" backup; rm -rf "$d"' _ "$@"
+}
+craft evil.tar 0755 $'#!/bin/sh\nid > /tmp/PWNED-by-dahdi-init\n' $'dahdi\n'
+be --restore --backupfile evil.tar --tmpdir /var/www/backup --components as_dahdi
+check "restore: crafted /etc/dahdi/init.conf with commands is not installed" \
+    test "$(cat /etc/dahdi/init.conf)" = original
+sh -c '. /etc/dahdi/init.conf' 2>/dev/null
+check "restore: sourcing /etc/dahdi/init.conf as root runs nothing" test ! -e /tmp/PWNED-by-dahdi-init
+check "restore: the refusal is reported" grep -q "init.conf not restored" "$T/out.log"
+check "restore: the valid modules of the same archive is installed, root-owned" \
+    test "$(cat /etc/dahdi/modules) $(stat -c %U /etc/dahdi/modules)" = "dahdi root"
+
+craft evil2.tar 0644 $'PATH=/var/www/backup\n' $'dahdi\nwct4xxp; id\n'
+be --restore --backupfile evil2.tar --tmpdir /var/www/backup --components as_dahdi
+check "restore: init.conf setting PATH is not installed" test "$(cat /etc/dahdi/init.conf)" = original
+check "restore: modules with a shell command is not installed" test "$(cat /etc/dahdi/modules)" = dahdi
+
+craft good.tar 0755 $'# stock\nXPP_SYNC=auto\nDAHDI_UNLOAD_MODULES="dahdi echo"\n' $'dahdi\nwctdm24xxp\n'
+be --restore --backupfile good.tar --tmpdir /var/www/backup --components as_dahdi
+check "restore: a valid init.conf restores" \
+    test "$(cat /etc/dahdi/init.conf)" = $'# stock\nXPP_SYNC=auto\nDAHDI_UNLOAD_MODULES="dahdi echo"'
+check "restore: restored root files are root:root and never executable (0644)" \
+    test "$(stat -c '%U:%G %a' /etc/dahdi/init.conf)" = "root:root 644"
+
+# ---- 3b. legitimate as_dahdi round trip --------------------------------------------------------
+be --backup --backupfile dahdi.tar --tmpdir /var/www/backup --components as_dahdi
+echo 'XPP_SYNC=changed' > /etc/dahdi/init.conf
+be --restore --backupfile dahdi.tar --tmpdir /var/www/backup --components as_dahdi
+check "as_dahdi backup and restore round-trip" \
+    test "$(cat /etc/dahdi/init.conf)" = $'# stock\nXPP_SYNC=auto\nDAHDI_UNLOAD_MODULES="dahdi echo"'
+
+# ---- cleanup -----------------------------------------------------------------------------------
+rm -rf /etc/dahdi
+[ "$dahdi_existed" = 1 ] && cp -a "$T/dahdi.orig" /etc/dahdi
+rm -rf /root/tlania-privesc $SECRET /var/www/backup/*.tar /var/www/db/calendar.db
+if [ "$fail" = 0 ]; then rm -rf "$T"; echo OK; else echo "$fail check(s) failed; helper output in $T/out.log"; fi
+[ "$fail" = 0 ]

@@ -218,6 +218,20 @@ $BACKUP_PLAN = array(
                      * y solo estos nombres de archivo. */
                     'rootfiles'     =>  array('system.conf', 'genconf_parameters',
                         'init.conf', 'modules', 'assigned-spans.conf', 'span-types.conf'),
+                    /* The archive is untrusted (the web user can write /var/www/backup) and these
+                     * files are read by root: init.conf is sourced by the DAHDI init scripts,
+                     * modules names the kernel modules modprobe loads, the rest is parsed by
+                     * dahdi_cfg, dahdi_genconf and the span scripts. Each one is installed only
+                     * when its content passes its validator (be_validate_root_items); otherwise
+                     * the live file stays. */
+                    'rootvalidate'  =>  array(
+                        'init.conf'             =>  'be_valid_shell_settings',
+                        'modules'               =>  'be_valid_dahdi_modules',
+                        'system.conf'           =>  'be_valid_dahdi_system_conf',
+                        'genconf_parameters'    =>  'be_valid_dahdi_tokens',
+                        'assigned-spans.conf'   =>  'be_valid_dahdi_tokens',
+                        'span-types.conf'       =>  'be_valid_dahdi_tokens',
+                    ),
                 ),
             ),
         ),
@@ -620,7 +634,8 @@ function be_main($argv)
  *                              escrita en stdin, 'stdout' => ruta en la que se
  *                              escribe stdout (entonces $output queda vacío),
  *                              'env' => arreglo de entorno,
- *                              'fd3' => recurso de flujo pasado como descriptor 3
+ *                              'fd3' => recurso de flujo pasado como descriptor 3,
+ *                              'cwd' => directorio de trabajo del comando
  *
  * @return  int     estado de salida del comando (-1 si no pudo iniciarse)
  */
@@ -636,7 +651,7 @@ function be_run(array $command, &$output = NULL, array $options = array())
     );
     if (isset($options['fd3'])) $descriptors[3] = $options['fd3'];
     // un programa ausente se informa más abajo, no como advertencia de PHP
-    $proc = @proc_open($command, $descriptors, $pipes, NULL,
+    $proc = @proc_open($command, $descriptors, $pipes, isset($options['cwd']) ? $options['cwd'] : NULL,
         isset($options['env']) ? $options['env'] : NULL);
     if (!is_resource($proc)) {
         fwrite(STDERR, "ERR: failed to run {$command[0]}\n");
@@ -846,6 +861,9 @@ function be_remove_work_tree($sPath)
  *     enlaces simbólicos); los árboles estrictamente solo de root los escribe solo root
  *     para una lista de permitidos explícita de nombres de archivo. Los modos provienen de una política fija
  *     (0644/0664/0755/0775), nunca setuid/setgid/sticky del archivo.
+ *  4. los archivos de root que otro programa de root lee, ejecuta o incluye con "." (el
+ *     /etc/dahdi/init.conf de los scripts de DAHDI, /etc/dahdi/modules...) solo se instalan si
+ *     su contenido pasa el validador del plan ('rootvalidate'), y nunca como ejecutables.
  * ------------------------------------------------------------------------- */
 
 // Usuarios sin privilegios como los que una restauración puede escribir árboles activos
@@ -1507,7 +1525,9 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
         $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines, $bPrivate);
         if ($ctx !== FALSE) foreach ($items as $item) {
             $in = ($item['type'] == 'f') ? fopen($item['src'], 'rb') : NULL;
-            $result = be_install_item($ctx, $item['rel'], $item['type'], $item['mode'],
+            // a root-only file from the archive is never executable (configuration and data only)
+            $result = be_install_item($ctx, $item['rel'], $item['type'],
+                ($item['type'] == 'f') ? ($item['mode'] & 0664) : $item['mode'],
                 $in, ($item['type'] == 'f') ? filesize($item['src']) : 0, $writer['allow']);
             $lines[] = $result[0];
             if ($in) fclose($in);
@@ -1926,7 +1946,9 @@ function be_publish_backup($sPackedPath, $sDestination)
     if (!@chown($sPackedPath, 'asterisk') || !@chgrp($sPackedPath, 'asterisk')) {
         fwrite(STDERR, "WARN: failed to give $sPackedPath to asterisk\n");
     }
-    chmod($sPackedPath, 0644);
+    /* 0640: the backup holds files that are not world-readable on the system (sasldb2,
+     * acl.db, email.db, MariaDB dumps); only the web user (owner) and its group read it */
+    chmod($sPackedPath, 0640);
     if (@rename($sPackedPath, $sDestination)) return TRUE;
 
     $output = NULL;
@@ -2057,32 +2079,161 @@ function backupComponent_sqlitedb($sLevelTag, &$backupComponent, $sWorkingDir)
     return backupComponent_file($sLevelTag, $backupComponent, $sWorkingDir);
 }
 
+/* ---- Collecting the files of a backup without following planted symlinks ----------------
+ *
+ * The backup runs as root but most component paths live in trees the web user asterisk owns
+ * (/var/www/db, /var/lib/asterisk, /var/spool/asterisk...). That user may replace a component
+ * file or directory with a symlink (ln -s /etc/shadow /var/www/db/calendar.db) and then ask for
+ * a backup: root would copy the target into a tarball the web user reads. So:
+ *  - a directory path is resolved component by component (be_trusted_dir_resolve); a symlink
+ *    is followed only when an unprivileged user cannot have planted it (owned by root, or in a
+ *    directory only root can write), otherwise the component is refused;
+ *  - the process then enters that directory and checks getcwd() is the resolved path, so a
+ *    swap after the check is noticed, and works with plain names relative to it (no
+ *    intermediate directory is resolved again);
+ *  - a file is copied only when lstat() says it is a regular file and the opened file (fstat)
+ *    is that same inode: a symlink, fifo, device or a swap between the two is refused; a
+ *    hard-linked file in a directory an unprivileged user can write is refused as well;
+ *  - tar archives a directory tree from inside its pinned parent; GNU tar never follows the
+ *    symlinks inside the tree (no -h), it stores them as symlinks;
+ *  - pathlist members are copied one by one this way into a root-only staging tree that tar packs.
+ * ---------------------------------------------------------------------------------------- */
+
+// TRUE when only root can create or rename entries in directory $sDir (owned by root, no group/other write)
+function be_dir_root_only($sDir)
+{
+    $st = @stat($sDir);
+    return $st !== FALSE && $st['uid'] == 0 && !($st['mode'] & 0022);
+}
+
+/**
+ * Real path of directory $sDir, following only symlinks an unprivileged user cannot have
+ * planted (owned by root or in a root-only directory).
+ *
+ * @return  mixed   the real path, NULL when a component is missing or not a directory,
+ *                  FALSE when a symlink is refused ($sWhy says which)
+ */
+function be_trusted_dir_resolve($sDir, &$sWhy)
+{
+    $sWhy = NULL;
+    $parts = explode('/', $sDir);
+    $sCur = '/';
+    $iHops = 0;
+    while (count($parts) > 0) {
+        $sPart = array_shift($parts);
+        if ($sPart === '' || $sPart === '.') continue;
+        if ($sPart === '..') { $sCur = dirname($sCur); continue; }
+        $sNext = ($sCur === '/') ? "/$sPart" : "$sCur/$sPart";
+        $st = @lstat($sNext);
+        if ($st === FALSE) return NULL;
+        if (($st['mode'] & 0170000) == 0120000) {
+            if ($st['uid'] != 0 && !be_dir_root_only($sCur)) {
+                $sWhy = "$sNext is a symlink in a directory an unprivileged user can write";
+                return FALSE;
+            }
+            $sTarget = @readlink($sNext);
+            if ($sTarget === FALSE || $sTarget === '' || ++$iHops > 40) {
+                $sWhy = "$sNext: unusable symlink";
+                return FALSE;
+            }
+            if ($sTarget[0] == '/') $sCur = '/';
+            $parts = array_merge(explode('/', $sTarget), $parts);
+            continue;
+        }
+        if (($st['mode'] & 0170000) != 0040000) return NULL;
+        $sCur = $sNext;
+    }
+    return $sCur;
+}
+
+/**
+ * Enters directory $sDir (be_trusted_dir_resolve) and checks it is still that directory.
+ * Returns the real path (the process is then inside it; the caller goes back with
+ * chdir($sOldCwd)), NULL when it does not exist, FALSE when refused ($sWhy).
+ */
+function be_enter_dir($sDir, &$sWhy)
+{
+    $sReal = be_trusted_dir_resolve($sDir, $sWhy);
+    if (!is_string($sReal)) return $sReal;
+    if (!@chdir($sReal)) return NULL;
+    if (getcwd() !== $sReal) {
+        $sWhy = "$sDir changed while it was being opened";
+        return FALSE;
+    }
+    return $sReal;
+}
+
+/**
+ * Copies file $sName of the current directory (entered with be_enter_dir) to $sDest (new file
+ * in a root-only tree), without following symlinks; the copy keeps the mode and mtime.
+ *
+ * @return  mixed   TRUE, NULL when it does not exist, FALSE when refused or failed ($sWhy)
+ */
+function be_copy_nofollow($sName, $sDest, &$sWhy)
+{
+    $sWhy = NULL;
+    $lst = @lstat($sName);
+    if ($lst === FALSE) return NULL;
+    if (($lst['mode'] & 0170000) != 0100000) {
+        $sWhy = 'not a regular file (symlink, fifo or device)';
+        return FALSE;
+    }
+    if ($lst['nlink'] > 1 && !be_dir_root_only('.')) {
+        $sWhy = 'hard-linked file in a directory an unprivileged user can write';
+        return FALSE;
+    }
+    $in = @fopen($sName, 'rb');
+    if ($in === FALSE) { $sWhy = 'cannot be opened'; return FALSE; }
+    $fst = fstat($in);
+    if ($fst === FALSE || $fst['dev'] != $lst['dev'] || $fst['ino'] != $lst['ino']
+        || ($fst['mode'] & 0170000) != 0100000) {
+        fclose($in);
+        $sWhy = 'changed while it was being opened';
+        return FALSE;
+    }
+    $oldUmask = umask(0077);
+    $out = @fopen($sDest, 'xb');
+    umask($oldUmask);
+    if ($out === FALSE) { fclose($in); $sWhy = "cannot create $sDest"; return FALSE; }
+    $n = stream_copy_to_stream($in, $out);
+    fclose($in);
+    $bOk = fclose($out) && $n === $fst['size'];
+    if (!$bOk) { @unlink($sDest); $sWhy = 'copy failed'; return FALSE; }
+    chmod($sDest, $fst['mode'] & 0777);
+    @touch($sDest, $fst['mtime']);
+    return TRUE;
+}
+
+// be_copy_nofollow() of the absolute path $sPath (be_enter_dir on its directory)
+function be_copy_path_nofollow($sPath, $sDest, &$sWhy)
+{
+    $sOldCwd = getcwd();
+    $r = be_enter_dir(dirname($sPath), $sWhy);
+    if (is_string($r)) $r = be_copy_nofollow(basename($sPath), $sDest, $sWhy);
+    @chdir(($sOldCwd === FALSE) ? '/' : $sOldCwd);
+    return $r;
+}
+
 function backupComponent_file($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    $bResult = TRUE;
-
-    // Si es un arreglo, respaldar el primero que se encuentre
+    // Si es un arreglo, respaldar el primero que se encuentre (un enlace simbólico también cuenta)
     $backuppath = NULL;
-    if (is_array($backupComponent['path'])) {
-        foreach ($backupComponent['path'] as $bp) {
-            $backuppath = $bp;
-            if (file_exists($backuppath)) break;
-        }
-    } else {
-        $backuppath = $backupComponent['path'];
+    foreach ((array)$backupComponent['path'] as $bp) {
+        $backuppath = $bp;
+        if (file_exists($bp) || is_link($bp)) break;
     }
 
-    if(!is_file($backuppath)) {
-        fprintf(STDERR, "WARN: $sLevelTag: file ".$backuppath." not found\n");
+    $sWhy = NULL;
+    $r = be_copy_path_nofollow($backuppath, $sWorkingDir.'/'.basename($backuppath), $sWhy);
+    if (is_null($r)) {
+        fwrite(STDERR, "WARN: $sLevelTag: file ".$backuppath." not found\n");
         return TRUE;
     }
-
-    $sDestination = $sWorkingDir.'/'.basename($backuppath);
-    if (!copy($backuppath, $sDestination)) {
-        fwrite(STDERR, "ERR: $sLevelTag: failed to copy ".$backuppath." to destination $sWorkingDir\n");
-        $bResult = FALSE;
+    if ($r !== TRUE) {
+        fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $backuppath: $sWhy\n");
+        return FALSE;
     }
-    return $bResult;
+    return TRUE;
 }
 
 function backupComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
@@ -2092,53 +2243,126 @@ function backupComponent_dirkeep($sLevelTag, &$backupComponent, $sWorkingDir)
 
 function backupComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir)
 {
+    $sOldCwd = getcwd();
+    $bResult = be_backup_dir_inner($sLevelTag, $backupComponent, $sWorkingDir);
+    @chdir(($sOldCwd === FALSE) ? '/' : $sOldCwd);
+    return $bResult;
+}
+
+function be_backup_dir_inner($sLevelTag, array $backupComponent, $sWorkingDir)
+{
     $bMayBeMissing = isset($backupComponent['mustExist']) && $backupComponent['mustExist'] == 'no';
-    if (isset($backupComponent['dirname']) &&
-        is_dir($backupComponent['parentdir']."/".$backupComponent['dirname']) === false) {
+    $sParent = rtrim($backupComponent['parentdir'], '/');
+    $sTarball = $sWorkingDir.'/'.$backupComponent['backupfile'];
+    $sWhy = NULL;
+
+    if (isset($backupComponent['dirname'])) {
+        $sDir = $sParent.'/'.$backupComponent['dirname'];
+        $sReal = be_trusted_dir_resolve($sDir, $sWhy);
+        if ($sReal === FALSE) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: $sWhy\n");
+            return FALSE;
+        }
+        if (is_null($sReal)) {
+            if ($bMayBeMissing) {
+                fwrite(STDERR, "WARN: $sLevelTag: directory $sDir not found, ".$backupComponent['backupfile']." skipped\n");
+                return TRUE;
+            }
+            fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
+            return FALSE;
+        }
+        if ($sReal === '/') {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing to back up / as $sDir\n");
+            return FALSE;
+        }
+        // tar runs inside the real parent directory, pinned by be_enter_dir
+        $sMember = basename($sReal);
+        if (!is_string(be_enter_dir(dirname($sReal), $sWhy))) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: ".($sWhy ?: 'directory vanished')."\n");
+            return FALSE;
+        }
+        $st = @lstat($sMember);
+        if ($st === FALSE || ($st['mode'] & 0170000) != 0040000) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: changed while it was being opened\n");
+            return FALSE;
+        }
+        /* archivedir: the top directory inside the archive (member names only, not symlink
+         * targets) keeps the layout of every existing backup; also when a trusted symlink
+         * gave the live directory another name */
+        $sArchiveTop = isset($backupComponent['archivedir']) ? $backupComponent['archivedir'] : $backupComponent['dirname'];
+        $transform = array();
+        if ($sArchiveTop !== $sMember) {
+            if (!preg_match('/^[A-Za-z0-9_-]+$/D', $sMember) || !preg_match('/^[A-Za-z0-9_-]+$/D', $sArchiveTop)) {
+                fwrite(STDERR, "ERR: $sLevelTag: invalid archive directory for ".$backupComponent['backupfile']."\n");
+                return FALSE;
+            }
+            $transform = array('--transform', 's,^'.$sMember.','.$sArchiveTop.',S');
+        }
+        $output = NULL;
+        $retval = be_run(array_merge(array('tar', '-czf', $sTarball), $transform, array('--', $sMember)),
+            $output, array('cwd' => getcwd()));
+        if ($retval != 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    /* Las entradas de pathlist son comodines relativos a parentdir: cada archivo regular que
+     * coincide se copia sin seguir enlaces (be_copy_nofollow) a un árbol de preparación solo de
+     * root con el mismo nombre relativo, y tar empaqueta ese árbol. */
+    $sStage = be_private_dir(be_work_base(), 'collect');
+    $members = array();
+    $bOk = TRUE;
+    foreach ($backupComponent['pathlist'] as $sPattern) {
+        $sSubdir = dirname($sPattern);
+        $sGlob = basename($sPattern);
+        if (strpos($sGlob, '/') !== FALSE || ($sSubdir !== '.' && !be_restore_relpath_ok($sSubdir))) {
+            fwrite(STDERR, "ERR: $sLevelTag: invalid pathlist entry $sPattern\n");
+            $bOk = FALSE;
+            continue;
+        }
+        $sDir = ($sSubdir === '.') ? $sParent : "$sParent/$sSubdir";
+        $r = be_enter_dir($sDir, $sWhy);
+        if ($r === FALSE) {
+            fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: $sWhy\n");
+            $bOk = FALSE;
+            continue;
+        }
+        if (is_null($r)) continue;
+        foreach (glob($sGlob) ?: array() as $sName) {
+            $sRel = ($sSubdir === '.') ? $sName : "$sSubdir/$sName";
+            if (isset($members[$sRel])) continue;
+            if (!is_dir("$sStage/".dirname($sRel)) && !mkdir("$sStage/".dirname($sRel), 0700, TRUE)) {
+                $bOk = FALSE;
+                continue;
+            }
+            $r = be_copy_nofollow($sName, "$sStage/$sRel", $sWhy);
+            if ($r === TRUE) {
+                $members[$sRel] = TRUE;
+            } elseif ($r === FALSE) {
+                fwrite(STDERR, "WARN: $sLevelTag: $sDir/$sName skipped: $sWhy\n");
+            }
+        }
+    }
+    @chdir('/');
+    if (!$bOk) {
+        be_remove_work_tree($sStage);
+        return FALSE;
+    }
+    if (count($members) <= 0) {
+        be_remove_work_tree($sStage);
         if ($bMayBeMissing) {
-            fwrite(STDERR, "WARN: $sLevelTag: directory ".rtrim($backupComponent['parentdir'], '/').'/'
-                .$backupComponent['dirname']." not found, ".$backupComponent['backupfile']." skipped\n");
+            fwrite(STDERR, "WARN: $sLevelTag: no files match ".implode(' ', $backupComponent['pathlist'])
+                ." in $sParent, ".$backupComponent['backupfile']." skipped\n");
             return TRUE;
         }
         fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
         return FALSE;
     }
-
-    /* Las entradas de pathlist son comodines relativos a parentdir: se expanden aquí
-     * (sin shell) y se entregan a tar los nombres de miembro relativos. */
-    $sParent = rtrim($backupComponent['parentdir'], '/');
-    $members = array();
-    if (isset($backupComponent['pathlist'])) {
-        foreach ($backupComponent['pathlist'] as $sPattern) {
-            foreach (glob($sParent.'/'.$sPattern) as $sMatch) {
-                $members[] = substr($sMatch, strlen($sParent) + 1);
-            }
-        }
-    } else {
-        $members[] = $backupComponent['dirname'];
-    }
-    if (count($members) <= 0 && $bMayBeMissing) {
-        fwrite(STDERR, "WARN: $sLevelTag: no files match ".implode(' ', $backupComponent['pathlist'])
-            ." in $sParent, ".$backupComponent['backupfile']." skipped\n");
-        return TRUE;
-    }
-    /* archivedir: the top directory is renamed inside the archive (member names only, not
-     * symlink targets), so the archive keeps the layout of every existing backup */
-    $transform = array();
-    if (isset($backupComponent['archivedir'], $backupComponent['dirname'])
-        && $backupComponent['archivedir'] !== $backupComponent['dirname']) {
-        if (!preg_match('/^[A-Za-z0-9_-]+$/D', $backupComponent['dirname'])
-            || !preg_match('/^[A-Za-z0-9_-]+$/D', $backupComponent['archivedir'])) {
-            fwrite(STDERR, "ERR: $sLevelTag: invalid archive directory for ".$backupComponent['backupfile']."\n");
-            return FALSE;
-        }
-        $transform = array('--transform', 's,^'.$backupComponent['dirname'].','.$backupComponent['archivedir'].',S');
-    }
     $output = NULL;
-    $retval = (count($members) > 0)
-        ? be_run(array_merge(array('tar', '-C', ($sParent === '') ? '/' : $sParent, '-czf',
-            $sWorkingDir.'/'.$backupComponent['backupfile']), $transform, array('--'), $members), $output)
-        : 1;
+    $retval = be_run(array_merge(array('tar', '-C', $sStage, '-czf', $sTarball, '--'), array_keys($members)), $output);
+    be_remove_work_tree($sStage);
     if ($retval != 0) {
         fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
         return FALSE;
@@ -2766,11 +2990,130 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
                 ? be_restore_dir_mode($info['mode'], $bPrivate) : be_restore_file_mode($info['mode'], $bPrivate),
             'src' => $sStage.'/'.$sName);
     }
+    if (isset($backupComponent['rootvalidate'])) {
+        $items = be_validate_root_items($sLevelTag, $backupComponent['rootvalidate'], $items);
+    }
     $bOk = be_install_items($sLevelTag, $writer, $sTarget, $sMode, $items, $bPrivate);
     be_remove_work_tree($sStage);
     return $bOk;
 }
 
+/* ---- Content validation of the root files of a restore (rootvalidate) ------------------------
+ *
+ * A file that root later sources, executes or parses is never installed verbatim from the
+ * untrusted archive: each validator returns TRUE or the reason the content is refused. The
+ * rules are strict allowlists (plain names, numbers, paths, separators); anything else, shell
+ * syntax included ($, `, ;, |, &, <, >, quotes in the wrong place, backslashes, control
+ * characters), refuses the whole file. */
+
+// Items whose name has a validator are kept only when their content passes it
+function be_validate_root_items($sLevelTag, array $validators, array $items)
+{
+    $kept = array();
+    foreach ($items as $item) {
+        if ($item['type'] == 'f' && isset($validators[$item['rel']])) {
+            $fn = $validators[$item['rel']];
+            $iSize = @filesize($item['src']);
+            $sContent = ($iSize !== FALSE && $iSize <= 1048576) ? @file_get_contents($item['src']) : FALSE;
+            $r = ($sContent === FALSE) ? 'unreadable or larger than 1 MiB' : $fn($sContent);
+            if ($r !== TRUE) {
+                fwrite(STDERR, "WARN: $sLevelTag: {$item['rel']} not restored, $r\n");
+                continue;
+            }
+        }
+        $kept[] = $item;
+    }
+    return $kept;
+}
+
+// NULL when $s holds no control characters other than tab and newline (and CR when $bCr); else the reason
+function be_valid_text($s, $bCr = FALSE)
+{
+    return preg_match($bCr ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/' : '/[\x00-\x08\x0b-\x1f\x7f]/', $s)
+        ? 'it contains control characters' : NULL;
+}
+
+/* /etc/dahdi/init.conf, sourced by the DAHDI init scripts as root: only blank lines, comments
+ * and plain assignments of DAHDI_*, XPP_* or ASTERISK_* variables (never PATH, IFS, LD_*...)
+ * whose value is a word, or a quoted list of words, of [A-Za-z0-9_.,:+@%=-] (no paths, no
+ * expansion, no command, nothing after the value but a comment). */
+function be_valid_shell_settings($s)
+{
+    $sWhy = be_valid_text($s);
+    if (!is_null($sWhy)) return $sWhy;
+    $w = '[A-Za-z0-9_.,:+@%=-]';
+    $sRe = '/^[ \t]*(?:DAHDI|XPP|ASTERISK)_[A-Z0-9_]*=(?:'.$w.'*|"(?:'.$w.'|[ \t])*"|\'(?:'.$w.'|[ \t])*\')'
+        .'(?:[ \t]+#.*)?[ \t]*$/D';
+    foreach (explode("\n", $s) as $i => $sLine) {
+        if (preg_match('/^[ \t]*(?:#.*)?$/D', $sLine) || preg_match($sRe, $sLine)) continue;
+        return 'line '.($i + 1).' is not a plain DAHDI_, XPP_ or ASTERISK_ setting';
+    }
+    return TRUE;
+}
+
+/* /etc/dahdi/modules (the init scripts modprobe each name as root): blank lines, comments and the
+ * module lines dahdiconfig accepts (dahdi_parse_module_line: a name of [a-z0-9_]{1,64}, optionally
+ * commented out with a leading '#' or followed by a '#' comment) */
+function be_valid_dahdi_modules($s)
+{
+    $sWhy = be_valid_text($s, TRUE);
+    if (!is_null($sWhy)) return $sWhy;
+    foreach (explode("\n", $s) as $i => $sLine) {
+        $sLine = trim($sLine, " \t");
+        if ($sLine === '' || $sLine[0] === '#' || preg_match('/^(#?)([a-z0-9_]{1,64})(\s*#.*)?\s*$/Ds', $sLine)) continue;
+        return 'line '.($i + 1).' is not a module name';
+    }
+    return TRUE;
+}
+
+// Characters of a dahdi_cfg / dahdi_genconf / span file value (no shell syntax)
+define('BE_DAHDI_TOKEN', '[A-Za-z0-9_.,:\/=+@*-]');
+
+/* /etc/dahdi/system.conf (dahdi_cfg, as root): blank lines, comments and "key = value" lines,
+ * the value a list of tokens; an optional trailing comment */
+function be_valid_dahdi_system_conf($s)
+{
+    $sWhy = be_valid_text($s, TRUE);
+    if (!is_null($sWhy)) return $sWhy;
+    $t = BE_DAHDI_TOKEN;
+    foreach (explode("\n", $s) as $i => $sLine) {
+        if (preg_match('/^\s*(?:#.*)?$/D', $sLine)
+            || preg_match('/^\s*[A-Za-z0-9_&-]+\s*=\s*(?:'.$t.'+(?:[ \t]+'.$t.'+)*)?\s*(?:#.*)?$/D', $sLine)) continue;
+        return 'line '.($i + 1).' is not a plain key=value setting';
+    }
+    return TRUE;
+}
+
+/* genconf_parameters (dahdi_genconf), assigned-spans.conf and span-types.conf (dahdi_span_assignments,
+ * dahdi_span_types): blank lines, comments and lines of whitespace-separated tokens */
+function be_valid_dahdi_tokens($s)
+{
+    $sWhy = be_valid_text($s, TRUE);
+    if (!is_null($sWhy)) return $sWhy;
+    $t = BE_DAHDI_TOKEN;
+    foreach (explode("\n", $s) as $i => $sLine) {
+        if (preg_match('/^\s*(?:#.*)?$/D', $sLine)
+            || preg_match('/^\s*'.$t.'+(?:[ \t]+'.$t.'+)*\s*(?:#.*)?$/D', $sLine)) continue;
+        return 'line '.($i + 1).' holds characters outside the allowed set';
+    }
+    return TRUE;
+}
+
+/* Trust model of the MariaDB restore. The dump comes from an untrusted archive (the web user can
+ * write /var/www/backup and run this helper), so it never runs with MariaDB root privileges:
+ *  - an application database (asterisk, asteriskcdrdb, roundcubedb...) is loaded by the mysql
+ *    client in --sandbox --local-infile=0 mode, as the unprivileged system user be_sql_user(),
+ *    through a temporary account granted only on that database (be_mysql_load_untrusted): the
+ *    SQL can change that database and nothing else (no other schema, no account, no FILE,
+ *    no SUPER, no client shell escapes);
+ *  - the `mysql` system schema is never replaced: the dump is loaded the same way into a scratch
+ *    database and root reads only the account rows from it (be_mysql_account_plan): accounts
+ *    with a valid name and password hash, never root or the reserved users, never roles, never
+ *    global privileges, never a grant on the system databases (be_mysql_system_db_pattern).
+ * Root itself only creates and drops the temporary account and the scratch database, and issues
+ * the account statements it built. What remains in the hands of whoever writes a backup is the
+ * content of the application databases and the application accounts, which the web user can
+ * already change through the web interface. */
 function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $sMysqlRootPass;
@@ -4303,6 +4646,11 @@ function be_mysql_account_plan(array $accounts, $quoteFn)
             $warnings[] = 'database grant with an invalid database name skipped';
             continue;
         }
+        if (be_mysql_system_db_pattern($row['Db'])) {
+            $warnings[] = 'grant of '.json_encode($row['User']).' on the system database pattern '
+                .json_encode($row['Db']).' is not restored';
+            continue;
+        }
         $privs = array();
         foreach ($dbPrivs as $sColumn => $sPriv) {
             if (isset($row[$sColumn]) && $row[$sColumn] == 'Y') $privs[] = $sPriv;
@@ -4312,6 +4660,25 @@ function be_mysql_account_plan(array $accounts, $quoteFn)
             .$restored[$sKey].((isset($row['Grant_priv']) && $row['Grant_priv'] == 'Y') ? ' WITH GRANT OPTION' : '');
     }
     return array('statements' => $statements, 'warnings' => $warnings);
+}
+
+/* TRUE when the database pattern $s of a mysql.db row (_ and % are LIKE wildcards, \\ escapes)
+ * matches a MariaDB system database: a grant there (e.g. UPDATE on mysql.global_priv) would
+ * let a restored account give itself any privilege */
+function be_mysql_system_db_pattern($s)
+{
+    $sRe = '';
+    for ($i = 0, $n = strlen($s); $i < $n; $i++) {
+        $c = $s[$i];
+        if ($c === '\\' && $i + 1 < $n) $sRe .= preg_quote($s[++$i], '/');
+        elseif ($c === '_') $sRe .= '.';
+        elseif ($c === '%') $sRe .= '.*';
+        else $sRe .= preg_quote($c, '/');
+    }
+    foreach (array('mysql', 'information_schema', 'performance_schema', 'sys') as $sDb) {
+        if (preg_match('/^'.$sRe.'$/Dis', $sDb)) return TRUE;
+    }
+    return FALSE;
 }
 
 // Cuentas (filas de users/global_priv y db) encontradas en la base de datos temporal $sDb

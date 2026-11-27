@@ -1,3 +1,25 @@
+tlania-system (5.0.0.45) trixie; urgency=medium
+
+  * backupengine (security): a backup no longer follows symlinks the web
+    user planted. File components are copied only when they are regular files
+    (lstat + fstat of the same inode), directories are resolved without
+    symlinks an unprivileged user can create and archived from inside the
+    pinned parent, pathlist members are copied one by one. A planted
+    /var/www/db/calendar.db -> /etc/shadow no longer puts root-only files into
+    the tarball, which is now 0640 instead of 0644.
+  * backupengine (security): the restore of /etc/dahdi validates the content
+    of its root files before installing them: init.conf (sourced as root by
+    the DAHDI scripts) only takes plain DAHDI_/XPP_/ASTERISK_ settings,
+    modules only module names (the dahdiconfig rule), system.conf,
+    genconf_parameters and the span files only plain tokens; an invalid file
+    is not restored and root files are never installed executable. The
+    MariaDB account restore no longer grants on the system databases; the
+    trust model of the database restore is documented in the helper.
+  * tests/backup_privesc_test.php and tests/backup_privesc_root_test.sh (root,
+    container only) turn the audit proofs of concept into regression tests.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 09:57:55 +0000
+
 tlania-system (5.0.0.44) trixie; urgency=medium
 
   * Spanish translations for the currency, DHCP (server, client list, MAC
