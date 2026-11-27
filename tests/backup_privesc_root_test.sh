@@ -73,6 +73,40 @@ txt=$(backup_text /var/www/backup/poc2.tar)
 check "backup: symlinked /var/lib/asterisk/sounds -> root-only directory is not followed" lacks "$txt" SECRET-DIR
 rm -f /var/lib/asterisk/sounds
 
+# race: while as_sounds is backed up, asterisk keeps exchanging its own /var/lib/asterisk/sounds
+# with a symlink to a root-only tree that has the same custom/ child (renameat2 RENAME_EXCHANGE),
+# trying to hit the window between the helper entering the directory and tar starting in it
+RACE_ATTEMPTS=${RACE_ATTEMPTS:-300}
+rm -rf /var/lib/asterisk/sounds /var/lib/asterisk/sounds.x
+as_ast mkdir -p /var/lib/asterisk/sounds/custom
+as_ast sh -c 'echo LEGIT-SOUND > /var/lib/asterisk/sounds/custom/legit.wav'
+as_ast ln -s /root/tlania-privesc /var/lib/asterisk/sounds.x
+rm -f "$T/race.stop"
+as_ast python3 -c '
+import ctypes, os, sys, time
+libc = ctypes.CDLL(None, use_errno=True)
+os.chdir("/var/lib/asterisk")
+end = time.time() + 900
+while not os.path.exists(sys.argv[1]) and time.time() < end:
+    for _ in range(200):
+        libc.renameat2(-100, b"sounds", -100, b"sounds.x", 2)
+' "$T/race.stop" &
+flipper=$!
+leaked=0; legit=0
+for i in $(seq 1 "$RACE_ATTEMPTS"); do
+    rm -f /var/www/backup/race.tar
+    php "$HELPER" --backup --backupfile race.tar --tmpdir /var/www/backup --components as_sounds >/dev/null 2>&1
+    [ -f /var/www/backup/race.tar ] || continue
+    body=$(tar -xOf /var/www/backup/race.tar --wildcards 'backup/*.tgz' 2>/dev/null | tar -xOzi 2>/dev/null)
+    [[ "$body" == *LEGIT-SOUND* ]] && legit=$((legit + 1))
+    if [[ "$body" == *SECRET-DIR* ]]; then leaked=$i; break; fi
+done
+touch "$T/race.stop"; wait "$flipper" 2>/dev/null
+echo "race: $i attempt(s), $legit tarball(s) with the real tree, leak at attempt ${leaked}"
+check "backup race: exchanging the asterisk-owned parent never puts root-only content in the tarball" test "$leaked" = 0
+check "backup race: backups still made during the race hold the real tree" test "$legit" -gt 0
+rm -rf /var/lib/asterisk/sounds /var/lib/asterisk/sounds.x /var/www/backup/race.tar
+
 # ---- 3a. legitimate calendar_db round trip ---------------------------------------------------
 rm -f /var/www/db/calendar.db
 as_ast sh -c 'echo CALENDAR-DATA > /var/www/db/calendar.db'

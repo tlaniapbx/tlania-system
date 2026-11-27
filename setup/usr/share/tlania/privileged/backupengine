@@ -2298,9 +2298,12 @@ function be_backup_dir_inner($sLevelTag, array $backupComponent, $sWorkingDir)
             }
             $transform = array('--transform', 's,^'.$sMember.','.$sArchiveTop.',S');
         }
+        /* no 'cwd' option: proc_open would chdir() the child to the path string again, and the
+         * asterisk-owned parents could be swapped for a link in that window; tar inherits the
+         * process cwd pinned by be_enter_dir ($sTarball is absolute) */
         $output = NULL;
         $retval = be_run(array_merge(array('tar', '-czf', $sTarball), $transform, array('--', $sMember)),
-            $output, array('cwd' => getcwd()));
+            $output);
         if ($retval != 0) {
             fwrite(STDERR, "ERR: $sLevelTag: failed to create tarball ".$backupComponent['backupfile']." on destination $sWorkingDir\n");
             return FALSE;

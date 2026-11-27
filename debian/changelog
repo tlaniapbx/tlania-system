@@ -1,3 +1,16 @@
+tlania-system (5.0.0.46) trixie; urgency=medium
+
+  * backupengine (security): tar of a directory component no longer gets the
+    working directory as a path ('cwd' => getcwd()), which made the tar child
+    chdir() by name again after the helper had entered and verified the
+    directory; the web user owns those parents (/var/lib/asterisk/sounds,
+    monitor, voicemail ...) and could exchange one with a symlink in that
+    window to archive a root-only directory's same-named child. tar now
+    inherits the pinned working directory. Regression test: a concurrent
+    RENAME_EXCHANGE race in tests/backup_privesc_root_test.sh.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 14:11:28 +0000
+
 tlania-system (5.0.0.45) trixie; urgency=medium
 
   * backupengine (security): a backup no longer follows symlinks the web
