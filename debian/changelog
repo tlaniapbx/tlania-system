@@ -1,3 +1,20 @@
+tlania-system (5.0.0.39) trixie; urgency=medium
+
+  * FX-110: privileged helper dahdiconfig gains the actions the tlaniaPBX
+    DAHDI page needs now that /etc/dahdi (except system.conf),
+    /etc/modprobe.d/dahdi.conf and /etc/wanpipe stay root's: --genconf
+    (dahdi_genconf system, then system.conf back to asterisk, never through a
+    link), --write-modules (ordered sys|ud:name:0|1 entries or --reset),
+    --write-modprobe (module:key=value entries) and --write-wanpipe (yes T1|E1,
+    or no; nothing when wanpipe is not installed). Paths are fixed; module
+    names must match [a-z0-9_]{1,64} and be known DAHDI drivers or already be
+    listed in root's /etc/dahdi/modules; keys and values carry no spaces,
+    newlines or shell characters; a refused request changes no file. Files are
+    written atomically (temporary file in the same directory, 0644, rename).
+  * tests/dahdiconfig_actions_test.php covers every action and refusal.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 02:12:22 +0000
+
 tlania-system (5.0.0.38) trixie; urgency=medium
 
   * FX-108: restoring the email database (em_db) copies the source's
