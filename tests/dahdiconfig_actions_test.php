@@ -72,10 +72,11 @@ function run_child($uid, $mode, array $args = array())
 {
     global $T;
     $p = proc_open(array_merge(array(PHP_BINARY, "$T/child.php", (string)$uid, $mode), $args),
-        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('file', "$T/child.err", 'w')), $pipes);
     $out = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
-    return array(proc_close($p), $out);
+    $r = proc_close($p);
+    return array($r, $out, (string)file_get_contents("$T/child.err"));
 }
 
 ok(function_exists('dahdiconfig_main'), 'dahdiconfig_main() exists');
@@ -189,6 +190,95 @@ ok(run_action(array('--write-modules', '--reset')) !== 0 && file_get_contents("$
     && count(glob("$T/dahdi.real/.*tlania*")) === 0, 'modules: /etc/dahdi being a link is refused, nothing written');
 unlink("$T/dahdi");
 rename("$T/dahdi.real", "$T/dahdi");
+
+/* ---------- --write-modules reads /etc/dahdi/modules only when it is root's (F1) ---------- */
+// a modules file root does not own (or group/other writable, a link, not a regular file) is never
+// read: its text would be "laundered" into a root 0644 file and its names become known
+$web = "# web junk\nlaunder_drv\n\n# Digium TDM400P\nwctdm\n";
+file_put_contents(DAHDI_MODULES_CONF, $web);
+chmod(DAHDI_MODULES_CONF, 0664);
+ok(run_action(array('--write-modules', 'sys:wctdm:1')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $web
+    && (fileperms(DAHDI_MODULES_CONF) & 0777) === 0664, 'F1: a group-writable modules file is refused, file unchanged');
+chmod(DAHDI_MODULES_CONF, 0666);
+ok(run_action(array('--write-modules', 'ud:wctdm:1')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $web,
+    'F1: a world-writable modules file is refused, file unchanged');
+chmod(DAHDI_MODULES_CONF, 0664);
+list($rc, , $err) = run_child(posix_geteuid(), 'run', array('--write-modules', 'sys:wctdm:1'));
+ok($rc !== 0 && strpos($err, 'chown root:root') !== FALSE && strpos($err, 'postinst') !== FALSE,
+    'F1: the refusal tells the admin to run the postinst / chown root:root');
+// P3: the file of another user (asterisk on an upgraded system); the directory is root's
+if (posix_geteuid() === 0) {
+    chmod(DAHDI_MODULES_CONF, 0644);
+    chown(DAHDI_MODULES_CONF, 65534);
+    ok(run_action(array('--write-modules', 'sys:wctdm:1')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $web
+        && fileowner(DAHDI_MODULES_CONF) === 65534, 'F1/P3: a modules file owned by another uid is refused, file unchanged');
+    chown(DAHDI_MODULES_CONF, 0);
+} else {
+    // as a plain user the test cannot own a file as someone else: the child expects another uid as root
+    chmod(DAHDI_MODULES_CONF, 0644);
+    list($rc) = run_child($other_uid, 'run', array('--write-modules', 'sys:wctdm:1'));
+    ok($rc !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $web, 'F1/P3: a modules file owned by another uid is refused, file unchanged');
+}
+unlink(DAHDI_MODULES_CONF);
+file_put_contents("$T/victim2", $web);
+symlink("$T/victim2", DAHDI_MODULES_CONF);
+ok(run_action(array('--write-modules', 'sys:wctdm:1')) !== 0 && is_link(DAHDI_MODULES_CONF)
+    && file_get_contents("$T/victim2") === $web, 'F1: a link at the modules file is refused (never read), nothing written');
+ok(!in_array('launder_drv', dahdi_known_modules(), TRUE), 'F1: names behind a link are not known');
+unlink(DAHDI_MODULES_CONF);
+mkdir(DAHDI_MODULES_CONF, 0755);
+ok(run_action(array('--write-modules', 'sys:wctdm:1')) !== 0 && is_dir(DAHDI_MODULES_CONF),
+    'F1: a modules path that is not a regular file is refused');
+rmdir(DAHDI_MODULES_CONF);
+ok(run_action(array('--write-modules', 'ud:wctdm:1')) === 0
+    && strpos(file_get_contents(DAHDI_MODULES_CONF), "# UserDefined\nwctdm\n") !== FALSE,
+    'F1: a missing modules file is written from the request');
+
+/* ---------- --write-modules: commented local modules, "name#c", duplicates (F2, F4, F5) ---------- */
+$local = "# local card\n#mylocal\n\n# notes\n#todo\n\n# Digium TE4\nwct4xxp#legacy\n\n# active local\nmyact\n";
+file_put_contents(DAHDI_MODULES_CONF, $local);
+chmod(DAHDI_MODULES_CONF, 0644);
+$r = run_action(array('--write-modules', 'sys:mylocal:0', 'sys:wct4xxp:1', 'sys:myact:1'));
+$out = file_get_contents(DAHDI_MODULES_CONF);
+ok($r === 0 && strpos($out, "# local card\n#mylocal\n") !== FALSE,
+    'F2: a commented local module (#mylocal) round-trips as sys:mylocal:0');
+ok(!in_array('mylocal', dahdi_known_modules(), TRUE), 'F2: a commented local module is still not known (enable-able)');
+$before = $out;
+foreach (array('sys:mylocal:1' => 'enable a commented local module', 'ud:mylocal:1' => 'enable it as ud',
+    'sys:todo:1' => 'enable a "#todo" comment', 'ud:todo:1' => 'enable "#todo" as ud') as $bad => $why) {
+    ok(run_action(array('--write-modules', 'sys:wct4xxp:1', $bad)) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+        "F2: refused ($why), file unchanged");
+}
+ok(run_action(array('--write-modules', 'sys:nothere:0')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+    'F2: disabling a name in neither the built-in list nor the file is refused');
+ok(preg_match('/^wct4xxp#legacy$/m', $out) === 1, 'F4: "name#comment" (no space) is module name, comment kept');
+ok(run_action(array('--write-modules', 'sys:wct4xxp:0', 'sys:mylocal:0', 'sys:myact:1')) === 0
+    && preg_match('/^#wct4xxp#legacy$/m', file_get_contents(DAHDI_MODULES_CONF)) === 1
+    && preg_match('/^wct4xxp/m', file_get_contents(DAHDI_MODULES_CONF)) === 0, 'F4: "name#comment" is toggled like a module');
+file_put_contents(DAHDI_MODULES_CONF, "ownmod#c\n");
+ok(in_array('ownmod', dahdi_known_modules(), TRUE), 'F4: "name#c" in root\'s file makes name known (as DAHDI loads it)');
+ok(run_action(array('--write-modules', 'sys:ownmod:1')) === 0
+    && preg_match('/^ownmod#c$/m', file_get_contents(DAHDI_MODULES_CONF)) === 1, 'F4: "name#c" with no space round-trips');
+$before = file_get_contents(DAHDI_MODULES_CONF);
+foreach (array(array('sys:ownmod:1', 'sys:ownmod:0'), array('sys:ownmod:1', 'sys:ownmod:1'),
+    array('sys:ownmod:1', 'ud:ownmod:1')) as $dup) {
+    ok(run_action(array_merge(array('--write-modules'), $dup)) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+        'F5: repeated module refused '.json_encode($dup).', file unchanged');
+}
+foreach (array("sys:ownmod:1\n" => 'trailing newline', "sys:ownmod:0\n" => 'trailing newline (disable)',
+    "sys:ownmod\n:1" => 'newline in name') as $bad => $why) {
+    ok(run_action(array('--write-modules', $bad)) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+        "probe: refused ($why), file unchanged");
+}
+ok(run_action(array('--write-modules=x')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+    'probe: --write-modules=x is refused, file unchanged');
+// CR and NUL bytes in root's comments are passed through byte for byte
+$raw = "# vendor\rnote\0x\nwctdm # a\rb\0c\n\n# tail\r\n";
+file_put_contents(DAHDI_MODULES_CONF, $raw);
+$r = run_action(array('--write-modules', 'sys:wctdm:0'));
+$out = file_get_contents(DAHDI_MODULES_CONF);
+ok($r === 0 && strpos($out, "# vendor\rnote\0x\n#wctdm # a\rb\0c\n") !== FALSE,
+    'probe: CR/NUL in comments passed through byte for byte');
 
 /* ---------- --write-modprobe ---------- */
 file_put_contents(DAHDI_MODPROBE_CONF, "# old\n");

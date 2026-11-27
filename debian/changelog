@@ -1,3 +1,20 @@
+tlania-system (5.0.0.41) trixie; urgency=medium
+
+  * FX-110 review: dahdiconfig --write-modules reads /etc/dahdi/modules only
+    when it is a regular file owned by root and not group/other writable (as
+    for the known names); otherwise (e.g. still owned by asterisk after an
+    upgrade, a link) it refuses with a message to run the tlaniapbx postinst
+    or chown root:root the file, which is left unchanged.
+  * A module left commented in that file (#mylocal) can be kept disabled
+    (sys:NAME:0); enabling still needs a built-in driver or an active line,
+    so a comment like #todo never becomes a module.
+  * "name#comment" (no space before #) is the module "name" with its comment
+    kept, as DAHDI reads it; a module given twice is refused; CR/NUL bytes in
+    comments are kept byte for byte.
+  * tests/dahdiconfig_actions_test.php covers these cases.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 04:05:07 +0000
+
 tlania-system (5.0.0.40) trixie; urgency=medium
 
   * FX-110 review: dahdiconfig --write-modules keeps every module line of a

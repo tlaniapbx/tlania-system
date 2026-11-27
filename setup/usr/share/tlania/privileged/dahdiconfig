@@ -228,15 +228,28 @@ function dahdi_valid_module_name($sName)
     return is_string($sName) && preg_match('/^[a-z0-9_]{1,64}$/', $sName) === 1;
 }
 
-/* Una línea de módulo de /etc/dahdi/modules (ya sin espacios a los lados): "nombre" activo o
- * "#nombre" comentado, opcionalmente seguido de espacios y un comentario "# ...". Devuelve
- * array(nombre, activo, resto) con el resto (espacios y comentario) tal cual, o NULL si la
- * línea es un comentario. */
+/* Una línea de módulo de /etc/dahdi/modules (sin espacios ni tabuladores a los lados): "nombre"
+ * activo o "#nombre" comentado, opcionalmente seguido de un comentario "#..." (con o sin espacios
+ * antes: como DAHDI, todo lo que sigue a '#' se ignora). Devuelve array(nombre, activo, resto)
+ * con el resto (espacios y comentario) byte a byte, o NULL si la línea es un comentario. Un \r
+ * final (archivo con fin de línea CRLF) sin comentario se descarta. */
 function dahdi_parse_module_line($sLinea)
 {
     $regs = NULL;
-    if (!preg_match('/^(#?)([a-z0-9_]{1,64})(\s+#.*)?$/D', $sLinea, $regs)) return NULL;
+    if (!preg_match('/^(#?)([a-z0-9_]{1,64})(\s*#.*)?\s*$/Ds', $sLinea, $regs)) return NULL;
     return array($regs[2], $regs[1] === '', isset($regs[3]) ? $regs[3] : '');
+}
+
+/* Nombres de las líneas de módulo de un texto de /etc/dahdi/modules:
+ * array(activos, comentados) (dahdi_parse_module_line). */
+function dahdi_module_names($sTexto)
+{
+    $names = array(array(), array());
+    foreach (explode("\n", $sTexto) as $l) {
+        $m = dahdi_parse_module_line(trim($l, " \t"));
+        if (!is_null($m)) $names[$m[1] ? 0 : 1][] = $m[0];
+    }
+    return $names;
 }
 
 /* NULL si $sPath es un directorio (no un enlace) de root sin escritura para grupo ni otros
@@ -251,22 +264,37 @@ function dahdi_root_dir_problem($sPath)
     return NULL;
 }
 
-/* El texto de /etc/dahdi/modules si es un archivo regular de root sin escritura para grupo ni
- * otros, dentro de un directorio igual; '' en otro caso (sus nombres no cuentan). */
-function dahdi_read_root_modules()
+/* /etc/dahdi/modules leído solo si es un archivo regular (no un enlace) de root sin escritura para
+ * grupo ni otros, dentro de un directorio igual. Devuelve array(problema, texto): problema NULL y
+ * su texto ('' si no existe), o el motivo y ''. */
+function dahdi_root_modules_state()
 {
-    if (dahdi_root_dir_problem(dirname(DAHDI_MODULES_CONF)) !== NULL) return '';
+    $sProblema = dahdi_root_dir_problem(dirname(DAHDI_MODULES_CONF));
+    if ($sProblema !== NULL) return array($sProblema, '');
     clearstatcache();
     $st = @lstat(DAHDI_MODULES_CONF);
-    if ($st === FALSE || is_link(DAHDI_MODULES_CONF) || !is_file(DAHDI_MODULES_CONF)
-        || $st['uid'] !== DAHDI_ROOT_UID || ($st['mode'] & 0022)) return '';
-    return (string)file_get_contents(DAHDI_MODULES_CONF);
+    if ($st === FALSE) return array(NULL, '');
+    if (is_link(DAHDI_MODULES_CONF) || !is_file(DAHDI_MODULES_CONF))
+        return array(DAHDI_MODULES_CONF.' is not a regular file', '');
+    if ($st['uid'] !== DAHDI_ROOT_UID) return array(DAHDI_MODULES_CONF.' is not owned by root', '');
+    if ($st['mode'] & 0022) return array(DAHDI_MODULES_CONF.' is writable by group or others', '');
+    $s = @file_get_contents(DAHDI_MODULES_CONF);
+    if ($s === FALSE) return array('cannot read '.DAHDI_MODULES_CONF, '');
+    return array(NULL, $s);
 }
 
-/* Nombres de módulos DAHDI conocidos: los controladores de dahdi-linux y de terceros
- * habituales, más los nombres de las líneas activas del /etc/dahdi/modules de root (lo que sigue
- * a '#' no cuenta). Un módulo nuevo que no esté aquí lo agrega root a mano en ese archivo. */
-function dahdi_known_modules()
+// El texto de /etc/dahdi/modules si es de root (dahdi_root_modules_state); '' en otro caso
+function dahdi_read_root_modules()
+{
+    $state = dahdi_root_modules_state();
+    return $state[1];
+}
+
+/* Nombres de módulos DAHDI conocidos (que se pueden activar): los controladores de dahdi-linux y
+ * de terceros habituales, más los nombres de las líneas activas del /etc/dahdi/modules de root
+ * (dahdi_module_names; "#nombre" no cuenta). Un módulo nuevo que no esté aquí lo agrega root a
+ * mano en ese archivo. $sTexto es ese archivo ya leído (NULL: leerlo). */
+function dahdi_known_modules($sTexto = NULL)
 {
     $known = array(
         'dahdi', 'dahdi_dummy', 'dahdi_dynamic', 'dahdi_dynamic_eth', 'dahdi_dynamic_ethmf',
@@ -278,12 +306,8 @@ function dahdi_known_modules()
         'xpp', 'xpp_usb', 'xpd_fxs', 'xpd_fxo', 'xpd_pri', 'xpd_bri', 'xpd_echo',
         'opvxd115', 'opvxa24xx', 'opvxa1200', 'zaphfc', 'tor3e', 'r1t1', 'rxt1', 'rcbfx',
     );
-    foreach (explode("\n", dahdi_read_root_modules()) as $sLinea) {
-        $p = strpos($sLinea, '#');
-        $sLinea = trim($p === FALSE ? $sLinea : substr($sLinea, 0, $p));
-        if (dahdi_valid_module_name($sLinea)) $known[] = $sLinea;
-    }
-    return array_values(array_unique($known));
+    $names = dahdi_module_names(is_null($sTexto) ? dahdi_read_root_modules() : $sTexto);
+    return array_values(array_unique(array_merge($known, $names[0])));
 }
 
 /* Escribe un archivo de root de forma atómica: temporal en el mismo directorio (creado por
@@ -350,29 +374,41 @@ function action_writeModules($bReset, array $args)
         return dahdi_write_root_file(DAHDI_MODULES_CONF, dahdi_stock_modules());
     }
     if (count($args) == 0) return !dahdi_fail('--write-modules needs at least one entry');
-    $known = dahdi_known_modules();
+    /* el archivo actual solo se lee si es de root: si no (un sistema actualizado donde sigue siendo
+     * del usuario web), su texto pasaría a un archivo de root y sus nombres serían conocidos */
+    list($sProblema, $sActual) = dahdi_root_modules_state();
+    if ($sProblema !== NULL) {
+        return !dahdi_fail("$sProblema, not changing it: run the tlaniapbx postinst, or as root "
+            .'chown root:root '.DAHDI_MODULES_CONF.' && chmod 0644 '.DAHDI_MODULES_CONF);
+    }
+    // activar: un controlador de serie o una línea activa del archivo; dejar comentado: además
+    // cualquier "#nombre" del archivo (un "#todo" nunca se puede activar)
+    $known = dahdi_known_modules($sActual);
+    $names = dahdi_module_names($sActual);
     $entries = array();
     foreach ($args as $sEntry) {
         $regs = NULL;
         if (!is_string($sEntry) || !preg_match('/^(sys|ud):([a-z0-9_]{1,64}):([01])$/D', $sEntry, $regs))
             return !dahdi_fail('invalid module entry (expected sys|ud:name:0|1)');
-        if (!in_array($regs[2], $known, TRUE))
+        $bActivo = ($regs[3] == '1');
+        if (!in_array($regs[2], $known, TRUE) && ($bActivo || !in_array($regs[2], $names[1], TRUE)))
             return !dahdi_fail("unknown DAHDI module {$regs[2]}: add it to ".DAHDI_MODULES_CONF.' as root');
-        if (!isset($entries[$regs[2]])) $entries[$regs[2]] = array($regs[1], $regs[3] == '1');
+        if (isset($entries[$regs[2]])) return !dahdi_fail("module {$regs[2]} given more than once");
+        $entries[$regs[2]] = array($regs[1], $bActivo);
     }
 
     /* bloques del archivo actual: líneas separadas por líneas vacías. Cada línea de módulo de un
      * bloque (dahdi_parse_module_line) es un módulo; sus comentarios son las líneas desde el
-     * módulo anterior del bloque, y las que siguen al último módulo quedan tras este. */
+     * módulo anterior del bloque, y las que siguen al último módulo quedan tras este. Los
+     * comentarios se conservan byte a byte (sin los espacios y tabuladores de los lados). */
     $groups = array();
-    $sActual = is_file(DAHDI_MODULES_CONF) ? (string)file_get_contents(DAHDI_MODULES_CONF) : '';
-    foreach (preg_split('/\n\s*\n/', str_replace("\r", '', $sActual)) as $iBloque => $sBloque) {
+    foreach (preg_split('/\n\s*\n/', $sActual) as $iBloque => $sBloque) {
         $pendientes = array();
         $sUltimo = NULL;
         $iPos = 0;
         foreach (explode("\n", $sBloque) as $l) {
-            $l = trim($l);
-            if ($l === '') continue;
+            if (trim($l) === '') continue;
+            $l = trim($l, " \t");
             $m = dahdi_parse_module_line($l);
             if (is_null($m)) {
                 $pendientes[] = $l;
