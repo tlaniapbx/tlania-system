@@ -1,3 +1,19 @@
+tlania-system (5.0.0.40) trixie; urgency=medium
+
+  * FX-110 review: dahdiconfig --write-modules keeps every module line of a
+    block (not only the first) and lines with a trailing comment (the name is
+    the first word, the comment is kept verbatim); a requested module that
+    cannot be placed (sys:NAME not in /etc/dahdi/modules) fails with a clear
+    message and leaves the file unchanged instead of being dropped silently.
+    "--reset --write-modules" is refused (the action goes first).
+  * The helper writes only into a directory owned by root that is not group
+    or other writable (never a link), and reads names from /etc/dahdi/modules
+    only when that file and its directory are root's and not group/other
+    writable; a commented line (#name) never makes a module known.
+  * tests/dahdiconfig_actions_test.php covers these cases.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 02:46:13 +0000
+
 tlania-system (5.0.0.39) trixie; urgency=medium
 
   * FX-110: privileged helper dahdiconfig gains the actions the tlaniaPBX

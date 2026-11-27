@@ -39,6 +39,8 @@ define('DAHDI_MODPROBE_CONF', "$T/modprobe.d/dahdi.conf");
 define('WANPIPE_GLOBAL_CONF', "$T/wanpipe/global.conf");
 define('DAHDI_GENCONF', "$T/bin/dahdi_genconf");
 define('DAHDI_WEB_USER', $me['name']);
+// the directories and files of the test are owned by this user: it plays root's part
+define('DAHDI_ROOT_UID', posix_geteuid());
 $helper = dirname(__DIR__).'/setup/usr/share/tlania/privileged/dahdiconfig';
 // the helper starts with a #! line: include it without that line
 $code = preg_replace('/^#![^\n]*\n/', '', file_get_contents($helper));
@@ -52,6 +54,28 @@ function run_action(array $args)
     $r = dahdiconfig_main(array_merge(array('dahdiconfig'), $args));
     ob_end_clean();
     return $r;
+}
+
+/* the same action in a child process that expects another uid as root's (the test cannot create
+ * files owned by another user when it does not run as root); mode "known" prints the known names */
+$other_uid = posix_geteuid() === 0 ? 65534 : 0;
+$consts = '';
+foreach (array('DAHDI_HW_DB', 'DAHDI_SYSTEM_CONF', 'DAHDI_MODULES_CONF', 'DAHDI_MODPROBE_CONF',
+    'WANPIPE_GLOBAL_CONF', 'DAHDI_GENCONF', 'DAHDI_WEB_USER') as $c) {
+    $consts .= "define('$c', ".var_export(constant($c), TRUE).");\n";
+}
+file_put_contents("$T/child.php", "<?php\ndefine('TLANIA_HELPER_NO_MAIN', TRUE);\n$consts"
+    ."define('DAHDI_ROOT_UID', (int)\$argv[1]);\nrequire ".var_export("$T/dahdiconfig.php", TRUE).";\n"
+    ."if (\$argv[2] === 'known') { echo implode(' ', dahdi_known_modules()); exit(0); }\n"
+    ."exit(dahdiconfig_main(array_merge(array('dahdiconfig'), array_slice(\$argv, 3))));\n");
+function run_child($uid, $mode, array $args = array())
+{
+    global $T;
+    $p = proc_open(array_merge(array(PHP_BINARY, "$T/child.php", (string)$uid, $mode), $args),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('pipe', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    return array(proc_close($p), $out);
 }
 
 ok(function_exists('dahdiconfig_main'), 'dahdiconfig_main() exists');
@@ -113,6 +137,59 @@ symlink("$T/victim", DAHDI_MODULES_CONF);
 ok(run_action(array('--write-modules', '--reset')) === 0 && !is_link(DAHDI_MODULES_CONF)
     && file_get_contents("$T/victim") === "untouched\n", 'modules: a link at the target is replaced, its target untouched');
 
+/* ---------- --write-modules: every module line of a block, nothing dropped silently ---------- */
+file_put_contents(DAHDI_MODULES_CONF, "# Xorcom Astribank\nxpp\nxpp_usb\n\n# Digium TDM400P\nwctdm   # the old card\n\n"
+    ."# spare\n#wcfxo # in the drawer\n");
+chmod(DAHDI_MODULES_CONF, 0644);
+$r = run_action(array('--write-modules', 'sys:xpp:1', 'sys:xpp_usb:0', 'sys:wctdm:0', 'sys:wcfxo:1'));
+$out = file_get_contents(DAHDI_MODULES_CONF);
+ok($r === 0 && preg_match('/^xpp$/m', $out) === 1 && preg_match('/^#xpp_usb$/m', $out) === 1
+    && preg_match('/^xpp_usb$/m', $out) === 0, 'modules: two module lines in one block are both kept, the second toggled');
+ok(strpos($out, "# Xorcom Astribank\nxpp\n") !== FALSE, 'modules: the block comment stays above its first module');
+ok(preg_match('/^#wctdm   # the old card$/m', $out) === 1 && preg_match('/^wctdm\b/m', $out) === 0,
+    'modules: a line with a trailing comment is a module line, the comment kept verbatim');
+ok(strpos($out, "# spare\nwcfxo # in the drawer\n") !== FALSE, 'modules: a disabled line with a trailing comment is enabled, comment kept');
+$before = $out;
+$r = run_action(array('--write-modules', 'sys:xpp:1', 'sys:wctdm24xxp:1'));
+ok($r !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+    'modules: a requested module that cannot be placed (sys, not in the file) fails, file unchanged');
+foreach (array("ud:wctdm:1\n" => 'trailing newline', 'ud:e1000e:1' => 'not a DAHDI module') as $bad => $why) {
+    ok(run_action(array('--write-modules', $bad)) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+        "modules: refused ($why), file unchanged");
+}
+foreach (array(array('--write-modules', 'ud:wctdm:1', '--reset'), array('--reset', '--write-modules')) as $bad) {
+    ok(run_action($bad) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+        'modules: refused '.json_encode($bad).', file unchanged');
+}
+
+// known names: only active lines of a root-owned, not group/other writable modules file
+file_put_contents(DAHDI_MODULES_CONF, "#mycommented_drv\nmyactive_drv # local\n");
+ok(in_array('myactive_drv', dahdi_known_modules(), TRUE), 'known: an active line with a trailing comment is known');
+ok(!in_array('mycommented_drv', dahdi_known_modules(), TRUE), 'known: a commented line (#name) is not known');
+chmod(DAHDI_MODULES_CONF, 0664);
+ok(!in_array('myactive_drv', dahdi_known_modules(), TRUE), 'known: a group-writable modules file is not read');
+chmod(DAHDI_MODULES_CONF, 0644);
+list($rc, $kn) = run_child($other_uid, 'known');
+ok($rc === 0 && in_array('wctdm', explode(' ', $kn), TRUE) && !in_array('myactive_drv', explode(' ', $kn), TRUE),
+    'known: a modules file not owned by root is not read (built-in names still known)');
+
+// the target directory must be root's and not group/other writable; never a link
+$before = file_get_contents(DAHDI_MODULES_CONF);
+list($rc) = run_child($other_uid, 'run', array('--write-modules', '--reset'));
+ok($rc !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before, 'modules: a directory owned by another uid is refused');
+list($rc) = run_child($other_uid, 'run', array('--write-modprobe', 'wctdm:opermode=FCC'));
+ok($rc !== 0 && !file_exists(DAHDI_MODPROBE_CONF), 'modprobe: a directory owned by another uid is refused');
+chmod("$T/dahdi", 0770);
+ok(run_action(array('--write-modules', '--reset')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
+    'modules: a group-writable directory is refused');
+chmod("$T/dahdi", 0700);
+rename("$T/dahdi", "$T/dahdi.real");
+symlink("$T/dahdi.real", "$T/dahdi");
+ok(run_action(array('--write-modules', '--reset')) !== 0 && file_get_contents("$T/dahdi.real/modules") === $before
+    && count(glob("$T/dahdi.real/.*tlania*")) === 0, 'modules: /etc/dahdi being a link is refused, nothing written');
+unlink("$T/dahdi");
+rename("$T/dahdi.real", "$T/dahdi");
+
 /* ---------- --write-modprobe ---------- */
 file_put_contents(DAHDI_MODPROBE_CONF, "# old\n");
 $r = run_action(array('--write-modprobe', 'wctdm24xxp:opermode=FCC', 'wctdm24xxp:alawoverride=1',
@@ -134,7 +211,7 @@ foreach (array(
     "wctdm24xxp:opermode=FCC\ninstall wctdm24xxp /bin/sh" => 'newline (an "install" line)',
     'wctdm24xxp:opermode=a b' => 'space in value', 'wctdm24xxp:Opermode=FCC' => 'upper-case key',
     'wctdm24xxp:opermode=' => 'empty value', 'wctdm24xxp:=FCC' => 'empty key', 'wctdm24xxp' => 'no key=value',
-    'wctdm24xxp:opermode=$(id)' => 'command substitution', 'wctdm24xxp:opermode=/etc/x' => 'path in value') as $bad => $why) {
+    'wctdm24xxp:opermode=$(id)' => 'command substitution', "wctdm:a=b\n" => 'trailing newline', 'wctdm24xxp:opermode=/etc/x' => 'path in value') as $bad => $why) {
     $r = run_action(array('--write-modprobe', 'wctdm24xxp:alawoverride=1', $bad));
     ok($r !== 0 && file_get_contents(DAHDI_MODPROBE_CONF) === $before, "modprobe: refused ($why), file unchanged");
 }
@@ -151,7 +228,7 @@ ok(run_action(array('--write-wanpipe', 'no')) === 0 && file_get_contents(WANPIPE
     'wanpipe: leaving DAHDI mode removes only the DAHDI lines');
 $before = file_get_contents(WANPIPE_GLOBAL_CONF);
 foreach (array(array('yes', 'X1'), array('yes'), array('maybe', 'T1'), array('no', 'T1'),
-    array('yes', "T1\nWANPIPE_X=1")) as $bad) {
+    array('yes', "T1\nWANPIPE_X=1"), array('yes', "T1\nx")) as $bad) {
     ok(run_action(array_merge(array('--write-wanpipe'), $bad)) !== 0 && file_get_contents(WANPIPE_GLOBAL_CONF) === $before,
         'wanpipe: refused '.json_encode($bad).', file unchanged');
 }
@@ -167,6 +244,7 @@ ok(run_action(array('--genconf')) === 0, 'genconf: runs dahdi_genconf system');
 ok(file_get_contents(DAHDI_SYSTEM_CONF) === "span=1,1,0,esf,b8zs\n", 'genconf: system.conf regenerated');
 ok(fileowner(DAHDI_SYSTEM_CONF) === posix_getpwnam(DAHDI_WEB_USER)['uid'], 'genconf: system.conf handed to the web user');
 ok(run_action(array('--genconf', 'extra')) !== 0, 'genconf: takes no arguments');
+ok(run_action(array('--genconf=x')) !== 0, 'genconf: --genconf=x is refused');
 file_put_contents(DAHDI_GENCONF, "#!/bin/sh\nexit 1\n");
 ok(run_action(array('--genconf')) !== 0, 'genconf: a dahdi_genconf failure is reported');
 // a link planted at system.conf is never chowned

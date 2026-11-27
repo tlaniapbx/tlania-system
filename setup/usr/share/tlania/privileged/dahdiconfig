@@ -46,6 +46,9 @@ if (!defined('WANPIPE_GLOBAL_CONF')) define('WANPIPE_GLOBAL_CONF', '/etc/wanpipe
 if (!defined('DAHDI_GENCONF')) define('DAHDI_GENCONF', '/usr/sbin/dahdi_genconf');
 // dueño de system.conf, como lo deja el hook de dahdiconfig de tlaniaPBX (solo ese archivo)
 if (!defined('DAHDI_WEB_USER')) define('DAHDI_WEB_USER', 'asterisk');
+// dueño exigido de los directorios que se escriben y del /etc/dahdi/modules que se lee (las
+// pruebas, que no corren como root, lo cambian por su propio uid)
+if (!defined('DAHDI_ROOT_UID')) define('DAHDI_ROOT_UID', 0);
 
 if (!function_exists('error_exit')) {
     function error_exit($sMsg, $errorcode = 1)
@@ -78,6 +81,9 @@ function dahdiconfig_main($argv)
         'write-wanpipe',
     ));
     if (PEAR::isError($opt)) return dahdi_fail($opt->getMessage());
+    // la acción va primero: "--reset --write-modules" no es la forma documentada
+    if (count($opt[0]) > 0 && $opt[0][0][0] == '--reset')
+        return dahdi_fail('--reset goes after --write-modules');
     $actions = array();
     $bReset = FALSE;
     foreach ($opt[0] as $option) {
@@ -222,9 +228,44 @@ function dahdi_valid_module_name($sName)
     return is_string($sName) && preg_match('/^[a-z0-9_]{1,64}$/', $sName) === 1;
 }
 
+/* Una línea de módulo de /etc/dahdi/modules (ya sin espacios a los lados): "nombre" activo o
+ * "#nombre" comentado, opcionalmente seguido de espacios y un comentario "# ...". Devuelve
+ * array(nombre, activo, resto) con el resto (espacios y comentario) tal cual, o NULL si la
+ * línea es un comentario. */
+function dahdi_parse_module_line($sLinea)
+{
+    $regs = NULL;
+    if (!preg_match('/^(#?)([a-z0-9_]{1,64})(\s+#.*)?$/D', $sLinea, $regs)) return NULL;
+    return array($regs[2], $regs[1] === '', isset($regs[3]) ? $regs[3] : '');
+}
+
+/* NULL si $sPath es un directorio (no un enlace) de root sin escritura para grupo ni otros
+ * (como tlania-helper exige de HELPER_DIR); si no, el motivo. */
+function dahdi_root_dir_problem($sPath)
+{
+    clearstatcache();
+    $st = @lstat($sPath);
+    if ($st === FALSE || is_link($sPath) || !is_dir($sPath)) return "$sPath is not a directory";
+    if ($st['uid'] !== DAHDI_ROOT_UID) return "$sPath is not owned by root";
+    if ($st['mode'] & 0022) return "$sPath is writable by group or others";
+    return NULL;
+}
+
+/* El texto de /etc/dahdi/modules si es un archivo regular de root sin escritura para grupo ni
+ * otros, dentro de un directorio igual; '' en otro caso (sus nombres no cuentan). */
+function dahdi_read_root_modules()
+{
+    if (dahdi_root_dir_problem(dirname(DAHDI_MODULES_CONF)) !== NULL) return '';
+    clearstatcache();
+    $st = @lstat(DAHDI_MODULES_CONF);
+    if ($st === FALSE || is_link(DAHDI_MODULES_CONF) || !is_file(DAHDI_MODULES_CONF)
+        || $st['uid'] !== DAHDI_ROOT_UID || ($st['mode'] & 0022)) return '';
+    return (string)file_get_contents(DAHDI_MODULES_CONF);
+}
+
 /* Nombres de módulos DAHDI conocidos: los controladores de dahdi-linux y de terceros
- * habituales, más los nombres que ya figuran (activos o comentados) en el /etc/dahdi/modules
- * de root. Un módulo nuevo que no esté aquí lo agrega root a mano en ese archivo. */
+ * habituales, más los nombres de las líneas activas del /etc/dahdi/modules de root (lo que sigue
+ * a '#' no cuenta). Un módulo nuevo que no esté aquí lo agrega root a mano en ese archivo. */
 function dahdi_known_modules()
 {
     $known = array(
@@ -237,23 +278,24 @@ function dahdi_known_modules()
         'xpp', 'xpp_usb', 'xpd_fxs', 'xpd_fxo', 'xpd_pri', 'xpd_bri', 'xpd_echo',
         'opvxd115', 'opvxa24xx', 'opvxa1200', 'zaphfc', 'tor3e', 'r1t1', 'rxt1', 'rcbfx',
     );
-    foreach (array(dahdi_stock_modules(), is_file(DAHDI_MODULES_CONF) ? (string)file_get_contents(DAHDI_MODULES_CONF) : '') as $s) {
-        foreach (explode("\n", $s) as $sLinea) {
-            $sLinea = ltrim(trim($sLinea), '#');
-            if (dahdi_valid_module_name($sLinea)) $known[] = $sLinea;
-        }
+    foreach (explode("\n", dahdi_read_root_modules()) as $sLinea) {
+        $p = strpos($sLinea, '#');
+        $sLinea = trim($p === FALSE ? $sLinea : substr($sLinea, 0, $p));
+        if (dahdi_valid_module_name($sLinea)) $known[] = $sLinea;
     }
     return array_values(array_unique($known));
 }
 
 /* Escribe un archivo de root de forma atómica: temporal en el mismo directorio (creado por
  * tempnam, nunca sigue un enlace), 0644, rename sobre el destino (un enlace en el destino se
- * reemplaza, su destino no se toca). */
+ * reemplaza, su destino no se toca). El directorio debe ser de root y sin escritura para grupo
+ * ni otros: si otro usuario puede cambiarlo, root no escribe en él. */
 function dahdi_write_root_file($sPath, $sContent)
 {
     $sDir = dirname($sPath);
-    if (!is_dir($sDir) || is_link($sDir)) {
-        fwrite(STDERR, "ERR: $sDir is not a directory\n");
+    $sProblema = dahdi_root_dir_problem($sDir);
+    if ($sProblema !== NULL) {
+        fwrite(STDERR, "ERR: $sProblema, not writing ".basename($sPath)."\n");
         return FALSE;
     }
     $sTmp = tempnam($sDir, '.tlania-dahdiconfig.');
@@ -298,7 +340,9 @@ function action_genconf()
 /* /etc/dahdi/modules en el orden pedido. Cada entrada es TIPO:NOMBRE:ESTADO: TIPO "sys" (un
  * módulo del archivo) o "ud" (definido por el usuario, se agrega bajo "# UserDefined" si falta),
  * ESTADO 1 activo, 0 comentado. Los comentarios de cada módulo (las líneas encima de él en su
- * bloque) se conservan; un módulo que no está en la lista se quita. */
+ * bloque, el comentario al final de su línea y los que cierran el bloque) se conservan; un
+ * módulo que no está en la lista se quita. Un módulo pedido que no se puede ubicar (un "sys" que
+ * no está en el archivo) hace fallar la acción sin tocar el archivo. */
 function action_writeModules($bReset, array $args)
 {
     if ($bReset) {
@@ -317,35 +361,55 @@ function action_writeModules($bReset, array $args)
         if (!isset($entries[$regs[2]])) $entries[$regs[2]] = array($regs[1], $regs[3] == '1');
     }
 
-    // bloques del archivo actual: líneas separadas por líneas vacías; el módulo de un bloque es
-    // su primera línea sin espacios (activa o comentada) con un nombre válido
+    /* bloques del archivo actual: líneas separadas por líneas vacías. Cada línea de módulo de un
+     * bloque (dahdi_parse_module_line) es un módulo; sus comentarios son las líneas desde el
+     * módulo anterior del bloque, y las que siguen al último módulo quedan tras este. */
     $groups = array();
     $sActual = is_file(DAHDI_MODULES_CONF) ? (string)file_get_contents(DAHDI_MODULES_CONF) : '';
-    foreach (preg_split('/\n\s*\n/', str_replace("\r", '', $sActual)) as $sBloque) {
-        $lineas = array();
-        foreach (explode("\n", $sBloque) as $l) if (trim($l) !== '') $lineas[] = trim($l);
-        foreach ($lineas as $k => $l) {
-            $sNombre = ltrim($l, '#');
-            if (dahdi_valid_module_name($sNombre) && !isset($groups[$sNombre])) {
-                $groups[$sNombre] = array('comments' => array_slice($lineas, 0, $k));
-                break;
+    foreach (preg_split('/\n\s*\n/', str_replace("\r", '', $sActual)) as $iBloque => $sBloque) {
+        $pendientes = array();
+        $sUltimo = NULL;
+        $iPos = 0;
+        foreach (explode("\n", $sBloque) as $l) {
+            $l = trim($l);
+            if ($l === '') continue;
+            $m = dahdi_parse_module_line($l);
+            if (is_null($m)) {
+                $pendientes[] = $l;
+                continue;
             }
+            if (!isset($groups[$m[0]])) {
+                $groups[$m[0]] = array('comments' => $pendientes, 'rest' => $m[2], 'after' => array(),
+                    'block' => $iBloque, 'pos' => $iPos++);
+                $sUltimo = $m[0];
+            }
+            $pendientes = array();
         }
+        if (!is_null($sUltimo)) $groups[$sUltimo]['after'] = $pendientes;
     }
 
     $sSalida = '';
+    $prev = NULL;
     foreach ($entries as $sNombre => $e) {
         list($sTipo, $bActivo) = $e;
-        $sLinea = ($bActivo ? '' : '#').$sNombre;
         if (isset($groups[$sNombre])) {
-            $comments = $groups[$sNombre]['comments'];
+            $g = $groups[$sNombre];
         } elseif ($sTipo == 'ud') {
-            $comments = array('# UserDefined');
+            $g = array('comments' => array('# UserDefined'), 'rest' => '', 'after' => array(),
+                'block' => NULL, 'pos' => 0);
         } else {
-            continue;   // un módulo "sys" que no está en el archivo no se inventa
+            return !dahdi_fail("module $sNombre is not in ".DAHDI_MODULES_CONF
+                .': send it as ud:'.$sNombre.':'.($bActivo ? '1' : '0').' to add it');
         }
-        $sSalida .= implode("\n", array_merge($comments, array($sLinea)))."\n\n";
+        // dos módulos seguidos del mismo bloque, pedidos en ese orden, siguen juntos
+        $bJunto = !is_null($prev) && !is_null($g['block']) && $prev['block'] === $g['block']
+            && $prev['pos'] + 1 === $g['pos'] && count($prev['after']) == 0 && count($g['comments']) == 0;
+        if ($sSalida !== '') $sSalida .= $bJunto ? "\n" : "\n\n";
+        $sSalida .= implode("\n", array_merge($g['comments'],
+            array(($bActivo ? '' : '#').$sNombre.$g['rest']), $g['after']));
+        $prev = $g;
     }
+    if ($sSalida !== '') $sSalida .= "\n\n";
     return dahdi_write_root_file(DAHDI_MODULES_CONF, dahdi_generated_header()."\n".$sSalida);
 }
 
