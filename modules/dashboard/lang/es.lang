@@ -38,5 +38,9 @@ $arrLangModule = array(
     "Invalid request" => "Petición inválida",
     "Emails" => "Correos",
     "Voicemails" => "Mensajes de voz",
+    "Dashboard" => "Panel de control",
+    "(internal) Invalid order, must be array" => "(interno) Orden no válido, debe ser un arreglo",
+    "(internal) Active applet count mismatch" => "(interno) El número de applets activos no coincide",
+    "(internal) Cannot reference inactive applet" => "(interno) No se puede hacer referencia a un applet inactivo",
 );
 ?>

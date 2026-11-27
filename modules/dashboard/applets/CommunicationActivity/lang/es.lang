@@ -40,5 +40,10 @@ $arrLangModule = array(
     "Error when connecting to Asterisk Manager" => "Error al intentar conectarse a Asterisk Manager",
     "channel" => "canal",
     "channels" => "canales",
+    "Bytes" => "Bytes",
+    "(internal) failed to run ami:pjsip show registrations" => "(interno) no se pudo ejecutar ami:pjsip show registrations",
+    "(internal) failed to run ami:pjsip show endpoints" => "(interno) no se pudo ejecutar ami:pjsip show endpoints",
+    "(internal) failed to run ami:core show channels" => "(interno) no se pudo ejecutar ami:core show channels",
+    "(internal) failed to run ami:queue show" => "(interno) no se pudo ejecutar ami:queue show",
 );
 ?>

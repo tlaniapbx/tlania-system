@@ -1,3 +1,13 @@
+tlania-system (5.0.0.43) trixie; urgency=medium
+
+  * Spanish translations for the dashboard (and its applets), backup/restore
+    and beta channel pages: 32 strings that showed in English, among them
+    the upload and FTP errors of backup/restore and NOHEAVYCONTENT, which had
+    no entry in any language. New test tests/lang_es_coverage_test.php
+    fails when a string these pages pass to _tr() has no Spanish entry.
+
+ -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 07:17:22 +0000
+
 tlania-system (5.0.0.42) trixie; urgency=medium
 
   * FX-110: new dahdiconfig action --cfg runs /usr/sbin/dahdi_cfg as root

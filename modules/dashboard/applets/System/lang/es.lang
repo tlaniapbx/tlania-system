@@ -30,5 +30,6 @@ $arrLangModule = array(
     "IMAP support not installed" => "No está instalado el soporte IMAP",
     "Email service not installed" => "El servicio de correo no está instalado",
     "Quota information not available" => "Información de cuota no disponible",
+    "Imap: Connection error" => "IMAP: error de conexión",
 );
 ?>
