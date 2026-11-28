@@ -75,7 +75,7 @@ telefonía, las voces de Tania y la distribución completa con su instalador y s
 Licencia
 ----
 
-GPLv2 o posterior. Texto oficial del aviso de licencia:
+La licencia de cada archivo es la que dice su propia cabecera: los archivos heredados de Elastix e Issabel Foundation dicen "General Public License (GPL) Version 2", sin cláusula de versión posterior (`GPL-2.0-only`), y los componentes de terceros conservan su licencia. Algunos archivos no tienen aviso de licencia; su licencia no está determinada (ver `COPYRIGHT.md` y `docs/legal/PROVENANCE.md`). Aviso citado por el README original de Issabel Foundation, conservado como referencia y que no aplica a los archivos cuya cabecera diga otra cosa:
 
 >This program is free software; you can redistribute it and/or
 >modify it under the terms of the GNU General Public License
@@ -91,7 +91,7 @@ GPLv2 o posterior. Texto oficial del aviso de licencia:
 >along with this program; if not, write to the Free Software
 >Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
-Ver también `LICENSE`, `NOTICE` y las cabeceras de cada archivo.
+Ver también `LICENSE`, `NOTICE`, `COPYRIGHT.md` y las cabeceras de cada archivo.
 
 Los componentes de terceros incluidos conservan su propia licencia; la lista completa, con
 sus versiones y licencias, está en `THIRD_PARTY.md`.
