@@ -19,6 +19,14 @@ License: GPL-2.0-only and GPL-3.0-or-later
  version 2 can be found in /usr/share/common-licenses/GPL-2 and version 3 in
  /usr/share/common-licenses/GPL-3.
 
+Files: setup/usr/sbin/tlania_migration.sh
+       setup/usr/sbin/tlania_migration_fpbx.sh
+Copyright: 2017 Issabel Foundation
+           2026 Evert Daniel Romero Garrido
+License: GPL-2.0-or-later
+Comment: The file headers state GPL version 2 or any later version, so these two files
+ are not covered by the GPL-2.0-only wording of the other inherited files.
+
 Files: modules/dashboard/themes/default/js/2_jquery.flot.js
        modules/dashboard/themes/default/js/3_jquery.flot.time.js
 Copyright: 2007-2014 IOLA and Ole Laursen
@@ -71,5 +79,14 @@ License: Expat
  THE SOFTWARE.
 
 License: GPL-2.0-only
+ On Debian systems, the complete text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.
+
+License: GPL-2.0-or-later
+ This program is free software; you can redistribute it and/or modify it under
+ the terms of the GNU General Public License as published by the Free Software
+ Foundation; either version 2 of the License, or (at your option) any later
+ version.
+ .
  On Debian systems, the complete text of the GNU General Public License
  version 2 can be found in /usr/share/common-licenses/GPL-2.
