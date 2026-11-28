@@ -9,7 +9,7 @@ tlania-system (5.0.0.46) trixie; urgency=medium
     inherits the pinned working directory. Regression test: a concurrent
     RENAME_EXCHANGE race in tests/backup_privesc_root_test.sh.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 14:11:28 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 14:11:28 +0000
 
 tlania-system (5.0.0.45) trixie; urgency=medium
 
@@ -31,7 +31,7 @@ tlania-system (5.0.0.45) trixie; urgency=medium
   * tests/backup_privesc_test.php and tests/backup_privesc_root_test.sh (root,
     container only) turn the audit proofs of concept into regression tests.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 09:57:55 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 09:57:55 +0000
 
 tlania-system (5.0.0.44) trixie; urgency=medium
 
@@ -40,7 +40,7 @@ tlania-system (5.0.0.44) trixie; urgency=medium
     date/time pages: 23 strings that showed in English. These pages and the
     ping and applet admin pages join tests/lang_es_coverage_test.php.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 09:27:14 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 09:27:14 +0000
 
 tlania-system (5.0.0.43) trixie; urgency=medium
 
@@ -50,7 +50,7 @@ tlania-system (5.0.0.43) trixie; urgency=medium
     no entry in any language. New test tests/lang_es_coverage_test.php
     fails when a string these pages pass to _tr() has no Spanish entry.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 07:17:22 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 07:17:22 +0000
 
 tlania-system (5.0.0.42) trixie; urgency=medium
 
@@ -64,7 +64,7 @@ tlania-system (5.0.0.42) trixie; urgency=medium
     tlaniaPBX DAHDI page uses it instead of running dahdi_cfg as the web
     user, which failed silently when /dev/dahdi/ctl was not writable by it.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 06:39:19 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 06:39:19 +0000
 
 tlania-system (5.0.0.41) trixie; urgency=medium
 
@@ -81,7 +81,7 @@ tlania-system (5.0.0.41) trixie; urgency=medium
     comments are kept byte for byte.
   * tests/dahdiconfig_actions_test.php covers these cases.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 04:05:07 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 04:05:07 +0000
 
 tlania-system (5.0.0.40) trixie; urgency=medium
 
@@ -97,7 +97,7 @@ tlania-system (5.0.0.40) trixie; urgency=medium
     writable; a commented line (#name) never makes a module known.
   * tests/dahdiconfig_actions_test.php covers these cases.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 02:46:13 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 02:46:13 +0000
 
 tlania-system (5.0.0.39) trixie; urgency=medium
 
@@ -114,7 +114,7 @@ tlania-system (5.0.0.39) trixie; urgency=medium
     written atomically (temporary file in the same directory, 0644, rename).
   * tests/dahdiconfig_actions_test.php covers every action and refusal.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Fri, 27 Nov 2026 02:12:22 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Fri, 27 Nov 2026 02:12:22 +0000
 
 tlania-system (5.0.0.38) trixie; urgency=medium
 
@@ -127,7 +127,7 @@ tlania-system (5.0.0.38) trixie; urgency=medium
     password on stdin) before any admin IMAP login; the users' own SASL
     entries from the backup are kept.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 22:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 22:00:00 +0000
 
 tlania-system (5.0.0.37) trixie; urgency=high
 
@@ -138,7 +138,7 @@ tlania-system (5.0.0.37) trixie; urgency=high
     /etc/tlania.conf) into a table the GUI shows. The load now fails and no
     row is copied.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 20:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 20:00:00 +0000
 
 tlania-system (5.0.0.36) trixie; urgency=medium
 
@@ -155,7 +155,7 @@ tlania-system (5.0.0.36) trixie; urgency=medium
     tests for the --detach path: symlinked backup, --tmpdir outside the
     backup directories, unknown component, symlinked log.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 12:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 12:00:00 +0000
 
 tlania-system (5.0.0.35) trixie; urgency=medium
 
@@ -168,14 +168,14 @@ tlania-system (5.0.0.35) trixie; urgency=medium
     restore_status action, backed by "backupengine --restore-status"
     (running, ok, failed, none). tests/restore_detach_test.php.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 09:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 09:00:00 +0000
 
 tlania-system (5.0.0.34) trixie; urgency=medium
 
   * Maintainer is the official project identity (FX-51); Homepage, Vcs and
     Source fields point at github.com/tlaniapbx.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 07:30:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 07:30:00 +0000
 
 tlania-system (5.0.0.33) trixie; urgency=medium
 
@@ -184,7 +184,7 @@ tlania-system (5.0.0.33) trixie; urgency=medium
   * FX-46: backupengine comment states the restored sasldb mode as
     root:<group.sasldb> 0640 (the platform group, not root:mail).
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 07:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 07:00:00 +0000
 
 tlania-system (5.0.0.32) trixie; urgency=medium
 
@@ -195,7 +195,7 @@ tlania-system (5.0.0.32) trixie; urgency=medium
   * The restored acl.db and email.db are 0640 (password hashes and mail
     passwords), as the framework installs them (T18.6 F6), not 0644.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Mon, 23 Nov 2026 01:45:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Mon, 23 Nov 2026 01:45:00 +0000
 
 tlania-system (5.0.0.31) trixie; urgency=medium
 
@@ -214,7 +214,7 @@ tlania-system (5.0.0.31) trixie; urgency=medium
     readonly database". (meet.db of the seam run was created that way by the
     GUI test's own root sqlite3 snapshot, fixed in tlania-distro.)
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 23:30:00 +0000
 
 tlania-system (5.0.0.30) trixie; urgency=medium
 
@@ -235,7 +235,7 @@ tlania-system (5.0.0.30) trixie; urgency=medium
   * Depends: tlania-framework (>= 5.0.0.34): its paloMenu::deleteMenu removes
     the menus of this package when "system" is the only top-level menu.
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 23:00:00 +0000
 
 tlania-system (5.0.0.29) trixie; urgency=medium
 
@@ -262,4 +262,4 @@ tlania-system (5.0.0.29) trixie; urgency=medium
     (Suggests). Obsoletes/Provides/Conflicts of the old package names
     dropped (R3).
 
- -- Evert Daniel Romero Garrido <taniapbx@gmail.com>  Sun, 22 Nov 2026 14:00:00 +0000
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 22 Nov 2026 14:00:00 +0000
