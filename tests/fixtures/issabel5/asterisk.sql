@@ -57,19 +57,19 @@ CREATE TABLE IF NOT EXISTS `admin` (
 
 LOCK TABLES `issabelpbx_settings` WRITE;
 INSERT INTO `issabelpbx_settings` (`keyword`, `value`, `name`, `level`, `description`, `type`, `options`, `defaultval`, `readonly`, `hidden`, `category`, `module`, `emptyok`, `sortorder`) VALUES
- ('AMPDBENGINE','mysql','Database Engine',3,'IssabelPBX database engine','select','mysql,sqlite3','mysql',1,1,'Remote CDR Database','',0,0),
- ('AMPMGRPASS','synthetic-ami-secret','Asterisk Manager Password',2,'','text','','amp111',0,0,'Asterisk Manager','',0,0),
- ('BRAND_TITLE','IssabelPBX','Page Title',0,'HTML title of all pages','text','','IssabelPBX',1,0,'Styling and Logos','',1,0),
- ('BRAND_ISSABELPBX_ALT_LEFT','Example PBX','Alt for Left Logo',1,'alt attribute','text','','IssabelPBX',1,0,'Styling and Logos','',1,0),
- ('DIE_ISSABELPBX_VERBOSE','0','Provide Verbose Tracebacks',2,'when die_issabelpbx() is called','bool','','0',0,0,'Developer and Customization','',0,0),
- ('MODULE_REPO','http://cloud.issabel.org,http://cloud2.issabel.org','Repo Server',10,'','text','','http://cloud.issabel.org,http://cloud2.issabel.org',1,1,'Internal Use','',0,0),
- ('PHP_ERROR_HANDLER_OUTPUT','issabelpbxlog','PHP Error Log Output',2,'','select','dbug,issabelpbxlog,off','issabelpbxlog',0,0,'System Setup','',0,0),
- ('VIEW_ISSABELPBX','views/issabelpbx.php','View: issabelpbx.php',1,'','text','','views/issabelpbx.php',1,1,'Styling and Logos','',0,0);
+ ('AMPDBENGINE','mysql','setting ampdbengine',3,'','select','mysql,sqlite3','mysql',1,1,'synthetic','',0,0),
+ ('AMPMGRPASS','synthetic-ami-secret','setting ampmgrpass',2,'','text','','amp111',0,0,'synthetic','',0,0),
+ ('BRAND_TITLE','IssabelPBX','setting brand_title',0,'','text','','IssabelPBX',1,0,'synthetic','',1,0),
+ ('BRAND_ISSABELPBX_ALT_LEFT','Example PBX','setting brand_issabelpbx_alt_left',1,'','text','','IssabelPBX',1,0,'synthetic','',1,0),
+ ('DIE_ISSABELPBX_VERBOSE','0','setting die_issabelpbx_verbose',2,'','bool','','0',0,0,'synthetic','',0,0),
+ ('MODULE_REPO','http://cloud.issabel.org,http://cloud2.issabel.org','setting module_repo',10,'','text','','http://cloud.issabel.org,http://cloud2.issabel.org',1,1,'synthetic','',0,0),
+ ('PHP_ERROR_HANDLER_OUTPUT','issabelpbxlog','setting php_error_handler_output',2,'','select','dbug,issabelpbxlog,off','issabelpbxlog',0,0,'synthetic','',0,0),
+ ('VIEW_ISSABELPBX','views/issabelpbx.php','setting view_issabelpbx',1,'','text','','views/issabelpbx.php',1,1,'synthetic','',0,0);
 UNLOCK TABLES;
 LOCK TABLES `notifications` WRITE;
 INSERT INTO `notifications` (`module`, `id`, `level`, `display_text`, `extended_text`, `link`, `reset`, `candelete`, `timestamp`) VALUES
- ('issabelpbx','NEWUPDATES',300,'There is 1 module available for online upgrade','','',0,0,1767225600),
- ('retrieve_conf','SYMLINKNOTICE',500,'Symlink Conflict Resolved','','',0,1,1767225601);
+ ('issabelpbx','NEWUPDATES',300,'synthetic notice newupdates','','',0,0,1767225600),
+ ('retrieve_conf','SYMLINKNOTICE',500,'synthetic notice symlinknotice','','',0,1,1767225601);
 UNLOCK TABLES;
 LOCK TABLES `users` WRITE;
 INSERT INTO `users` (`extension`, `name`) VALUES ('100','Reception'),('101','Warehouse');
