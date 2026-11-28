@@ -36,3 +36,7 @@ Details, versions and licenses: `THIRD_PARTY.md`.
 ## Media
 
 Module icons and help screenshots (inherited Issabel/Elastix art) have no license statement: NOASSERTION. See `tlania-distro/docs/legal/MEDIA-LICENSE-COMPLIANCE.md`.
+
+## Open item: `tests/fixtures/issabel5/asterisk.sql`
+
+The fixture reproduces the table layout and setting texts of IssabelPBX (and, through it, FreePBX), with synthetic values. IssabelPBX has a `LICENSE` file with the GPL v3 text but no per-project grant and no notice in the SQL, so there is no evidence to assign a license. The file stays under `LicenseRef-Tlania-Unresolved`, which grants nothing. To resolve it, either find the FreePBX/IssabelPBX source notice for that schema or replace the fixture with an independently written one.
