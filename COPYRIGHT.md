@@ -37,6 +37,6 @@ Details, versions and licenses: `THIRD_PARTY.md`.
 
 Module icons and help screenshots (inherited Issabel/Elastix art) have no license statement: NOASSERTION. See `tlania-distro/docs/legal/MEDIA-LICENSE-COMPLIANCE.md`.
 
-## Open item: `tests/fixtures/issabel5/asterisk.sql`
+## `tests/fixtures/issabel5/asterisk.sql` (resolved)
 
-The fixture reproduces the table layout and setting texts of IssabelPBX (and, through it, FreePBX), with synthetic values. IssabelPBX has a `LICENSE` file with the GPL v3 text but no per-project grant and no notice in the SQL, so there is no evidence to assign a license. The file stays under `LicenseRef-Tlania-Unresolved`, which grants nothing. To resolve it, either find the FreePBX/IssabelPBX source notice for that schema or replace the fixture with an independently written one.
+The fixture imitates the database dump of an Issabel 5 GUI backup so that the restore test can exercise the name migration. Its table structure and setting identifiers (keywords, values, options) are the functional interface the restore must match, with synthetic values. The descriptive texts it used to carry (setting names, descriptions, categories and notification messages) came from IssabelPBX and FreePBX; they were replaced by Tlania's own wording in a separate commit, and the restore test output is identical before and after. The file now carries the Tlania header with `GPL-2.0-or-later`. Whether bare table structure and identifiers are protectable expression is a legal question: this conclusion is an engineering one and is listed for legal review.
