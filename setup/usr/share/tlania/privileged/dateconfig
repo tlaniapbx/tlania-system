@@ -44,8 +44,8 @@
  * (sin shell).
  *
  *  --timezone ZONE        timedatectl set-timezone ZONE y luego el
- *                         date.timezone de PHP (file.php_timezone_ini of the platform
- *                         layer, picked up by a deferred reload of unit.php_fpm) y la copia de localtime
+ *                         date.timezone de PHP (file.php_timezone_ini de la capa de plataforma,
+ *                         aplicado mediante una recarga diferida de unit.php_fpm) y la copia de localtime
  *                         del chroot de postfix cuando ese chroot existe. La sincronización
  *                         NTP se deja como está.
  *  --datetime 'Y-m-d H:i:s'
@@ -62,8 +62,8 @@
 define('TIMEDATECTL', '/usr/bin/timedatectl');
 define('SYSTEMD_RUN', '/usr/bin/systemd-run');
 define('ZONEINFO_DIR', '/usr/share/zoneinfo');
-// Platform layer (T14.1): root-owned copy only, never the web root. The PHP timezone ini file
-// and the php-fpm unit come from it (file.php_timezone_ini, unit.php_fpm).
+// Capa de plataforma: solo la copia propiedad de root, nunca la raíz web. El archivo ini de zona horaria de PHP
+// y la unidad de php-fpm provienen de ella (file.php_timezone_ini, unit.php_fpm).
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 define('POSTFIX_ETC', '/var/spool/postfix/etc');
 

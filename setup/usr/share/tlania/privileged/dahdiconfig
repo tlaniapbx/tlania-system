@@ -73,7 +73,7 @@ if (!function_exists('error_exit')) {
     }
 }
 
-/* Acciones (FX-110). /etc/dahdi, /etc/wanpipe y /etc/modprobe.d/dahdi.conf son de root: root
+/* Acciones. /etc/dahdi, /etc/wanpipe y /etc/modprobe.d/dahdi.conf son de root: root
  * carga los módulos que lista /etc/dahdi/modules y modprobe aplica /etc/modprobe.d/dahdi.conf.
  * La página DAHDI de tlaniaPBX los cambia por medio de estas acciones; todo argumento viene del
  * usuario web y se valida aquí:
@@ -576,7 +576,7 @@ function dahdi_run_stderr(array $command, &$sError)
 }
 
 /* Base de datos del detector de hardware en solo lectura: /var/www/db pertenece a asterisk y root
- * nunca crea ni escribe allí (T15.5 B3: un SQLite abierto en lectura-escritura sobre un archivo
+ * nunca crea ni escribe allí (un SQLite abierto en lectura-escritura sobre un archivo
  * ausente lo crea vacío y propiedad de root, y el módulo web lo ve como "readonly database"). */
 function dahdi_open_hw_db($sDb = DAHDI_HW_DB)
 {
@@ -800,10 +800,10 @@ function action_refreshConfiguration($opt)
                 $lineas[] = $spanLine;
                 if (isset($spanData[$iSpan]['echolist'])) {
                     foreach ($spanData[$iSpan]['echolist'] as $curSpan) {                    
-                        /* Algunos drivers, como opvxg400, no aceptan un
-                           echocanceller setting on a control channel, not even
-                           'none'. Therefore, the echocanceller is left to its
-                           default value (which is assumed to be 'none')
+                        /* Algunos drivers, como opvxg400, no aceptan una
+                           configuración de cancelador de eco en un canal de control, ni siquiera
+                           'none'. Por ello el cancelador de eco se deja en su
+                           valor predeterminado (que se supone 'none')
                          */
                         if ($curSpan['echocanceller'] == 'none') continue;
                         $sLinea = 'echocanceller='.$curSpan['echocanceller'];

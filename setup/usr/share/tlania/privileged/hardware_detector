@@ -49,7 +49,7 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:$PATH
 export PATH
 
-# Platform layer (T14.1): package queries go through bin.pkg_query (root-owned copy only)
+# Capa de plataforma: las consultas de paquetes pasan por bin.pkg_query (solo la copia propiedad de root)
 # shellcheck source=/dev/null
 . /usr/share/tlania/platform.sh
 
@@ -88,7 +88,7 @@ hd_write() {
     return 1
 }
 
-# mISDN user-space package installed (logical name mISDN, through the platform layer)
+# paquete de espacio de usuario mISDN instalado (nombre lógico mISDN, mediante la capa de plataforma)
 hd_misdn_installed() {
     platform_pkg_installed mISDN
 }
@@ -198,7 +198,7 @@ if [ "$enable_dahdi_genconf" = true ]; then
 	run dahdi_genconf -v modules
 fi
 
-# Clean out previous dahdi configuration. TODO: back up configuration instead...
+# Elimina la configuración anterior de dahdi. TODO: respaldar la configuración en lugar de eliminarla...
 rm -f /etc/dahdi/system.conf /etc/asterisk/dahdi-channels.conf
 if [ -e /etc/asterisk/chan_dahdi.conf ] || [ -L /etc/asterisk/chan_dahdi.conf ]; then
     if ! hd_read /etc/asterisk/chan_dahdi.conf | hd_write /etc/asterisk/chan_dahdi.conf.tlaniasave \

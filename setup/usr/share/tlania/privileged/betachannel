@@ -35,26 +35,26 @@
 */
 
 /*
- * Tlania beta channel switch (T14.2). Runs as root through tlania-helper; the GUI
- * (modules/betachannel/libs/TlaniaBetaChannel.class.php) calls exactly this CLI.
+ * Conmutador del canal beta de Tlania. Se ejecuta como root mediante tlania-helper; la GUI
+ * (modules/betachannel/libs/TlaniaBetaChannel.class.php) invoca exactamente esta CLI.
  *
- * --enable | --disable   sets the "Enabled:" field of the binary deb822 stanzas ("Types:" contains
- *                        the word "deb") whose "Suites:" list contains the testing suite
- *                        (apt.testing_suite) in the Tlania sources file (file.apt_sources);
- *                        nothing else in the file changes: a deb-src stanza of the same suite is
- *                        left alone, the line endings (LF or CRLF, final newline or not) are kept
- * --status               prints "enabled" or "disabled"
+ * --enable | --disable   establece el campo "Enabled:" de los bloques deb822 binarios ("Types:" contiene
+ *                        la palabra "deb") cuya lista "Suites:" contiene la suite de pruebas
+ *                        (apt.testing_suite) en el archivo de orígenes de Tlania (file.apt_sources);
+ *                        nada más cambia en el archivo: un bloque deb-src de la misma suite
+ *                        se deja intacto y se conservan los fines de línea (LF o CRLF, con o sin salto final)
+ * --status               imprime "enabled" o "disabled"
  *
- * "Enabled:" is read as apt (3.0) reads it, see beta_apt_bool(). A stanza whose "Suites:" also
- * carries another suite (tlania-13 next to the testing suite) is never toggled: that would switch
- * the other suite too; the action fails with a message and the file is left alone.
+ * "Enabled:" se lee como lo lee apt (3.0), véase beta_apt_bool(). Un bloque cuya lista "Suites:" incluye
+ * además otra suite (tlania-13 junto a la suite de pruebas) nunca se conmuta: eso cambiaría también
+ * la otra suite; la acción falla con un mensaje y el archivo se deja intacto.
  *
- * The file is replaced atomically (temporary file in the same directory, then rename) keeping
- * its mode and owner. A missing file or stanza: --disable already holds, --enable fails,
- * --status prints "disabled". A malformed file (including a folded "Enabled:" field, which apt
- * reads as neither yes nor no) is never rewritten. No program is run.
+ * El archivo se reemplaza de forma atómica (archivo temporal en el mismo directorio y luego rename), conservando
+ * su modo y propietario. Si falta el archivo o el bloque: --disable ya se cumple, --enable falla,
+ * --status imprime "disabled". Un archivo mal formado (incluido un campo "Enabled:" plegado, que apt
+ * lee como ni yes ni no) nunca se reescribe. No se ejecuta ningún programa.
  */
-// Platform layer (T14.1): root-owned copy only, never the web root
+// Capa de plataforma: solo la copia propiedad de root, nunca la raíz web
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 
 $args = array_slice($argv, 1);
@@ -74,7 +74,7 @@ function error_exit($sMsg, $errorcode = 1) {
     exit($errorcode);
 }
 
-// array(sources file, testing suite) from the platform layer
+// array(archivo de orígenes, suite de pruebas) de la capa de plataforma
 function beta_platform() {
     try {
         return array(TlaniaPlatform::get('file.apt_sources'), TlaniaPlatform::get('apt.testing_suite'));
@@ -84,12 +84,12 @@ function beta_platform() {
 }
 
 /*
- * Parse deb822 text into stanzas. Each stanza: array('suites' => list of the words of Suites:,
- * 'types' => list of the words of Types:, 'enabled' => array(line index, value) or NULL,
- * 'last' => index of its last line). Lines keep their end of line. Returns FALSE (with the reason
- * in $sError) for a malformed file: a line that is neither a field, a continuation, a comment nor
- * blank, a continuation without a field, a folded Enabled: field, or a repeated field in one
- * stanza.
+ * Analiza texto deb822 en bloques. Cada bloque: array('suites' => lista de las palabras de Suites:,
+ * 'types' => lista de las palabras de Types:, 'enabled' => array(índice de línea, valor) o NULL,
+ * 'last' => índice de su última línea). Las líneas conservan su fin de línea. Devuelve FALSE (con el motivo
+ * en $sError) ante un archivo mal formado: una línea que no es campo, continuación, comentario ni
+ * línea en blanco, una continuación sin campo, un campo Enabled: plegado, o un campo repetido en un
+ * mismo bloque.
  */
 function beta_parse(array $lines, &$sError) {
     $stanzas = array();
@@ -149,11 +149,11 @@ function beta_stanza(array $cur) {
 }
 
 /*
- * A deb822 boolean as apt 3.0 reads it (StringToBool(value, true), measured with
- * apt-get update --print-uris in debian:13): when strtol(value, base 0) consumes the whole value
- * and its result, truncated to a 32-bit int, is 0 or 1, that is the answer; otherwise the words
- * no/false/without/off/disable (any case) are false, yes/true/with/on/enable are true, and
- * anything else, the empty value included, is true (the default of "Enabled:").
+ * Un booleano deb822 tal como lo lee apt 3.0 (StringToBool(valor, true), medido con
+ * apt-get update --print-uris en debian:13): cuando strtol(valor, base 0) consume el valor completo
+ * y su resultado, truncado a un entero de 32 bits, es 0 o 1, esa es la respuesta; en caso contrario las palabras
+ * no/false/without/off/disable (en cualquier combinación de mayúsculas) son falsas, yes/true/with/on/enable son verdaderas, y
+ * cualquier otra cosa, incluido el valor vacío, es verdadera (el valor predeterminado de "Enabled:").
  */
 function beta_apt_bool($sValue) {
     if (preg_match('/^([+-]?)(?:0[xX]([0-9a-fA-F]+)|0[bB]([01]+)|(0[0-7]*)|([1-9][0-9]*))$/D', $sValue, $m)) {
@@ -161,7 +161,7 @@ function beta_apt_bool($sValue) {
         elseif (isset($m[3]) && $m[3] !== '') { $base = 2; $sDigits = $m[3]; }
         elseif (isset($m[4]) && $m[4] !== '') { $base = 8; $sDigits = $m[4]; }
         else { $base = 10; $sDigits = $m[5]; }
-        // magnitude with strtol's clamping: past PHP_INT_MAX (= LONG_MAX) it saturates
+        // magnitud con el recorte de strtol: más allá de PHP_INT_MAX (= LONG_MAX) se satura
         $iMag = 0;
         $bOverflow = FALSE;
         foreach (str_split(strtolower($sDigits)) as $c) {
@@ -170,10 +170,10 @@ function beta_apt_bool($sValue) {
             $iMag = $iMag * $base + $d;
         }
         if ($m[1] === '-') {
-            // LONG_MIN (and anything past it) truncates to int 0
+            // LONG_MIN (y cualquier valor más allá) se trunca a entero 0
             $iLow = $bOverflow ? 0 : ((-$iMag) & 0xFFFFFFFF);
         } else {
-            // LONG_MAX truncates to int -1
+            // LONG_MAX se trunca a entero -1
             $iLow = $bOverflow ? 0xFFFFFFFF : ($iMag & 0xFFFFFFFF);
         }
         if ($iLow === 0) return FALSE;
@@ -188,8 +188,8 @@ function beta_is_enabled($stanza) {
     return is_null($stanza['enabled']) || beta_apt_bool($stanza['enabled'][1]);
 }
 
-/* Lines of the file (FALSE when it cannot be used) and its stanzas for the suite. A missing
- * file is array(array(), array()). */
+/* Líneas del archivo (FALSE cuando no se puede usar) y sus bloques para la suite. Un archivo
+ * ausente es array(array(), array()). */
 function beta_load($sFile, $sSuite, &$lines, &$sError) {
     $lines = array();
     clearstatcache();
@@ -209,13 +209,13 @@ function beta_load($sFile, $sSuite, &$lines, &$sError) {
         $sError = "malformed $sFile: $sError";
         return FALSE;
     }
-    // binary stanzas ("Types:" has the word "deb") whose Suites: list contains the suite
+    // bloques binarios ("Types:" tiene la palabra "deb") cuya lista Suites: contiene la suite
     return array_values(array_filter($stanzas, function ($st) use ($sSuite) {
         return in_array('deb', $st['types'], TRUE) && in_array($sSuite, $st['suites'], TRUE);
     }));
 }
 
-// Atomic replace keeping mode and owner
+// Reemplazo atómico conservando modo y propietario
 function beta_write($sFile, $sText) {
     $st = stat($sFile);
     $sTmp = dirname($sFile).'/.'.basename($sFile).'.'.bin2hex(random_bytes(6));
@@ -241,7 +241,7 @@ function action_enableBeta($bEnable) {
         return FALSE;
     }
     if (count($stanzas) == 0) {
-        // the testing channel is not configured: disabling it already holds
+        // el canal de pruebas no está configurado: desactivarlo ya se cumple
         if (!$bEnable) return TRUE;
         fwrite(STDERR, "The Tlania beta repository ($sSuite) is not configured on this system\n");
         return FALSE;
@@ -249,7 +249,7 @@ function action_enableBeta($bEnable) {
     $bChanged = FALSE;
     $sValue = $bEnable ? 'yes' : 'no';
     $append = array();
-    // end of line of the file: that of its first line that has one (LF when none has)
+    // fin de línea del archivo: el de su primera línea que tenga uno (LF si ninguna lo tiene)
     $sFileEol = "\n";
     foreach ($lines as $sLine) {
         if (substr($sLine, -1) == "\n") { $sFileEol = (substr($sLine, -2) == "\r\n") ? "\r\n" : "\n"; break; }
@@ -263,9 +263,9 @@ function action_enableBeta($bEnable) {
             return FALSE;
         }
         if (is_null($stanza['enabled'])) {
-            // no field means enabled: add "Enabled: no" after the stanza's last line, with the
-            // line's own end of line; a last line without one (end of file) gets the file's, and
-            // the new field then ends the file without a newline, as the file did
+            // sin campo significa habilitado: se agrega "Enabled: no" después de la última línea del bloque, con el
+            // fin de línea propio de esa línea; una última línea sin él (fin de archivo) recibe el del archivo, y
+            // el campo nuevo termina entonces el archivo sin salto de línea, como el archivo original
             $sLast = $lines[$stanza['last']];
             if (substr($sLast, -1) == "\n") {
                 $append[$stanza['last']] = "Enabled: $sValue".((substr($sLast, -2) == "\r\n") ? "\r\n" : "\n");

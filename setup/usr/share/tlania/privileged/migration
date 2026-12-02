@@ -36,7 +36,7 @@
 
 require_once 'Console/Getopt.php';
 
-/* Runs the Elastix/FreePBX migration scripts on a backup tarball kept in the
+/* Ejecuta los scripts de migración de Elastix/FreePBX sobre un tarball de respaldo guardado en el
  * directorio de backups. Se invoca como root mediante tlania-helper: el nombre del backup es
  * no confiable. Debe ser un nombre de archivo simple (o una ruta absoluta) que se resuelva
  * a un archivo regular directamente dentro del directorio de backups, y llega al

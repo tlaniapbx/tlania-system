@@ -31,9 +31,9 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
-# Platform layer (T14.1, root-owned copy only). The old backup keeps its archive names
-# (tftpboot.tgz: the source format, read as they are); the directories they are
-# restored into, and the copy taken before the migration, are this system's.
+# Capa de plataforma (solo la copia propiedad de root). El respaldo antiguo conserva los nombres de sus archivos
+# (tftpboot.tgz: el formato de origen, que se lee tal cual); los directorios en los que se
+# restauran, y la copia tomada antes de la migración, son los de este sistema.
 # shellcheck source=/dev/null
 . /usr/share/tlania/platform.sh
 TFTP_ROOT=$(platform_get dir.tftp_root) || { echo "Error: platform layer unavailable (dir.tftp_root)"; exit 1; }
