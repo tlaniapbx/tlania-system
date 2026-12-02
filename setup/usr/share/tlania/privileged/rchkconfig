@@ -48,12 +48,12 @@
  *                                         no tiene niveles de ejecución)
  */
 define('SYSTEMCTL', '/usr/bin/systemctl');
-// Platform layer (T14.1): root-owned copy only, never the web root
+// Capa de plataforma: solo la copia propiedad de root, nunca la raíz web
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 
-/* Service names accepted from the web interface => platform unit key (unit.<key> of the layer)
- * or, for services without a key, the unit name itself. The accepted names do not change;
- * only the unit they map to comes from the platform data (httpd -> apache2.service on Debian). */
+/* Nombres de servicio aceptados desde la interfaz web => clave de unidad de la plataforma (unit.<clave> de la capa)
+ * o, para servicios sin clave, el nombre de la unidad mismo. Los nombres aceptados no cambian;
+ * solo la unidad a la que se asignan proviene de los datos de la plataforma (httpd -> apache2.service en Debian). */
 $services = array(
     'asterisk'      => array('key' => 'asterisk'),
     'openfire'      => array('unit' => 'openfire.service'),
@@ -82,7 +82,7 @@ if (count($args) == 4 && $args[0] == '--level') {
 }
 if (!isset($services[$sService])) error_exit("ERR: invalid service\n");
 
-// the input is validated: only now is the platform data read
+// la entrada está validada: solo ahora se leen los datos de la plataforma
 try {
     $sUnit = isset($services[$sService]['unit'])
         ? $services[$sService]['unit'] : TlaniaPlatform::unit($services[$sService]['key']);

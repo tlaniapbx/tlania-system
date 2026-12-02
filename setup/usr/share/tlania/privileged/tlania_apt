@@ -22,27 +22,27 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Restricted apt-get for Tlania packages (replaces ryum, which drove dnf; T14.2). Runs as root
- * through tlania-helper; only these operations, only Tlania package names, argv only (no shell).
+ * Apt-get restringido para paquetes de Tlania (reemplaza a ryum, que controlaba dnf). Se ejecuta como root
+ * mediante tlania-helper; solo estas operaciones, solo nombres de paquetes de Tlania, solo argv (sin shell).
  *
- *  tlania_apt check-update          apt-get update, then a simulated upgrade; prints one line
- *                                   "<package> <installed> <candidate>" per upgradable tlania*
- *                                   package. Exit 0: none, 100: updates available, 1: error.
- *                                   (apt-get itself exits 100 on errors, so its status is never
- *                                   passed through here.)
- *  tlania_apt list [PACKAGE]        installed Tlania packages and versions (default: tlania*)
- *  tlania_apt install PACKAGE       apt-get install PACKAGE
- *  tlania_apt upgrade PACKAGE       apt-get install --only-upgrade PACKAGE
+ *  tlania_apt check-update          apt-get update y después una actualización simulada; imprime una línea
+ *                                   "<paquete> <instalada> <candidata>" por cada paquete tlania* actualizable.
+ *                                   Salida 0: ninguno, 100: hay actualizaciones, 1: error.
+ *                                   (el propio apt-get sale con 100 ante errores, por lo que su estado
+ *                                   nunca se transmite tal cual.)
+ *  tlania_apt list [PAQUETE]        paquetes de Tlania instalados y sus versiones (por omisión: tlania*)
+ *  tlania_apt install PAQUETE       apt-get install PAQUETE
+ *  tlania_apt upgrade PAQUETE       apt-get install --only-upgrade PAQUETE
  *
- * PACKAGE is one Debian package name of Tlania: ^tlania[a-z0-9]*(-[a-z0-9]+)*$, never a path, a .deb
- * file, a version (=...), an option, an apt pattern or a name with apt's trailing -/+ action
- * suffix. Every refusal happens before any program runs. Removing
- * packages is not offered. apt-get and dpkg-query come from the platform layer
+ * PAQUETE es un nombre de paquete Debian de Tlania: ^tlania[a-z0-9]*(-[a-z0-9]+)*$, nunca una ruta, un archivo
+ * .deb, una versión (=...), una opción, un patrón de apt ni un nombre con el sufijo de acción -/+ final
+ * de apt. Todo rechazo ocurre antes de ejecutar cualquier programa. No se ofrece la eliminación
+ * de paquetes. apt-get y dpkg-query provienen de la capa de plataforma
  * (bin.pkg_manager, bin.pkg_query).
  */
-define('LOCK_TIMEOUT', 120);    // seconds apt-get waits for the dpkg lock
+define('LOCK_TIMEOUT', 120);    // segundos que apt-get espera el bloqueo de dpkg
 
-// Platform layer (T14.1): root-owned copy only, never the web root
+// Capa de plataforma: solo la copia propiedad de root, nunca la raíz web
 if (!class_exists('TlaniaPlatform', FALSE)) require_once '/usr/share/tlania/libs/TlaniaPlatform.class.php';
 
 $args = array_slice($argv, 1);
@@ -56,7 +56,7 @@ case 'list':
     if (count($args) == 2 && !validPackage($args[1])) error_exit("ERR: invalid package\n");
     $sPattern = (count($args) == 2) ? $args[1] : 'tlania*';
     execTool('bin.pkg_query', array('-W', '-f', '${Package} ${Version} ${db:Status-Status}\n', '--', $sPattern));
-    // execTool does not return
+    // execTool no regresa
 case 'install':
 case 'upgrade':
     if (count($args) != 2) error_exit("ERR: must specify one package to {$args[0]}\n");
@@ -64,16 +64,16 @@ case 'upgrade':
     execTool('bin.pkg_manager', array_merge(aptOptions(), array('-y',
         '-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold', 'install'),
         ($args[0] == 'upgrade') ? array('--only-upgrade') : array(), array('--', $args[1])));
-    // execTool does not return
+    // execTool no regresa
 default:
     error_exit("ERR: invalid operation\n");
 }
 
 function validPackage($s)
 {
-    // Lower-case letters and digits in hyphen-separated segments, which every Tlania binary
-    // package name uses. No '.', '+', '?', '*' (apt 3.0 treats such names as patterns) and no
-    // trailing '-' or '+' (apt-get reads them as "remove"/"install" that package).
+    // Letras minúsculas y dígitos en segmentos separados por guiones, como lo usan todos los nombres de
+    // paquete binario de Tlania. Sin '.', '+', '?', '*' (apt 3.0 trata esos nombres como patrones) ni
+    // '-' o '+' al final (apt-get los interpreta como "eliminar"/"instalar" ese paquete).
     return is_string($s) && preg_match('/^tlania[a-z0-9]*(?:-[a-z0-9]+)*$/D', $s) === 1;
 }
 
@@ -100,7 +100,7 @@ function platformTool($sKey)
     }
 }
 
-// Replace this process with the tool (its exit status is the helper's)
+// Reemplaza este proceso por la herramienta (su estado de salida es el del auxiliar)
 function execTool($sKey, array $args)
 {
     $sTool = platformTool($sKey);
@@ -108,7 +108,7 @@ function execTool($sKey, array $args)
     error_exit("FATAL: unable to execve $sTool!\n");
 }
 
-// Run the tool with argv; returns array(exit status, stdout). stderr goes to ours.
+// Ejecuta la herramienta con argv; devuelve array(estado de salida, stdout). stderr va al nuestro.
 function runTool($sTool, array $args)
 {
     $pipes = array();

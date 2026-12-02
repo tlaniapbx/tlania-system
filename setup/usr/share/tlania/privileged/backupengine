@@ -69,9 +69,9 @@ require_once 'Console/Getopt.php';
  *      - dirname: si está presente, único directorio a empaquetar en el tarball
  *      - pathlist: si está presente, lista de especificaciones de rutas con comodines a empaquetar
  *      - backupfile: nombre del tarball que empaqueta el directorio
- *      - archivedir: if present, name of the top directory inside the tarball when it differs
- *        from dirname (the Cyrus spool is /var/spool/cyrus on Debian, but its archive keeps
- *        the imap/ top directory of every existing backup)
+ *      - archivedir: si está presente, nombre del directorio superior dentro del tarball cuando difiere
+ *        de dirname (el spool de Cyrus es /var/spool/cyrus en Debian, pero su archivo conserva
+ *        el directorio superior imap/ de todos los respaldos existentes)
  *      Debe estar presente dirname o pathlist.
  *      - restoreown: si está presente, propietario y grupo a restaurar
  * - mysqldb: Volcado de una base de datos mysql:
@@ -82,8 +82,8 @@ require_once 'Console/Getopt.php';
  * tarball pero puede usarse para optimizar las diferencias con un backup
  * basado en repositorio.
  *
- * - platform: the paths of the component come from the platform layer; be_plan_platform()
- *   fills them in before a backup or restore runs (see be_plan_platform for the names)
+ * - platform: las rutas del componente provienen de la capa de plataforma; be_plan_platform()
+ *   las completa antes de ejecutar un respaldo o una restauración (véase be_plan_platform para los nombres)
  *
  * Además, cada segundo nivel puede contener las claves 'prerestore' y 'postrestore'
  * que especifican nombres de funciones a ejecutar antes y después de la operación de
@@ -233,12 +233,12 @@ $BACKUP_PLAN = array(
                      * y solo estos nombres de archivo. */
                     'rootfiles'     =>  array('system.conf', 'genconf_parameters',
                         'init.conf', 'modules', 'assigned-spans.conf', 'span-types.conf'),
-                    /* The archive is untrusted (the web user can write /var/www/backup) and these
-                     * files are read by root: init.conf is sourced by the DAHDI init scripts,
-                     * modules names the kernel modules modprobe loads, the rest is parsed by
-                     * dahdi_cfg, dahdi_genconf and the span scripts. Each one is installed only
-                     * when its content passes its validator (be_validate_root_items); otherwise
-                     * the live file stays. */
+                    /* El archivo no es confiable (el usuario web puede escribir en /var/www/backup) y root lee
+                     * estos archivos: los scripts de init de DAHDI hacen source de init.conf,
+                     * modules nombra los módulos del kernel que carga modprobe, y el resto lo interpretan
+                     * dahdi_cfg, dahdi_genconf y los scripts de los spans. Cada uno se instala solo
+                     * cuando su contenido pasa su validador (be_validate_root_items); en caso contrario
+                     * se conserva el archivo activo. */
                     'rootvalidate'  =>  array(
                         'init.conf'             =>  'be_valid_shell_settings',
                         'modules'               =>  'be_valid_dahdi_modules',
@@ -294,7 +294,7 @@ $BACKUP_PLAN = array(
                 array(
                     'type'          =>  'sqlitedb',
                     'path'          =>  '/var/www/db/email.db',
-                    // mail account passwords: 0640 like the framework install (T18.6 F6)
+                    // contraseñas de las cuentas de correo: 0640 como en la instalación del framework
                     'restoreperm'   =>  0640,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
@@ -303,8 +303,8 @@ $BACKUP_PLAN = array(
                  * la contraseña en email.db en su lugar. */
                 array(
                     'type'          =>  'file',
-                    // path (file.sasldb), restoreown (root:group.sasldb) and rootfiles (its
-                    // name, sasldb2 on EL10 and Debian) come from the platform layer
+                    // path (file.sasldb), restoreown (root:group.sasldb) y rootfiles (su
+                    // nombre, sasldb2 en EL10 y Debian) provienen de la capa de plataforma
                     'platform'      =>  'sasldb',
                     'restoreperm'   =>  0640,
                     // el directorio es solo de root: se restaura como root, solo este nombre
@@ -319,9 +319,9 @@ $BACKUP_PLAN = array(
             'components'    =>  array(
                 array(
                     'type'          =>  'dir',
-                    // parentdir and dirname from dir.cyrus_partition, the default mail partition
-                    // (EL: /var/spool/imap, Debian: /var/spool/cyrus/mail); inside the archive the
-                    // top directory stays imap/, so EL and Debian backups hold the same tree
+                    // parentdir y dirname provienen de dir.cyrus_partition, la partición de correo predeterminada
+                    // (EL: /var/spool/imap, Debian: /var/spool/cyrus/mail); dentro del archivo el
+                    // directorio superior sigue siendo imap/, por lo que los respaldos de EL y Debian contienen el mismo árbol
                     'platform'      =>  'cyrus_partition',
                     'archivedir'    =>  'imap',
                     'backupfile'    =>  'var.spool.imap.tgz',
@@ -383,8 +383,8 @@ $BACKUP_PLAN = array(
             'components'    =>  array(
                 array(
                     'type'          =>  'dir',
-                    // parentdir and dirname from dir.tftp_root (EL: /tftpboot, Debian: /srv/tftp);
-                    // inside the archive the top directory stays tftpboot/
+                    // parentdir y dirname provienen de dir.tftp_root (EL: /tftpboot, Debian: /srv/tftp);
+                    // dentro del archivo el directorio superior sigue siendo tftpboot/
                     'platform'      =>  'tftp_root',
                     'archivedir'    =>  'tftpboot',
                     'backupfile'    =>  'tftpboot.tgz',
@@ -489,7 +489,7 @@ $BACKUP_PLAN = array(
                 array(
                     'type'          =>  'sqlitedb',
                     'path'          =>  '/var/www/db/acl.db',
-                    // password hashes: 0640 like the framework install (T18.6 F6)
+                    // hashes de contraseñas: 0640 como en la instalación del framework
                     'restoreperm'   =>  0640,
                     'restoreown'    =>  array('asterisk', 'asterisk'),
                 ),
@@ -604,7 +604,7 @@ function be_main($argv)
 
     // Analizar las opciones de la línea de comandos
     $opt = Console_Getopt::getopt($argv, '', array(
-        'backup',       // Run a backup operation
+        'backup',       // Ejecutar una operación de respaldo
         'restore',      // Ejecutar una operación de restauración
         'detach',       // con --restore: ejecutarla como la unidad transitoria tlania-restore
         'restore-status', // estado de la última restauración separada (--detach)
@@ -685,15 +685,15 @@ function be_run(array $command, &$output = NULL, array $options = array())
 }
 
 // argv que ejecuta $command como un usuario sin privilegios, desacoplado de cualquier terminal
-/* ---- platform layer (T14.1) ----------------------------------------------
+/* ---- capa de plataforma ----------------------------------------------
  *
- * Service units, mail paths, package names and the package query come from the platform
- * layer. The class is the root-owned copy (never the web root) and is loaded on first use:
- * the restore workers run this file as asterisk and never need it.
+ * Las unidades de servicio, las rutas de correo, los nombres de paquete y la consulta de paquetes provienen de la
+ * capa de plataforma. La clase es la copia propiedad de root (nunca la raíz web) y se carga en el primer uso:
+ * los procesos de restauración ejecutan este archivo como asterisk y nunca la necesitan.
  */
 define('BE_PLATFORM_CLASS', '/usr/share/tlania/libs/TlaniaPlatform.class.php');
 
-// Load the class; RuntimeException when the layer is not installed
+// Carga la clase; RuntimeException cuando la capa no está instalada
 function be_platform_load()
 {
     if (class_exists('TlaniaPlatform', FALSE)) return;
@@ -702,27 +702,27 @@ function be_platform_load()
     require_once BE_PLATFORM_CLASS;
 }
 
-// Value of a platform key (RuntimeException naming the key when it cannot be read)
+// Valor de una clave de la plataforma (RuntimeException que nombra la clave cuando no se puede leer)
 function be_platform($sKey)
 {
     be_platform_load();
     return TlaniaPlatform::get($sKey);
 }
 
-// systemd unit of a logical service (unit.<name> + .service)
+// unidad systemd de un servicio lógico (unit.<nombre> + .service)
 function be_platform_unit($sName)
 {
     return be_platform("unit.$sName").'.service';
 }
 
 /**
- * Fill in the paths of the plan components marked 'platform' (be called before a backup or a
- * restore; again after the platform data changed, with $GLOBALS['BACKUP_PLAN_RESOLVED'] reset):
- *  - sasldb:      path = file.sasldb, restoreown = root:group.sasldb, rootfiles = its name
- *  - cyrus_partition: parentdir/dirname = dir.cyrus_partition (the archive keeps its archivedir)
+ * Completa las rutas de los componentes del plan marcados 'platform' (se llama antes de un respaldo o de una
+ * restauración; de nuevo cuando cambian los datos de la plataforma, reiniciando $GLOBALS['BACKUP_PLAN_RESOLVED']):
+ *  - sasldb:      path = file.sasldb, restoreown = root:group.sasldb, rootfiles = su nombre
+ *  - cyrus_partition: parentdir/dirname = dir.cyrus_partition (el archivo conserva su archivedir)
  *  - cyrus_lib:   parentdir = dir.cyrus_lib
- *  - tftp_root:   parentdir/dirname = dir.tftp_root (the archive keeps its archivedir tftpboot)
- * A platform key that cannot be read is fatal.
+ *  - tftp_root:   parentdir/dirname = dir.tftp_root (el archivo conserva su archivedir tftpboot)
+ * Una clave de la plataforma que no se puede leer es fatal.
  */
 function be_plan_platform()
 {
@@ -856,7 +856,7 @@ function be_remove_work_tree($sPath)
 }
 
 /* ---------------------------------------------------------------------------
- * Safe restore.
+ * Restauración segura.
  *
  * Un tarball de backup es una entrada no confiable: el usuario asterisk puede escribir en
  * /var/www/backup y puede ejecutar este helper como root. Por ello la restauración:
@@ -1540,7 +1540,7 @@ function be_install_items($sLevelTag, array $writer, $sTarget, $sMode, array $it
         $ctx = be_install_open($sTarget, ($sMode == 'replace') ? 'overwrite' : $sMode, FALSE, $lines, $bPrivate);
         if ($ctx !== FALSE) foreach ($items as $item) {
             $in = ($item['type'] == 'f') ? fopen($item['src'], 'rb') : NULL;
-            // a root-only file from the archive is never executable (configuration and data only)
+            // un archivo exclusivo de root proveniente del respaldo nunca es ejecutable (solo configuración y datos)
             $result = be_install_item($ctx, $item['rel'], $item['type'],
                 ($item['type'] == 'f') ? ($item['mode'] & 0664) : $item['mode'],
                 $in, ($item['type'] == 'f') ? filesize($item['src']) : 0, $writer['allow']);
@@ -1679,8 +1679,8 @@ function be_mysql_run($sTool, array $args, &$output = NULL, array $options = arr
     return $ret;
 }
 
-// Automatic backup cron file (overridable in the tests). Debian cron only reads /etc/cron.d
-// names matching ^[A-Za-z0-9_-]+$ (run-parts naming): the name carries no dot.
+// Archivo cron del respaldo automático (reemplazable en las pruebas). El cron de Debian solo lee en /etc/cron.d
+// los nombres que cumplen ^[A-Za-z0-9_-]+$ (nomenclatura de run-parts): el nombre no lleva punto.
 $BE_AUTOBACKUP_CRON = '/etc/cron.d/tlania-automatic-backup';
 function be_autobackup_cron_file()
 {
@@ -1688,13 +1688,13 @@ function be_autobackup_cron_file()
     return isset($BE_AUTOBACKUP_CRON) ? $BE_AUTOBACKUP_CRON : '/etc/cron.d/tlania-automatic-backup';
 }
 
-// Name used by older releases (ignored by Debian cron); removed whenever the schedule is written
+// Nombre usado por versiones anteriores (el cron de Debian lo ignora); se elimina cada vez que se escribe el horario
 function be_autobackup_legacy_cron_file()
 {
     return dirname(be_autobackup_cron_file()).'/automatic_backup.cron';
 }
 
-// Line written to the automatic backup cron file for each frequency
+// Línea escrita en el archivo cron del respaldo automático para cada frecuencia
 function be_autobackup_cron($sFrequency)
 {
     $sCommand = 'root /usr/share/tlania/privileged/backupengine --automatic';
@@ -1801,11 +1801,11 @@ function action_runAutoBackupAdmin($opt)
     }
 
     $sCronFile = be_autobackup_cron_file();
-    // the dotted name of older releases is removed only after the new schedule is in place;
-    // unlink() removes a link itself, never its target
+    // el nombre con punto de las versiones anteriores se elimina solo después de dejar listo el horario nuevo;
+    // unlink() elimina el enlace mismo, nunca su destino
     $sLegacy = be_autobackup_legacy_cron_file();
-    // the new schedule is what counts: a dotted file that cannot be removed is reported and
-    // left (Debian cron never runs it)
+    // lo que cuenta es el horario nuevo: un archivo con punto que no se puede eliminar se reporta y
+    // se deja (el cron de Debian nunca lo ejecuta)
     $removeLegacy = function () use ($sLegacy, $sCronFile) {
         if ($sLegacy !== $sCronFile && (is_link($sLegacy) || file_exists($sLegacy)) && !@unlink($sLegacy))
             fwrite(STDERR, "WARN: could not remove the old cron file $sLegacy (not run by Debian cron)\n");
@@ -1912,7 +1912,7 @@ function action_runBackup($opt)
     if (!is_null($sBackupFile)) be_remove_on_exit($sWorkRoot);
     mkdir($sWorkingDir, 0755);
 
-    // Write manifests
+    // Escribir los manifiestos
     writeSelectedComponentManifest($selectedComponents, $sWorkingDir.'/a_options.xml');
     writeInstalledPackagesManifest($sWorkingDir.'/versions.xml');
 
@@ -1920,7 +1920,7 @@ function action_runBackup($opt)
      * el proceso de backup continuará aunque algunos de los componentes fallen al
      * respaldarse. */
     $bGlobalSuccess = TRUE;
-    be_plan_platform();     // platform paths of the mail components
+    be_plan_platform();     // rutas de plataforma de los componentes de correo
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
             if (in_array($secondLevelKey, $selectedComponents)) {
@@ -1961,8 +1961,8 @@ function be_publish_backup($sPackedPath, $sDestination)
     if (!@chown($sPackedPath, 'asterisk') || !@chgrp($sPackedPath, 'asterisk')) {
         fwrite(STDERR, "WARN: failed to give $sPackedPath to asterisk\n");
     }
-    /* 0640: the backup holds files that are not world-readable on the system (sasldb2,
-     * acl.db, email.db, MariaDB dumps); only the web user (owner) and its group read it */
+    /* 0640: el respaldo contiene archivos que no son legibles por todos en el sistema (sasldb2,
+     * acl.db, email.db, volcados de MariaDB); solo los lee el usuario web (propietario) y su grupo */
     chmod($sPackedPath, 0640);
     if (@rename($sPackedPath, $sDestination)) return TRUE;
 
@@ -1992,12 +1992,12 @@ function writeSelectedComponentManifest(&$selectedComponents, $sOutputPath)
 }
 
 /**
- * Installed versions of logical package names (as stored in the manifest of every backup):
- * logical name => array(version, release). The query is bin.pkg_query of the platform layer
- * (dpkg-query -W) for the package each name maps to (pkg.<name>, D24); only packages in the
- * "installed" state count. A Debian version is split at its last "-" into version (epoch kept)
- * and release (the Debian revision, empty for a native package). FALSE when the layer cannot
- * be read.
+ * Versiones instaladas de nombres lógicos de paquete (como se guardan en el manifiesto de cada respaldo):
+ * nombre lógico => array(versión, release). La consulta es bin.pkg_query de la capa de plataforma
+ * (dpkg-query -W) para el paquete al que se asigna cada nombre (pkg.<nombre>); solo cuentan los paquetes en estado
+ * "installed". Una versión de Debian se divide en su último "-" en versión (con la época) y
+ * release (la revisión de Debian, vacía en un paquete nativo). FALSE cuando no se puede leer
+ * la capa.
  */
 function be_installed_packages(array $packageList)
 {
@@ -2094,27 +2094,27 @@ function backupComponent_sqlitedb($sLevelTag, &$backupComponent, $sWorkingDir)
     return backupComponent_file($sLevelTag, $backupComponent, $sWorkingDir);
 }
 
-/* ---- Collecting the files of a backup without following planted symlinks ----------------
+/* ---- Recolección de los archivos de un respaldo sin seguir enlaces simbólicos plantados ----------------
  *
- * The backup runs as root but most component paths live in trees the web user asterisk owns
- * (/var/www/db, /var/lib/asterisk, /var/spool/asterisk...). That user may replace a component
- * file or directory with a symlink (ln -s /etc/shadow /var/www/db/calendar.db) and then ask for
- * a backup: root would copy the target into a tarball the web user reads. So:
- *  - a directory path is resolved component by component (be_trusted_dir_resolve); a symlink
- *    is followed only when an unprivileged user cannot have planted it (owned by root, or in a
- *    directory only root can write), otherwise the component is refused;
- *  - the process then enters that directory and checks getcwd() is the resolved path, so a
- *    swap after the check is noticed, and works with plain names relative to it (no
- *    intermediate directory is resolved again);
- *  - a file is copied only when lstat() says it is a regular file and the opened file (fstat)
- *    is that same inode: a symlink, fifo, device or a swap between the two is refused; a
- *    hard-linked file in a directory an unprivileged user can write is refused as well;
- *  - tar archives a directory tree from inside its pinned parent; GNU tar never follows the
- *    symlinks inside the tree (no -h), it stores them as symlinks;
- *  - pathlist members are copied one by one this way into a root-only staging tree that tar packs.
+ * El respaldo se ejecuta como root, pero la mayoría de las rutas de los componentes viven en árboles cuyo propietario es el
+ * usuario web asterisk (/var/www/db, /var/lib/asterisk, /var/spool/asterisk...). Ese usuario puede reemplazar un archivo
+ * o directorio de un componente por un enlace simbólico (ln -s /etc/shadow /var/www/db/calendar.db) y luego pedir
+ * un respaldo: root copiaría el destino en un tarball que lee el usuario web. Por ello:
+ *  - una ruta de directorio se resuelve componente por componente (be_trusted_dir_resolve); un enlace simbólico
+ *    se sigue solo cuando un usuario sin privilegios no pudo haberlo plantado (propiedad de root, o en un
+ *    directorio donde solo root puede escribir); de lo contrario se rechaza el componente;
+ *  - después el proceso entra a ese directorio y comprueba que getcwd() sea la ruta resuelta, de modo que
+ *    un intercambio posterior a la comprobación se detecte, y trabaja con nombres simples relativos a él (no se
+ *    vuelve a resolver ningún directorio intermedio);
+ *  - un archivo se copia solo cuando lstat() indica que es un archivo regular y el archivo abierto (fstat)
+ *    es ese mismo inodo: se rechaza un enlace simbólico, fifo, dispositivo o un intercambio entre ambos; también se
+ *    rechaza un archivo con enlaces duros en un directorio donde un usuario sin privilegios puede escribir;
+ *  - tar archiva un árbol de directorios desde dentro de su directorio padre fijado; GNU tar nunca sigue los
+ *    enlaces simbólicos dentro del árbol (sin -h), los guarda como enlaces simbólicos;
+ *  - los miembros de pathlist se copian uno por uno de esta manera en un árbol temporal exclusivo de root que tar empaqueta.
  * ---------------------------------------------------------------------------------------- */
 
-// TRUE when only root can create or rename entries in directory $sDir (owned by root, no group/other write)
+// TRUE cuando solo root puede crear o renombrar entradas en el directorio $sDir (propiedad de root, sin escritura de grupo/otros)
 function be_dir_root_only($sDir)
 {
     $st = @stat($sDir);
@@ -2122,11 +2122,11 @@ function be_dir_root_only($sDir)
 }
 
 /**
- * Real path of directory $sDir, following only symlinks an unprivileged user cannot have
- * planted (owned by root or in a root-only directory).
+ * Ruta real del directorio $sDir, siguiendo solo los enlaces simbólicos que un usuario sin privilegios no pudo haber
+ * plantado (propiedad de root o en un directorio exclusivo de root).
  *
- * @return  mixed   the real path, NULL when a component is missing or not a directory,
- *                  FALSE when a symlink is refused ($sWhy says which)
+ * @return  mixed   la ruta real, NULL cuando falta un componente o no es un directorio,
+ *                  FALSE cuando se rechaza un enlace simbólico ($sWhy indica cuál)
  */
 function be_trusted_dir_resolve($sDir, &$sWhy)
 {
@@ -2162,9 +2162,9 @@ function be_trusted_dir_resolve($sDir, &$sWhy)
 }
 
 /**
- * Enters directory $sDir (be_trusted_dir_resolve) and checks it is still that directory.
- * Returns the real path (the process is then inside it; the caller goes back with
- * chdir($sOldCwd)), NULL when it does not exist, FALSE when refused ($sWhy).
+ * Entra al directorio $sDir (be_trusted_dir_resolve) y comprueba que sigue siendo ese directorio.
+ * Devuelve la ruta real (el proceso queda entonces dentro de él; quien llama regresa con
+ * chdir($sOldCwd)), NULL cuando no existe, FALSE cuando se rechaza ($sWhy).
  */
 function be_enter_dir($sDir, &$sWhy)
 {
@@ -2179,10 +2179,10 @@ function be_enter_dir($sDir, &$sWhy)
 }
 
 /**
- * Copies file $sName of the current directory (entered with be_enter_dir) to $sDest (new file
- * in a root-only tree), without following symlinks; the copy keeps the mode and mtime.
+ * Copia el archivo $sName del directorio actual (al que se entró con be_enter_dir) a $sDest (archivo nuevo
+ * en un árbol exclusivo de root), sin seguir enlaces simbólicos; la copia conserva el modo y la fecha de modificación.
  *
- * @return  mixed   TRUE, NULL when it does not exist, FALSE when refused or failed ($sWhy)
+ * @return  mixed   TRUE, NULL cuando no existe, FALSE cuando se rechaza o falla ($sWhy)
  */
 function be_copy_nofollow($sName, $sDest, &$sWhy)
 {
@@ -2219,7 +2219,7 @@ function be_copy_nofollow($sName, $sDest, &$sWhy)
     return TRUE;
 }
 
-// be_copy_nofollow() of the absolute path $sPath (be_enter_dir on its directory)
+// be_copy_nofollow() de la ruta absoluta $sPath (be_enter_dir en su directorio)
 function be_copy_path_nofollow($sPath, $sDest, &$sWhy)
 {
     $sOldCwd = getcwd();
@@ -2290,7 +2290,7 @@ function be_backup_dir_inner($sLevelTag, array $backupComponent, $sWorkingDir)
             fwrite(STDERR, "ERR: $sLevelTag: refusing to back up / as $sDir\n");
             return FALSE;
         }
-        // tar runs inside the real parent directory, pinned by be_enter_dir
+        // tar se ejecuta dentro del directorio padre real, fijado por be_enter_dir
         $sMember = basename($sReal);
         if (!is_string(be_enter_dir(dirname($sReal), $sWhy))) {
             fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: ".($sWhy ?: 'directory vanished')."\n");
@@ -2301,9 +2301,9 @@ function be_backup_dir_inner($sLevelTag, array $backupComponent, $sWorkingDir)
             fwrite(STDERR, "ERR: $sLevelTag: refusing to back up $sDir: changed while it was being opened\n");
             return FALSE;
         }
-        /* archivedir: the top directory inside the archive (member names only, not symlink
-         * targets) keeps the layout of every existing backup; also when a trusted symlink
-         * gave the live directory another name */
+        /* archivedir: el directorio superior dentro del archivo (solo los nombres de los miembros, no los destinos
+         * de enlaces simbólicos) conserva la estructura de todos los respaldos existentes; también cuando un enlace simbólico
+         * de confianza dio otro nombre al directorio activo */
         $sArchiveTop = isset($backupComponent['archivedir']) ? $backupComponent['archivedir'] : $backupComponent['dirname'];
         $transform = array();
         if ($sArchiveTop !== $sMember) {
@@ -2313,9 +2313,9 @@ function be_backup_dir_inner($sLevelTag, array $backupComponent, $sWorkingDir)
             }
             $transform = array('--transform', 's,^'.$sMember.','.$sArchiveTop.',S');
         }
-        /* no 'cwd' option: proc_open would chdir() the child to the path string again, and the
-         * asterisk-owned parents could be swapped for a link in that window; tar inherits the
-         * process cwd pinned by be_enter_dir ($sTarball is absolute) */
+        /* sin la opción 'cwd': proc_open volvería a hacer chdir() del proceso hijo a la cadena de la ruta, y los
+         * directorios padre propiedad de asterisk podrían cambiarse por un enlace en ese intervalo; tar hereda el
+         * cwd del proceso fijado por be_enter_dir ($sTarball es absoluta) */
         $output = NULL;
         $retval = be_run(array_merge(array('tar', '-czf', $sTarball), $transform, array('--', $sMember)),
             $output);
@@ -2442,7 +2442,7 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     /* Debido a limitaciones de memoria, el esquema de la base de datos se guardará en caché en memoria
      * pero los datos en sí se escribirán en un archivo temporal. */
 
-    // Schema
+    // Esquema
     $output = NULL;
     $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
         $backupComponent['database'], '--no-data'), $output);
@@ -2456,7 +2456,7 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
         return TRUE;
     }
 
-    // Data
+    // Datos
     $output = NULL;
     $sDataPath = $sWorkingDir.'/'.$backupComponent['database'].'2.sql';
     $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
@@ -2561,7 +2561,7 @@ function be_restore_options($opt)
     return array($sTempDir, $sBackupFile, $sComponentString, $selectedComponents);
 }
 
-/* Restauración desde la GUI (FX-64): una restauración larga superaba el Timeout 300 de Apache
+/* Restauración desde la GUI: una restauración larga superaba el Timeout 300 de Apache
  * dentro de la petición web (HTTP 504). --restore --detach valida las opciones igual que
  * --restore y ejecuta esa misma restauración como la unidad transitoria tlania-restore
  * (fuera del cgroup de php-fpm, una sola a la vez); su salida va a un registro solo de root
@@ -2574,7 +2574,7 @@ function be_restore_log()
     return '/run/tlania-restore.log';
 }
 
-/* Cerrojo de arranque (FX-70): dos arranques simultáneos podían pasar ambos la comprobación
+/* Cerrojo de arranque: dos arranques simultáneos podían pasar ambos la comprobación
  * is-active y el segundo truncaba el registro de la restauración que el primero acababa de
  * lanzar. Se mantiene durante is-active + truncado + systemd-run. */
 function be_restore_lock()
@@ -2589,7 +2589,7 @@ function be_restore_unit_active()
 
 /* Abre (y crea solo de root, 0600) un archivo regular sin seguir enlaces simbólicos: PHP no
  * ofrece O_NOFOLLOW, así que rechaza un enlace y, ya abierto, comprueba que el descriptor es el
- * mismo inodo regular que nombra la ruta y que pertenece a este usuario (FX-70). */
+ * mismo inodo regular que nombra la ruta y que pertenece a este usuario. */
 function be_open_private_file($sPath)
 {
     clearstatcache(TRUE, $sPath);
@@ -2654,7 +2654,7 @@ function action_detachRestore($opt)
 /* Estado de la última restauración desde la GUI: "STATE running|ok|failed|none" y luego la
  * salida registrada (sin la línea de salida). Mientras la unidad está activa es running; ya
  * inactiva, su registro está completo y la línea BACKUPENGINE-EXIT rc=N solo cuenta si es la
- * última no vacía (FX-70); sin ella la restauración fue interrumpida y cuenta como failed. */
+ * última no vacía; sin ella la restauración fue interrumpida y cuenta como failed. */
 function action_restoreStatus()
 {
     // primero el estado de la unidad: si ya está inactiva, el registro leído después está completo
@@ -2755,7 +2755,7 @@ function action_runRestore($opt)
      * el proceso de restauración continuará aunque algunos de los componentes fallen al
      * restaurarse. */
     $bGlobalSuccess = TRUE;
-    be_plan_platform();     // platform paths of the mail components
+    be_plan_platform();     // rutas de plataforma de los componentes de correo
     foreach ($BACKUP_PLAN as $firstLevelKey => $firstLevelGroup) {
         foreach ($firstLevelGroup as $secondLevelKey => $backupComponent) {
             if (in_array($secondLevelKey, $selectedComponents)) {
@@ -2797,7 +2797,7 @@ function restoreComponent($sLevelTag, &$backupComponent, $sWorkingDir)
 
     if (isset($backupComponent['restorerefused'])) {
         // omitido, no fallido: el resto del backup aún se restaura y la
-        // restauración informa éxito (decisión en system-el10 L8)
+        // restauración informa éxito
         fwrite(STDERR, "WARN: $sLevelTag: skipped, ".$backupComponent['restorerefused']."\n");
         return TRUE;
     }
@@ -2929,7 +2929,7 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
 
     $sParent = rtrim($backupComponent['parentdir'], '/');
     if (isset($backupComponent['dirname'])) {
-        // the top directory inside the archive (archivedir) may differ from the live directory
+        // el directorio superior dentro del archivo (archivedir) puede diferir del directorio activo
         $sPrefix = isset($backupComponent['archivedir']) ? $backupComponent['archivedir'] : $backupComponent['dirname'];
         $sTarget = $sParent.'/'.$backupComponent['dirname'];
         $sMode = $keep ? 'keep' : 'replace';
@@ -3016,15 +3016,15 @@ function restoreComponent_dir($sLevelTag, &$backupComponent, $sWorkingDir, $keep
     return $bOk;
 }
 
-/* ---- Content validation of the root files of a restore (rootvalidate) ------------------------
+/* ---- Validación del contenido de los archivos de root en una restauración (rootvalidate) ------------------------
  *
- * A file that root later sources, executes or parses is never installed verbatim from the
- * untrusted archive: each validator returns TRUE or the reason the content is refused. The
- * rules are strict allowlists (plain names, numbers, paths, separators); anything else, shell
- * syntax included ($, `, ;, |, &, <, >, quotes in the wrong place, backslashes, control
- * characters), refuses the whole file. */
+ * Un archivo que root después carga con source, ejecuta o interpreta nunca se instala tal cual desde el
+ * archivo no confiable: cada validador devuelve TRUE o el motivo por el que se rechaza el contenido. Las
+ * reglas son listas de permitidos estrictas (nombres simples, números, rutas, separadores); cualquier otra cosa, incluida
+ * la sintaxis de shell ($, `, ;, |, &, <, >, comillas fuera de lugar, barras invertidas, caracteres
+ * de control), hace que se rechace el archivo completo. */
 
-// Items whose name has a validator are kept only when their content passes it
+// Los elementos cuyo nombre tiene un validador se conservan solo cuando su contenido lo pasa
 function be_validate_root_items($sLevelTag, array $validators, array $items)
 {
     $kept = array();
@@ -3044,17 +3044,17 @@ function be_validate_root_items($sLevelTag, array $validators, array $items)
     return $kept;
 }
 
-// NULL when $s holds no control characters other than tab and newline (and CR when $bCr); else the reason
+// NULL cuando $s no contiene caracteres de control distintos de tabulador y salto de línea (y CR cuando $bCr); si no, el motivo
 function be_valid_text($s, $bCr = FALSE)
 {
     return preg_match($bCr ? '/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/' : '/[\x00-\x08\x0b-\x1f\x7f]/', $s)
         ? 'it contains control characters' : NULL;
 }
 
-/* /etc/dahdi/init.conf, sourced by the DAHDI init scripts as root: only blank lines, comments
- * and plain assignments of DAHDI_*, XPP_* or ASTERISK_* variables (never PATH, IFS, LD_*...)
- * whose value is a word, or a quoted list of words, of [A-Za-z0-9_.,:+@%=-] (no paths, no
- * expansion, no command, nothing after the value but a comment). */
+/* /etc/dahdi/init.conf, que los scripts de init de DAHDI cargan con source como root: solo líneas en blanco, comentarios
+ * y asignaciones simples de variables DAHDI_*, XPP_* o ASTERISK_* (nunca PATH, IFS, LD_*...)
+ * cuyo valor es una palabra, o una lista entre comillas de palabras, de [A-Za-z0-9_.,:+@%=-] (sin rutas, sin
+ * expansión, sin comandos, nada después del valor salvo un comentario). */
 function be_valid_shell_settings($s)
 {
     $sWhy = be_valid_text($s);
@@ -3069,9 +3069,9 @@ function be_valid_shell_settings($s)
     return TRUE;
 }
 
-/* /etc/dahdi/modules (the init scripts modprobe each name as root): blank lines, comments and the
- * module lines dahdiconfig accepts (dahdi_parse_module_line: a name of [a-z0-9_]{1,64}, optionally
- * commented out with a leading '#' or followed by a '#' comment) */
+/* /etc/dahdi/modules (los scripts de init ejecutan modprobe de cada nombre como root): líneas en blanco, comentarios y las
+ * líneas de módulo que acepta dahdiconfig (dahdi_parse_module_line: un nombre de [a-z0-9_]{1,64}, opcionalmente
+ * comentado con un '#' inicial o seguido de un comentario '#') */
 function be_valid_dahdi_modules($s)
 {
     $sWhy = be_valid_text($s, TRUE);
@@ -3084,11 +3084,11 @@ function be_valid_dahdi_modules($s)
     return TRUE;
 }
 
-// Characters of a dahdi_cfg / dahdi_genconf / span file value (no shell syntax)
+// Caracteres del valor de un archivo de dahdi_cfg / dahdi_genconf / spans (sin sintaxis de shell)
 define('BE_DAHDI_TOKEN', '[A-Za-z0-9_.,:\/=+@*-]');
 
-/* /etc/dahdi/system.conf (dahdi_cfg, as root): blank lines, comments and "key = value" lines,
- * the value a list of tokens; an optional trailing comment */
+/* /etc/dahdi/system.conf (dahdi_cfg, como root): líneas en blanco, comentarios y líneas "clave = valor",
+ * el valor es una lista de tokens; con un comentario final opcional */
 function be_valid_dahdi_system_conf($s)
 {
     $sWhy = be_valid_text($s, TRUE);
@@ -3102,8 +3102,8 @@ function be_valid_dahdi_system_conf($s)
     return TRUE;
 }
 
-/* genconf_parameters (dahdi_genconf), assigned-spans.conf and span-types.conf (dahdi_span_assignments,
- * dahdi_span_types): blank lines, comments and lines of whitespace-separated tokens */
+/* genconf_parameters (dahdi_genconf), assigned-spans.conf y span-types.conf (dahdi_span_assignments,
+ * dahdi_span_types): líneas en blanco, comentarios y líneas de tokens separados por espacios */
 function be_valid_dahdi_tokens($s)
 {
     $sWhy = be_valid_text($s, TRUE);
@@ -3117,21 +3117,21 @@ function be_valid_dahdi_tokens($s)
     return TRUE;
 }
 
-/* Trust model of the MariaDB restore. The dump comes from an untrusted archive (the web user can
- * write /var/www/backup and run this helper), so it never runs with MariaDB root privileges:
- *  - an application database (asterisk, asteriskcdrdb, roundcubedb...) is loaded by the mysql
- *    client in --sandbox --local-infile=0 mode, as the unprivileged system user be_sql_user(),
- *    through a temporary account granted only on that database (be_mysql_load_untrusted): the
- *    SQL can change that database and nothing else (no other schema, no account, no FILE,
- *    no SUPER, no client shell escapes);
- *  - the `mysql` system schema is never replaced: the dump is loaded the same way into a scratch
- *    database and root reads only the account rows from it (be_mysql_account_plan): accounts
- *    with a valid name and password hash, never root or the reserved users, never roles, never
- *    global privileges, never a grant on the system databases (be_mysql_system_db_pattern).
- * Root itself only creates and drops the temporary account and the scratch database, and issues
- * the account statements it built. What remains in the hands of whoever writes a backup is the
- * content of the application databases and the application accounts, which the web user can
- * already change through the web interface. */
+/* Modelo de confianza de la restauración de MariaDB. El volcado proviene de un archivo no confiable (el usuario web puede
+ * escribir en /var/www/backup y ejecutar este auxiliar), por lo que nunca se ejecuta con privilegios de root de MariaDB:
+ *  - una base de datos de aplicación (asterisk, asteriskcdrdb, roundcubedb...) la carga el cliente mysql
+ *    en modo --sandbox --local-infile=0, como el usuario de sistema sin privilegios be_sql_user(),
+ *    mediante una cuenta temporal con permisos solo sobre esa base de datos (be_mysql_load_untrusted): el
+ *    SQL puede cambiar esa base de datos y nada más (ningún otro esquema, ninguna cuenta, sin FILE,
+ *    sin SUPER, sin escapes del cliente a la shell);
+ *  - el esquema de sistema `mysql` nunca se reemplaza: el volcado se carga de la misma manera en una base de datos
+ *    temporal y root lee de ella solo las filas de cuentas (be_mysql_account_plan): cuentas
+ *    con nombre y hash de contraseña válidos, nunca root ni los usuarios reservados, nunca roles, nunca
+ *    privilegios globales, nunca un permiso sobre las bases de datos del sistema (be_mysql_system_db_pattern).
+ * El propio root solo crea y elimina la cuenta temporal y la base de datos temporal, y emite
+ * las sentencias de cuenta que construyó. Lo que queda en manos de quien escribe un respaldo es el
+ * contenido de las bases de datos de aplicación y las cuentas de aplicación, que el usuario web ya puede
+ * cambiar mediante la interfaz web. */
 function restoreComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $sMysqlRootPass;
@@ -3299,32 +3299,32 @@ function be_legacy_dialplan_messages($sLevelTag, $sEtcDir, $reader = NULL)
 }
 
 // Procesamiento personalizado antes de restaurar las bases de datos de asterisk
-/* ---- name migration of a restored backup of the old product (T18.4, D7/D18) ---------------
+/* ---- migración de nombres de un respaldo restaurado del producto anterior ---------------
  *
- * A backup taken before the rename (its archive name keeps the old prefix, accepted by
- * be_is_valid_backup_filename) carries the old names in its data: the MariaDB tables of D7 and
- * the data rows of D18. The statements and their runner are installed by
- * tlania-framework under BE_MIGRATION_DIR (be_migration_dir()) and are the same files tlania-import uses (phase 18
- * invariant 2): this file never keeps a second list. They run after as_db is loaded (before
- * retrieve_conf and module_admin, D45) and again after as_config_files; the SQLite ones run on
- * the restored menu.db/acl.db. Every statement has a guard, so a Tlania backup changes nothing.
+ * Un respaldo tomado antes del cambio de nombre (el nombre de su archivo conserva el prefijo anterior, aceptado por
+ * be_is_valid_backup_filename) lleva los nombres anteriores en sus datos: las tablas de MariaDB y
+ * las filas de datos con el nombre anterior. Las sentencias y su ejecutor los instala
+ * tlania-framework en BE_MIGRATION_DIR (be_migration_dir()) y son los mismos archivos que usa tlania-import:
+ * este archivo nunca mantiene una segunda lista. Se ejecutan después de cargar as_db (antes de
+ * retrieve_conf y module_admin) y de nuevo después de as_config_files; las de SQLite se ejecutan sobre
+ * los menu.db/acl.db restaurados. Cada sentencia tiene una guarda, por lo que un respaldo de Tlania no cambia nada.
  */
 define('BE_MIGRATION_DIR', '/usr/share/tlania/migration');
 
-// Statement directory ($GLOBALS['BE_MIGRATION_DIR'] overrides it in the tests)
+// Directorio de sentencias ($GLOBALS['BE_MIGRATION_DIR'] lo reemplaza en las pruebas)
 function be_migration_dir()
 {
     return isset($GLOBALS['BE_MIGRATION_DIR']) ? $GLOBALS['BE_MIGRATION_DIR'] : BE_MIGRATION_DIR;
 }
 
-// The statement runner, or NULL (ERR line) when it is missing or unsafe to load as root
+// El ejecutor de sentencias, o NULL (línea ERR) cuando falta o no es seguro cargarlo como root
 function be_name_migration_load($sLevelTag)
 {
     $sClass = be_migration_dir().'/TlaniaNameMigration.class.php';
     try {
         if (!class_exists('TlaniaNameMigration', FALSE)) {
             if (!is_file($sClass)) throw new RuntimeException("$sClass is not installed (tlania-framework)");
-            // root loads only a root-owned file that nobody else can write
+            // root carga solo un archivo propiedad de root que nadie más pueda escribir
             $st = stat($sClass);
             if (posix_geteuid() == 0 && ($st['uid'] != 0 || ($st['mode'] & 0022)))
                 throw new RuntimeException("$sClass is not root-owned or is writable by others");
@@ -3337,7 +3337,7 @@ function be_name_migration_load($sLevelTag)
     }
 }
 
-// Output of the runner: failures to stderr as ERR, the rest as INFO
+// Salida del ejecutor: las fallas a stderr como ERR, el resto como INFO
 function be_name_migration_say($sLevelTag, $s)
 {
     if (preg_match('/^(FAIL|ROLLBACK) /', $s)) {
@@ -3347,11 +3347,11 @@ function be_name_migration_say($sLevelTag, $s)
     }
 }
 
-/* Both names of a D7 table exist after loading an old-name backup over a Tlania system: the
- * backup's dump recreated the old-name table, and the live tlaniapbx_x is the one it replaces
- * (a backup taken with the new name would have dropped it with its own DROP TABLE). The live
- * table is dropped only when it is strictly older than the restored one; otherwise (both came
- * from the backup, or no creation time) the restore refuses and leaves both. */
+/* Tras cargar un respaldo con nombres anteriores sobre un sistema Tlania existen ambos nombres de una tabla: el
+ * volcado del respaldo recreó la tabla con el nombre anterior, y la tlaniapbx_x activa es la que esta reemplaza
+ * (un respaldo tomado con el nombre nuevo la habría eliminado con su propio DROP TABLE). La tabla
+ * activa se elimina solo cuando es estrictamente más antigua que la restaurada; en caso contrario (ambas provienen
+ * del respaldo, o no hay hora de creación) la restauración se rechaza y deja ambas. */
 function be_name_migration_replace_stale($sLevelTag, PDO $conn, TlaniaNameMigration $m, $sDb)
 {
     foreach ($m->statements('mariadb', $sDb) as $s) {
@@ -3375,7 +3375,7 @@ function be_name_migration_replace_stale($sLevelTag, PDO $conn, TlaniaNameMigrat
     return TRUE;
 }
 
-// Apply the MariaDB statements to the restored databases; FALSE when one fails
+// Aplica las sentencias de MariaDB a las bases de datos restauradas; FALSE cuando una falla
 function be_name_migration_mariadb($sLevelTag, $conn = NULL)
 {
     $m = be_name_migration_load($sLevelTag);
@@ -3398,9 +3398,9 @@ function be_name_migration_mariadb($sLevelTag, $conn = NULL)
     return TRUE;
 }
 
-/* Apply the SQLite statements to the restored files of a component that have statements
- * (menu.db, acl.db). The files live in /var/www/db, writable by asterisk: the runner runs as
- * asterisk, never as root. */
+/* Aplica las sentencias de SQLite a los archivos restaurados de un componente que tienen sentencias
+ * (menu.db, acl.db). Los archivos viven en /var/www/db, escribible por asterisk: el ejecutor se ejecuta como
+ * asterisk, nunca como root. */
 function be_name_migration_sqlite($sLevelTag, array $backupComponent)
 {
     $m = be_name_migration_load($sLevelTag);
@@ -3420,10 +3420,10 @@ function be_name_migration_sqlite($sLevelTag, array $backupComponent)
     return $rc == 0;
 }
 
-/* /etc/asterisk of an old-name backup: the administrator's overrides are in the overrides file
- * of the old name, Tlania includes extensions_override_tlaniapbx.conf. The
- * content is carried to the new name when that file is absent or holds only comments; the old
- * file stays (the restored extensions.conf may include it). Read and written as asterisk. */
+/* /etc/asterisk de un respaldo con nombres anteriores: los overrides del administrador están en el archivo de overrides
+ * del nombre anterior, Tlania incluye extensions_override_tlaniapbx.conf. El
+ * contenido se traslada al nombre nuevo cuando ese archivo no existe o solo contiene comentarios; el archivo
+ * anterior se conserva (el extensions.conf restaurado puede incluirlo). Se lee y escribe como asterisk. */
 function be_name_migration_etc($sLevelTag, $sEtcDir)
 {
     $sOld = $sEtcDir.'/extensions_override_issabelpbx.conf';
@@ -3468,8 +3468,8 @@ function prerestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 // Procesamiento personalizado después de restaurar las bases de datos de asterisk
 function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    /* An old-name backup's tables and rows: rename them right after the
-     * load, before retrieve_conf, module_admin and the settings update below read them (D45) */
+    /* Tablas y filas de un respaldo con nombres anteriores: se renombran justo después de la
+     * carga, antes de que retrieve_conf, module_admin y la actualización de ajustes siguiente las lean */
     $bNames = be_name_migration_mariadb($sLevelTag);
 
     $keysFromFPBX = array('AMPDBHOST', 'AMPDBUSER', 'AMPDBPASS', 'PRE_RELOAD',
@@ -3614,9 +3614,9 @@ function postrestore_as_db($sLevelTag, &$backupComponent, $sWorkingDir)
     return $bNames;
 }
 
-/* Module directory of restored Asterisk configuration: both locations an older backup may carry
- * (readers of old backups, T14.7) become dir.asterisk_modules of the platform layer.
- * RuntimeException when the layer cannot be read. */
+/* Directorio de módulos de la configuración restaurada de Asterisk: las dos ubicaciones que puede traer un respaldo anterior
+ * (lectores de respaldos antiguos) pasan a ser dir.asterisk_modules de la capa de plataforma.
+ * RuntimeException cuando no se puede leer la capa. */
 function be_asterisk_module_path_fix($s)
 {
     $sModulePath = be_platform('dir.asterisk_modules');
@@ -3626,13 +3626,13 @@ function be_asterisk_module_path_fix($s)
 // Procesamiento personalizado después de restaurar los archivos de configuración de asterisk
 function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir)
 {
-    // the name statements again (no-op unless something re-created an old name), then the
-    // overrides file of an old-name /etc/asterisk
+    // de nuevo las sentencias de nombres (sin efecto salvo que algo haya recreado un nombre anterior), después el
+    // archivo de overrides de un /etc/asterisk con nombres anteriores
     $bNames = be_name_migration_mariadb($sLevelTag);
     if (!be_name_migration_etc($sLevelTag, '/etc/asterisk')) $bNames = FALSE;
 
-    /* Workaround for Elastix bug #164: the module directory of the backup may differ from this
-     * system's (32/64-bit EL, /usr/lib64 on EL x86_64 vs /usr/lib on Debian). */
+    /* Solución para el bug #164 de Elastix: el directorio de módulos del respaldo puede diferir del de este
+     * sistema (EL de 32/64 bits, /usr/lib64 en EL x86_64 frente a /usr/lib en Debian). */
     $bModuleFix = TRUE;
     try {
         be_asterisk_module_path_fix('');
@@ -3809,9 +3809,9 @@ function postrestore_fx_db($sLevelTag, &$backupComponent, $sWorkingDir)
  * cyrus con argv.
  */
 
-// Ajustes de la restauración de correo (los sobrescribe la suite de tests); the spool (the default
-// mail partition, where the mailbox headers are scanned) and the sasldb path default to the
-// platform layer (dir.cyrus_partition, file.sasldb)
+// Ajustes de la restauración de correo (los sobrescribe la suite de tests); el spool (la partición de correo
+// predeterminada, donde se examinan las cabeceras de los buzones) y la ruta de sasldb toman por omisión los valores de la
+// capa de plataforma (dir.cyrus_partition, file.sasldb)
 function be_email_cfg($sKey)
 {
     static $defaults = array(
@@ -3827,7 +3827,7 @@ function be_email_cfg($sKey)
 
 function be_email_tool($sTool)
 {
-    /* The Cyrus tools come from the platform layer (Debian: /usr/lib/cyrus/bin/reconstruct,
+    /* Las herramientas de Cyrus provienen de la capa de plataforma (Debian: /usr/lib/cyrus/bin/reconstruct,
      * /usr/lib/cyrus/bin/quota, /usr/lib/cyrus/bin/cyr_expire). */
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
@@ -3950,7 +3950,7 @@ function be_email_postfix_domains($sLevelTag, array $add, array $remove, $bVirt)
 }
 
 // sasldb2 guarda las contraseñas de las cuentas: root:group.sasldb 0640 (como email_account;
-// mail on EL10, sasl on Debian)
+// mail en EL10, sasl en Debian)
 function be_email_fix_sasldb()
 {
     $sDb = be_email_cfg('sasldb');
@@ -3976,14 +3976,14 @@ function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
     return TRUE;
 }
 
-/* FX-108: the restored sasldb2 holds the SOURCE's Cyrus admin entry, so the target's
- * cyrususerpwd (/etc/tlania.conf) no longer logs in. Re-set only the admin entry from the
- * target's password, as tlania-admin-passwords does (saslpasswd2 -c cyrus -u example.com,
- * password on stdin); the users' own restored SASL entries are kept. */
+/* El sasldb2 restaurado contiene la entrada de administrador de Cyrus del ORIGEN, por lo que el
+ * cyrususerpwd del destino (/etc/tlania.conf) ya no inicia sesión. Se restablece solo la entrada de administrador a partir de la
+ * contraseña del destino, como hace tlania-admin-passwords (saslpasswd2 -c cyrus -u example.com,
+ * contraseña por stdin); las entradas SASL de los propios usuarios restauradas se conservan. */
 function be_email_reset_admin_sasl($sLevelTag)
 {
     $cfg = email_cyrus_config();
-    if (is_null($cfg)) return TRUE;     // nothing to re-set; be_email_imap_login reports it
+    if (is_null($cfg)) return TRUE;     // nada que restablecer; be_email_imap_login lo reporta
     return be_email_sasl_set($sLevelTag, $cfg['ADMIN'], $cfg['PASS'], FALSE);
 }
 
@@ -4231,8 +4231,8 @@ function be_email_purge_worker_main($sDb)
 function postrestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     if (!be_email_lib($sLevelTag)) return FALSE;
-    // the restored sasldb2 carries the source's Cyrus admin password (FX-108): restore the
-    // target's before any admin IMAP login here, in em_mailbox or in the GUI afterwards
+    // el sasldb2 restaurado trae la contraseña de administrador de Cyrus del origen: se restaura la
+    // del destino antes de cualquier inicio de sesión IMAP de administrador aquí, en em_mailbox o después en la GUI
     $bAdmin = be_email_reset_admin_sasl($sLevelTag);
     $bVirt = email_virtdomains();
     $iRefused = 0;
@@ -4309,8 +4309,8 @@ function be_email_spool_headers($sLevelTag, $sSpool, array $domains)
         if ($f->getFilename() !== 'cyrus.header' || $f->isLink() || !$f->isFile()) continue;
         $sRel = substr($f->getPathname(), strlen($sSpool) + 1);
         $regs = NULL;
-        // $sSpool is the default partition (dir.cyrus_partition: EL /var/spool/imap, Debian
-        // /var/spool/cyrus/mail), the same tree on both platforms
+        // $sSpool es la partición predeterminada (dir.cyrus_partition: EL /var/spool/imap, Debian
+        // /var/spool/cyrus/mail), el mismo árbol en ambas plataformas
         $bOk = !preg_match('/[\x00-\x1f\x7f]/', $sRel) && (
             preg_match('#^uuid/[0-9a-z]/[0-9a-z]/[0-9a-z-]{1,64}/cyrus\.header$#D', $sRel)
             || preg_match('#^(?:[^/]/)?(?:user|DELETED)/.+/cyrus\.header$#D', $sRel)
@@ -4432,7 +4432,7 @@ function postrestore_em_mailbox($sLevelTag, &$backupComponent, $sWorkingDir)
 }
 
 /* Hay que detener a2b_callback_daemon si se encuentra en ejecución y luego reiniciarlo. Esto
-   prevents database restore hanging due to "Waiting for table metadata lock".
+   evita que la restauración de la base de datos se quede colgada por "Waiting for table metadata lock".
  */
 $a2b_callback_running = FALSE;
 function prerestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
@@ -4468,7 +4468,7 @@ function postrestore_a2billing_db($sLevelTag, &$backupComponent, $sWorkingDir)
 }
 
 /* ---------------------------------------------------------------------------
- * mysql_db restore.
+ * Restauración de mysql_db.
  *
  * El esquema de sistema `mysql` del backup (mysqldump de MariaDB el7/el8,
  * donde mysql.user era una tabla, o de MariaDB >= 10.4, donde es una vista sobre
@@ -4538,11 +4538,11 @@ function be_mysql_restore_account_drop($sLevelTag, array $acct)
 /* Carga el volcado no confiable $sPath en $sDb: el cliente se ejecuta como un
  * usuario de sistema sin privilegios y se conecta con una be_mysql_restore_account(). Sin esa
  * cuenta no se carga nada. Devuelve el código de salida del cliente (-1: no se ejecutó).
- * --sandbox (T18.6 F1): the client refuses its file system commands (\! system, \. source,
- * tee, pager with an argument) and aborts the load at the first one, wherever it is in the dump
- * (MariaDB client >= 10.5.25/10.6.18/10.11.8; Debian 13 ships 11.8, EL10 10.11).
- * --local-infile=0 (B1): --sandbox does not block LOAD DATA LOCAL INFILE, which would let a
- * dump copy any file the client's user can read (e.g. /etc/tlania.conf) into a table. */
+ * --sandbox: el cliente rechaza sus comandos de sistema de archivos (\! system, \. source,
+ * tee, pager con un argumento) y aborta la carga en el primero, esté donde esté en el volcado
+ * (cliente MariaDB >= 10.5.25/10.6.18/10.11.8; Debian 13 incluye 11.8, EL10 10.11).
+ * --local-infile=0: --sandbox no bloquea LOAD DATA LOCAL INFILE, lo que permitiría que un
+ * volcado copiara a una tabla cualquier archivo que pueda leer el usuario del cliente (p. ej. /etc/tlania.conf). */
 function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
 {
     $acct = be_mysql_restore_account($sLevelTag, $sDb);
@@ -4553,7 +4553,7 @@ function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
     return $retval;
 }
 
-// Backquoted identifier
+// Identificador entre comillas invertidas
 function be_mysql_ident($s)
 {
     return '`'.str_replace('`', '``', $s).'`';
@@ -4680,9 +4680,9 @@ function be_mysql_account_plan(array $accounts, $quoteFn)
     return array('statements' => $statements, 'warnings' => $warnings);
 }
 
-/* TRUE when the database pattern $s of a mysql.db row (_ and % are LIKE wildcards, \\ escapes)
- * matches a MariaDB system database: a grant there (e.g. UPDATE on mysql.global_priv) would
- * let a restored account give itself any privilege */
+/* TRUE cuando el patrón de base de datos $s de una fila de mysql.db (_ y % son comodines de LIKE, \\ escapa)
+ * coincide con una base de datos de sistema de MariaDB: un permiso allí (p. ej. UPDATE en mysql.global_priv) permitiría
+ * que una cuenta restaurada se otorgara a sí misma cualquier privilegio */
 function be_mysql_system_db_pattern($s)
 {
     $sRe = '';
@@ -4871,24 +4871,24 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $adminpwd;
-    // D18 rows of the restored menu.db/acl.db (menu ids, Meet description) before the admin row
+    // filas del menu.db/acl.db restaurados con nombres anteriores (ids de menú, descripción de Meet) antes de la fila de admin
     $bNames = be_name_migration_sqlite($sLevelTag, $backupComponent);
     $bAdmin = be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
     be_prosody_refresh($sLevelTag);
     return $bAdmin && $bNames;
 }
 
-/* The restored acl.db is written as asterisk:asterisk 0640, so Prosody (mod_auth_tlania reads it as
- * user prosody) lost access and every XMPP login failed until the next prosodygroup run (T18.5
- * follow-up of D4). The root helper of tlania-prosody-auth gives acl.db the prosody group and
- * rebuilds the shared roster from the restored users; backupengine already runs as root through
- * tlania-helper, so it is run directly, with an argv array, like faxconfig --refresh. XMPP is not
- * part of the restored data: a failure is reported and the restore is not failed. */
+/* El acl.db restaurado se escribe como asterisk:asterisk 0640, por lo que Prosody (mod_auth_tlania lo lee como
+ * usuario prosody) perdía el acceso y todos los inicios de sesión XMPP fallaban hasta la siguiente ejecución de prosodygroup.
+ * El auxiliar de root de tlania-prosody-auth asigna a acl.db el grupo prosody y
+ * reconstruye el roster compartido a partir de los usuarios restaurados; backupengine ya se ejecuta como root mediante
+ * tlania-helper, por lo que se invoca directamente, con un arreglo argv, como faxconfig --refresh. XMPP no forma
+ * parte de los datos restaurados: una falla se reporta y la restauración no se da por fallida. */
 function be_prosody_refresh($sLevelTag)
 {
     $sHelper = isset($GLOBALS['BE_PROSODYGROUP'])
         ? $GLOBALS['BE_PROSODYGROUP'] : '/usr/share/tlania/privileged/prosodygroup';
-    if (!is_executable($sHelper)) return TRUE;  // tlania-prosody-auth not installed
+    if (!is_executable($sHelper)) return TRUE;  // tlania-prosody-auth no está instalado
     $output = NULL;
     if (be_run(array($sHelper), $output) != 0) {
         fwrite(STDERR, "WARN: $sLevelTag: prosodygroup failed, XMPP logins may fail until it is run again as root\n");
