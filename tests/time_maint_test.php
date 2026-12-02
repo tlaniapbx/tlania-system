@@ -25,9 +25,9 @@
  * privilegiados dateconfig, rchkconfig, tlania_apt y betachannel, y los
  * módulos time_config, shutdown, currency y applet_admin.
  *
- * Platform layer (T14.1): the helpers load /usr/share/tlania/libs/TlaniaPlatform.class.php;
- * each sandbox replaces that literal with a bootstrap that loads the sibling checkout
- * ../tlania-config_helpers and selects debian13.conf or the EL10 fixture (tests/platform_fixture.php).
+ * Capa de plataforma: los auxiliares cargan /usr/share/tlania/libs/TlaniaPlatform.class.php;
+ * cada sandbox reemplaza ese literal por un bootstrap que carga el checkout hermano
+ * ../tlania-config_helpers y selecciona debian13.conf o el fixture de EL10 (tests/platform_fixture.php).
  *
  * Los helpers se ejecutan como root mediante tlania-helper y llaman a rutas absolutas de binarios
  * (/usr/bin/timedatectl, /usr/bin/systemctl, /usr/bin/dnf ...). Cada
@@ -84,7 +84,7 @@ class Sandbox
         $this->log = "$this->dir/calls.log";
     }
 
-    // Stub binary: records "name\0arg1\0arg2...\n", prints <name>.out, exits <name>.rc
+    // Binario stub: registra "name\0arg1\0arg2...\n", imprime <name>.out, termina con <name>.rc
     function stub($name)
     {
         $path = "$this->dir/bin/$name";
@@ -161,10 +161,10 @@ $dcStubs = array(
     '/usr/share/zoneinfo'       => $zi,
     '/var/spool/postfix/etc'    => $postfix,
 );
-// Debian 13 data file; only the ini path is redirected into the sandbox
+// Archivo de datos de Debian 13; solo se redirige a la sandbox la ruta del ini
 $dc = $sb->helper("$PRIV/dateconfig", $dcStubs + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13',
     array('file.php_timezone_ini' => "$sb->dir/php/tlania-timezone.ini"))));
-// EL10 fixture with its own data (differential of the previous behaviour)
+// Fixture de EL10 con sus propios datos (diferencial del comportamiento anterior)
 $dcEl = $sb->helper("$PRIV/dateconfig", $dcStubs + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'el10',
     array('file.php_timezone_ini' => "$sb->dir/php/timezone.ini"), 'platform-el10.php')), 'dateconfig-el10');
 
@@ -187,7 +187,7 @@ ok($reload === array('systemd-run', '--quiet', '--collect', '--on-active=5', '/u
     'dateconfig --timezone: schedules a reload of unit.php_fpm ('.json_encode($reload).')');
 ok(tp_value('debian13', 'unit.php_fpm') !== 'php-fpm', 'dateconfig: the Debian unit differs from the EL10 one (php8.4-fpm)');
 
-// EL10 fixture: same calls and file content as before the platform layer
+// Fixture de EL10: mismas llamadas y contenido de archivo que antes de la capa de plataforma
 $sb->reset();
 list($rc, $out, $err) = runPhp($dcEl, array('--timezone', 'America/Guayaquil'));
 $calls = $sb->calls();
@@ -270,12 +270,12 @@ $rkStub = array('/usr/bin/systemctl' => $sb->stub('systemctl'));
 $rk = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13')));
 $rkEl = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'el10', array(),
     'platform-el10.php')), 'rchkconfig-el10');
-// a data file that does not exist: every rejected input must still be refused before the layer is read
+// un archivo de datos que no existe: toda entrada rechazada debe seguir rechazándose antes de leer la capa
 $rkBroken = $sb->helper("$PRIV/rchkconfig", $rkStub + array(PLATFORM_CLASS => tp_bootstrap($sb->dir, 'debian13',
     array(), 'platform-broken.php')), 'rchkconfig-broken');
 file_put_contents("$sb->dir/platform-broken.php", str_replace(tp_conf('debian13'), "$sb->dir/missing.conf",
     file_get_contents("$sb->dir/platform-broken.php")));
-// web names (unchanged input) -> Debian units from the layer
+// nombres web (entrada sin cambios) -> unidades de Debian de la capa
 foreach (array(
         array(array('--level', '3', 'asterisk', 'on'), array('systemctl', 'enable', 'asterisk.service')),
         array(array('--level', '3', 'mysqld', 'off'), array('systemctl', 'disable', 'mariadb.service')),
@@ -293,7 +293,7 @@ foreach (array(
     ok($rc === 0 && $sb->calls() === array($t[1]) && noPhpMessages($err),
         'rchkconfig (Debian) '.implode(' ', $t[0]).' -> '.implode(' ', $t[1]));
 }
-// EL10 fixture: the previous mapping, unchanged
+// Fixture de EL10: la asignación anterior, sin cambios
 foreach (array(
         array(array('--level', '3', 'asterisk', 'on'), array('systemctl', 'enable', 'asterisk.service')),
         array(array('--level', '3', 'mysqld', 'off'), array('systemctl', 'disable', 'mariadb.service')),
@@ -323,12 +323,12 @@ ok($rc !== 0 && $sb->calls() === array() && noPhpMessages($err) && strpos($err, 
     'rchkconfig: an unreadable platform layer fails naming the key, runs nothing ('.trim($err).')');
 
 /* ------------------------------------------------------------------ */
-/* tlania_apt (replaces ryum; T14.2)                                   */
+/* tlania_apt (reemplaza a ryum)                                   */
 /* ------------------------------------------------------------------ */
 $sb = new Sandbox('tlania_apt');
-/* apt-get stub: records argv plus DEBIAN_FRONTEND; exit status of "update", of a simulation
- * (which prints sim.out) and of anything else read from update.rc, sim.rc, apt.rc (the helper
- * gives apt-get its own environment, so the stub cannot read the test's) */
+/* stub de apt-get: registra argv más DEBIAN_FRONTEND; el estado de salida de "update", de una simulación
+ * (que imprime sim.out) y de cualquier otra cosa se lee de update.rc, sim.rc, apt.rc (el auxiliar
+ * da a apt-get su propio entorno, por lo que el stub no puede leer el de la prueba) */
 file_put_contents("$sb->dir/bin/apt-get", "#!/bin/bash\n".
     "{ printf '%s' apt-get; printf '\\0FRONTEND=%s' \"\$DEBIAN_FRONTEND\"; for a in \"\$@\"; do printf '\\0%s' \"\$a\"; done; printf '\\n'; } >> ".escapeshellarg($sb->log)."\n".
     "for a in \"\$@\"; do case \"\$a\" in update) echo 'Hit:1 http://example tlania-13-testing InRelease'; exit \$(cat ".escapeshellarg("$sb->dir/update.rc")." 2>/dev/null || echo 0) ;; -s) cat ".escapeshellarg("$sb->dir/sim.out")." 2>/dev/null; exit \$(cat ".escapeshellarg("$sb->dir/sim.rc")." 2>/dev/null || echo 0) ;; esac; done\n".
@@ -353,7 +353,7 @@ foreach (array(
     ok($rc === 0 && $sb->calls() === $t[1] && noPhpMessages($err),
         'tlania_apt '.implode(' ', $t[0]).' -> '.json_encode($sb->calls()));
 }
-// check-update: apt-get update, then a simulated upgrade whose Inst lines are restricted to tlania*
+// check-update: apt-get update y después una actualización simulada cuyas líneas Inst se restringen a tlania*
 $checkCalls = array(array('apt-get', 'FRONTEND=noninteractive', '-q', '-o', 'DPkg::Lock::Timeout=120', 'update'), $aptSim);
 file_put_contents("$sb->dir/sim.out", "Reading package lists...\nInst libfoo1 [1.0-1] (1.0-2 Debian:13.2/stable [amd64])\nConf libfoo1 (1.0-2 Debian:13.2/stable [amd64])\n");
 $sb->reset();
@@ -388,8 +388,8 @@ foreach (array(
         array('install'), array('update', 'tlania-pbx'), array('remove', 'tlania-pbx'), array('reinstall', 'tlania-pbx'),
         array('upgrade'), array('check-update', 'x'), array('list', 'tlania-pbx', 'x'), array('list', 'vim'),
         array('list', 'tlania*'), array(),
-        // apt 3.0 reads a trailing '-' as "remove", a trailing '+' as "install" and names with
-        // '.', '+', '?', '*' as patterns: 'apt-get install -- less-' removes less (measured)
+        // apt 3.0 lee un '-' final como "remove", un '+' final como "install" y los nombres con
+        // '.', '+', '?', '*' como patrones: 'apt-get install -- less-' elimina less (medido)
         array('install', 'tlania-framework-'), array('upgrade', 'tlaniapbx-'), array('install', 'tlaniapbx+'),
         array('install', 'tlania.'), array('install', 'tlania-pbx.'), array('install', 'tlania--pbx'),
         array('install', 'tlania-'), array('list', 'tlania-framework-'),
@@ -401,7 +401,7 @@ foreach (array(
 ok(!file_exists("$PRIV/ryum") && !file_exists("$PRIV/repoconfig"), 'ryum and repoconfig (dnf, /etc/yum.repos.d) are gone');
 
 /* ------------------------------------------------------------------ */
-/* betachannel (deb822 Enabled: of the apt.testing_suite stanza)       */
+/* betachannel (campo Enabled: deb822 del bloque apt.testing_suite)       */
 /* ------------------------------------------------------------------ */
 $sb = new Sandbox('betachannel');
 $sources = "$sb->dir/sources.list.d/tlania.sources";
@@ -439,7 +439,7 @@ list($rc) = runPhp($bc, array('--disable'));
 ok($rc === 0 && file_get_contents($sources) === $file, 'betachannel --disable again: idempotent');
 ok(file_get_contents($other) === "Types: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nComponents: main\n",
     'betachannel: foreign sources file untouched');
-// a stanza without Enabled: is enabled (deb822 default); --disable adds the field to that stanza only
+// un bloque sin Enabled: está habilitado (valor predeterminado de deb822); --disable agrega el campo solo a ese bloque
 $noField = $stable."\nTypes: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n";
 file_put_contents($sources, $noField);
 list($rc, $out) = runPhp($bc, array('--status'));
@@ -459,7 +459,7 @@ foreach (array('stanza' => $stable, 'file' => NULL) as $what => $content) {
         && (is_null($content) ? !file_exists($sources) : file_get_contents($sources) === $content),
         "betachannel --enable: missing $what is reported ($err)");
 }
-// malformed file: refused, never rewritten
+// archivo mal formado: se rechaza, nunca se reescribe
 foreach (array("Types: deb\nthis line has no colon\nSuites: $suite\nEnabled: no\n", "Types: deb\nSuites: $suite\nEnabled: no\nEnabled: yes\n") as $bad) {
     file_put_contents($sources, $bad);
     foreach (array('--enable', '--disable') as $action) {
@@ -470,7 +470,7 @@ foreach (array("Types: deb\nthis line has no colon\nSuites: $suite\nEnabled: no\
     list($rc, $out) = runPhp($bc, array('--status'));
     ok($rc === 0 && $out === "disabled\n", 'betachannel --status: malformed file reads as disabled');
 }
-// a symlink in place of the file is not followed
+// un enlace simbólico en lugar del archivo no se sigue
 file_put_contents("$sb->dir/target", $testingOff);
 unlink($sources);
 symlink("$sb->dir/target", $sources);
@@ -483,8 +483,8 @@ foreach (array(array(), array('--enable', '--disable'), array('--bogus')) as $ar
     ok($rc !== 0 && $out === '' && strpos($err, 'No action specified') !== FALSE, 'betachannel rejects '.json_encode($args));
 }
 
-// Phase 14 verifier F2: the shipped tlania.sources (tlania-release) as fixture; its deb-src stanza
-// of the testing suite stays byte-identical, only the binary (Types: deb) stanza changes
+// El tlania.sources distribuido (tlania-release) como fixture; su bloque deb-src
+// de la suite de pruebas permanece idéntico byte a byte, solo cambia el bloque binario (Types: deb)
 $shipped = file_get_contents(__DIR__.'/fixtures/tlania.sources');
 $shippedOff = preg_replace('/(Suites: '.preg_quote($suite, '/').'\n(?:[^\n]+\n)*?)Enabled: yes\n/', '${1}Enabled: no'."\n", $shipped, 1);
 ok(substr_count($shipped, "Suites: $suite\n") === 2 && $shippedOff !== $shipped
@@ -501,23 +501,23 @@ list($rc, $out) = runPhp($bc, array('--status'));
 ok($rc === 0 && $out === "disabled\n", 'betachannel --status: shipped file after --disable');
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc === 0 && file_get_contents($sources) === $shipped, "betachannel --disable then --enable: the shipped bytes again ($err)");
-// a source-only stanza of the testing suite alone is not the channel
+// un bloque solo de fuentes de la suite de pruebas por sí solo no es el canal
 $srcOnly = "Types: deb-src\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\nEnabled: no\n";
 file_put_contents($sources, $srcOnly);
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc !== 0 && file_get_contents($sources) === $srcOnly && strpos($err, 'not configured') !== FALSE,
     'betachannel --enable: a deb-src-only stanza is not the channel and is left alone');
-// "Types: deb deb-src" carries the binary type: it is the channel
+// "Types: deb deb-src" incluye el tipo binario: es el canal
 $both = "Types: deb deb-src\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\nEnabled: no\n";
 file_put_contents($sources, $both);
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $both),
     "betachannel --enable: a 'Types: deb deb-src' stanza is the channel ($err)");
 
-// Phase 14 verifier F8: "Enabled:" read as apt 3.0.4 reads it (StringToBool: strtol base 0 over the
-// whole value, its int in {0,1}; else no/false/without/off/disable are false, anything else true),
-// each spelling measured with apt-get update --print-uris in debian:13
-// one "value|apt reading" per line (a table, not PHP literals: '0x0' must stay a string)
+// "Enabled:" leído como lo lee apt 3.0.4 (StringToBool: strtol base 0 sobre el
+// valor completo, su entero en {0,1}; si no, no/false/without/off/disable son falsos, cualquier otra cosa verdadera),
+// cada escritura medida con apt-get update --print-uris en debian:13
+// un "valor|lectura de apt" por línea (una tabla, no literales de PHP: '0x0' debe seguir siendo una cadena)
 $aptTable = <<<'EOT'
 yes|true
 no|false
@@ -591,7 +591,7 @@ foreach ($aptBool as $row) {
         ." as in apt (status ".trim($out).", same-state action leaves the bytes, the other one writes ".($bApt ? 'no' : 'yes').") $err1$err2");
 }
 
-// Phase 14 verifier F9: a folded "Enabled:" (continuation line) is malformed: refused, untouched
+// un "Enabled:" plegado (línea de continuación) está mal formado: se rechaza, sin tocarlo
 foreach (array("Enabled:\n yes\n", "Enabled: no\n yes\n", "Enabled: yes\n\tno\n") as $folded) {
     $text = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n$folded";
     file_put_contents($sources, $text);
@@ -601,15 +601,15 @@ foreach (array("Enabled:\n yes\n", "Enabled: no\n yes\n", "Enabled: yes\n\tno\n"
             "betachannel $action: folded Enabled: refused, file untouched (".json_encode($folded).")");
     }
 }
-// other fields may still be folded (deb822): a folded Components: is accepted
+// otros campos todavía pueden estar plegados (deb822): un Components: plegado se acepta
 $foldedOk = "Types: deb\nURIs: https://repo.example/tlania\nSuites: $suite\nComponents: main\n contrib\nEnabled: no\n";
 file_put_contents($sources, $foldedOk);
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $foldedOk),
     "betachannel --enable: a folded Components: field is still accepted ($err)");
 
-// Phase 14 verifier F10: a Suites: list that contains the testing suite counts; a stanza that also
-// carries another suite (the stable one) is never toggled, since that would switch it too
+// una lista Suites: que contiene la suite de pruebas cuenta; un bloque que además
+// incluye otra suite (la estable) nunca se conmuta, pues eso la conmutaría también
 $multi = "Types: deb\nURIs: https://repo.example/tlania\nSuites: tlania-13 $suite\nComponents: main\nEnabled: no\n";
 file_put_contents($sources, $multi);
 list($rc, $out) = runPhp($bc, array('--status'));
@@ -625,13 +625,13 @@ list($rc, $out) = runPhp($bc, array('--status'));
 ok($rc === 0 && $out === "enabled\n", 'betachannel --status: an enabled multi-suite stanza reads as enabled');
 list($rc, $out, $err) = runPhp($bc, array('--disable'));
 ok($rc !== 0 && file_get_contents($sources) === $multiOn, "betachannel --disable: refuses a multi-suite stanza ($err)");
-// a Suites: list folded over two lines is read whole
+// una lista Suites: plegada en dos líneas se lee completa
 $foldedSuites = "Types: deb\nURIs: https://repo.example/tlania\nSuites:\n $suite\nComponents: main\nEnabled: no\n";
 file_put_contents($sources, $foldedSuites);
 list($rc, $out, $err) = runPhp($bc, array('--enable'));
 ok($rc === 0 && file_get_contents($sources) === str_replace('Enabled: no', 'Enabled: yes', $foldedSuites),
     "betachannel --enable: a folded Suites: field is read whole ($err)");
-// line endings are kept: CRLF stays CRLF and no final newline is added when the file has none
+// los fines de línea se conservan: CRLF sigue siendo CRLF y no se agrega un salto final cuando el archivo no lo tiene
 $crlfNoEol = "Types: deb\r\nURIs: https://repo.example/tlania\r\nSuites: $suite\r\nComponents: main";
 file_put_contents($sources, $crlfNoEol);
 list($rc, $out, $err) = runPhp($bc, array('--disable'));

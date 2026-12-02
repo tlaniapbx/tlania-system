@@ -21,23 +21,23 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * GUI restore of em_mailbox on a Cyrus 3 target that stores mailboxes by id (Debian Cyrus 3.10,
- * EL10 3.8): postrestore_em_db creates an empty INBOX per restored account under a new id
- * (uuid/H/H/NEWID), then the spool of the backup brings the same mailbox under the source's id.
- * In tlania-import (T18.5 FX-35) the spool was copied over the live one, both cyrus.header files
- * reached reconstruct -P and the empty one could win ("imap ok:3 -> ok:0").
+ * Restauración desde la GUI de em_mailbox en un destino Cyrus 3 que almacena los buzones por id (Debian Cyrus 3.10,
+ * EL10 3.8): postrestore_em_db crea un INBOX vacío por cada cuenta restaurada con un id nuevo
+ * (uuid/H/H/IDNUEVO), y luego el spool del respaldo trae el mismo buzón con el id del origen.
+ * En tlania-import el spool se copiaba sobre el activo, ambos archivos cyrus.header
+ * llegaban a reconstruct -P y el vacío podía ganar ("imap ok:3 -> ok:0").
  *
- * FX-49: the GUI restore replaces the partition instead (restoreComponent_dir mode 'replace':
- * the live tree is emptied, after a safety copy, before the backup's tree is installed), so the
- * empty INBOX is gone and be_email_spool_headers (the argv of reconstruct -P in
- * postrestore_em_mailbox) holds only the restored header. This test pins that behaviour on the
- * Debian layout (dir.cyrus_partition /var/spool/cyrus/mail owned by cyrus:mail 0750, so the
- * writer is the partition owner and never the "shared" overwrite path).
+ * La restauración desde la GUI reemplaza la partición en su lugar (restoreComponent_dir modo 'replace':
+ * el árbol activo se vacía, tras una copia de seguridad, antes de instalar el árbol del respaldo), por lo que el
+ * INBOX vacío desaparece y be_email_spool_headers (el argv de reconstruct -P en
+ * postrestore_em_mailbox) contiene solo la cabecera restaurada. Esta prueba fija ese comportamiento en la
+ * distribución de Debian (dir.cyrus_partition /var/spool/cyrus/mail propiedad de cyrus:mail 0750, por lo que
+ * el escritor es el propietario de la partición y nunca la ruta de sobrescritura "shared").
  *
- * Run: php tests/email_restore_shadow_test.php   (exit 1 when a check fails)
- * Optional: BACKUPENGINE=/path/to/backupengine
- * runuser/setsid are stubs that run the command as the current user; systemctl is a stub.
- * Scratch state lives in a private directory under the system temp dir, removed at the end.
+ * Ejecución: php tests/email_restore_shadow_test.php   (termina con 1 cuando una comprobación falla)
+ * Opcional: BACKUPENGINE=/ruta/a/backupengine
+ * runuser/setsid son stubs que ejecutan el comando como el usuario actual; systemctl es un stub.
+ * El estado temporal vive en un directorio privado bajo el directorio temporal del sistema, que se elimina al final.
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -95,7 +95,7 @@ file_put_contents("$stubDir/systemctl", "#!/bin/bash\nexit 0\n");
 foreach (array('runuser', 'setsid', 'systemctl') as $c) chmod("$stubDir/$c", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 
-// ---- the engine ------------------------------------------------------------------------------
+// ---- el motor ------------------------------------------------------------------------------
 $ME = posix_getpwuid(posix_geteuid())['name'];
 tp_load('debian13');
 ob_start();
@@ -109,7 +109,7 @@ $spool = $GLOBALS['BACKUP_PLAN']['email']['em_mailbox']['components'][0];
 check($spool['parentdir'].'/'.$spool['dirname'] === '/var/spool/cyrus/mail' && $spool['archivedir'] === 'imap',
     'Debian: the mail spool component restores imap/ into dir.cyrus_partition /var/spool/cyrus/mail');
 
-// ---- the backup: var.spool.imap.tgz with the source's INBOX (3 messages) and a Sent folder ----
+// ---- el respaldo: var.spool.imap.tgz con el INBOX del origen (3 mensajes) y una carpeta Sent ----
 $NAME = 'example.test!user.alice';
 $U = "$SCRATCH/unpacked";
 $src = "$SCRATCH/src";
@@ -119,7 +119,7 @@ mkdir($U, 0700);
 exec('tar -C '.escapeshellarg($src).' -czf '.escapeshellarg("$U/var.spool.imap.tgz").' imap', $o, $rc);
 check($rc === 0, 'the fixture tarball is built');
 
-// ---- the live partition after postrestore_em_db: an empty INBOX of the same name, new id ----
+// ---- la partición activa tras postrestore_em_db: un INBOX vacío del mismo nombre, con id nuevo ----
 $FAKE = "$SCRATCH/root";
 $live = "$FAKE/var/spool/cyrus/mail";
 mkdir($live, 0750, TRUE);

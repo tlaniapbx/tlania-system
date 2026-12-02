@@ -22,7 +22,7 @@
  */
 /*
  * Pruebas de backup/restauración de correo del helper privilegiado backupengine
- * (port de email_admin, odd/tasks/email_admin-el10.md tarea Es).
+ * (port de email_admin).
  *
  * La restauración usa las bibliotecas de email_admin propiedad de root
  * (/usr/share/tlania/libs/email: cyradm.php, emailValidate.php,
@@ -40,7 +40,7 @@
  * stubs que registran su argv (y stdin).
  *
  * Ejecutar: php tests/email_restore_test.php
- * Opcional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
+ * Opcional: BACKUPENGINE=/ruta/a/backupengine, EMAIL_LIB_DIR=/ruta/a/libs/email
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
  * vive en un directorio privado bajo el directorio temporal del sistema; se
  * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
@@ -97,7 +97,7 @@ class test_imap_transport
         foreach (explode("\r\n", rtrim($data, "\r\n")) as $sLine) {
             if (preg_match('/^(\S+) (.*)$/s', $sLine, $m)) {
                 $GLOBALS['IMAP_LOG'][] = $m[2];
-                // IMAP_LOGIN_GATE: Cyrus authenticating the LOGIN against the (restored) sasldb2
+                // IMAP_LOGIN_GATE: Cyrus autentica el LOGIN contra el sasldb2 (restaurado)
                 $bOk = !(strncmp($m[2], 'LOGIN ', 6) == 0 && isset($GLOBALS['IMAP_LOGIN_GATE'])
                     && !call_user_func($GLOBALS['IMAP_LOGIN_GATE']));
                 $this->queue[] = $m[1].($bOk ? ' OK done' : ' NO Login failed: authentication failure')."\r\n";
@@ -204,9 +204,9 @@ ob_start();
 require_once $ENGINE;
 ob_end_clean();
 
-/* Platform layer (T14.1/T14.5) from the sibling checkout ../tlania-config_helpers: the mail
- * paths of the plan, the Cyrus/postfix units and bin.reconstruct come from it (Debian 13 data);
- * the plan reads it only when a backup or restore starts (be_plan_platform). */
+/* Capa de plataforma del checkout hermano ../tlania-config_helpers: las rutas de
+ * correo del plan, las unidades de Cyrus/postfix y bin.reconstruct provienen de ella (datos de Debian 13);
+ * el plan la lee solo cuando se inicia un respaldo o una restauración (be_plan_platform). */
 require_once __DIR__.'/platform_fixture.php';
 tp_load('debian13');
 $beSrc = file_get_contents($ENGINE);
@@ -456,8 +456,8 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "evil.org"), a
 rm_tree("$SCRATCH/spool");
 $headers = array(
     'uuid/4/7/470c2f16-edb1-441c-bef6-40f56a803a31/cyrus.header' => TRUE,
-    // the scan runs on the default partition (dir.cyrus_partition; Debian: /var/spool/cyrus/mail),
-    // so a Debian uuid mailbox sits at the top of it and a nested partition name is not accepted
+    // el análisis se ejecuta sobre la partición predeterminada (dir.cyrus_partition; Debian: /var/spool/cyrus/mail),
+    // por lo que un buzón uuid de Debian queda en la parte superior de ella y no se acepta un nombre de partición anidado
     'uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => TRUE,
     'mail/uuid/o/r/oraux4ol3tu7dxiype9efjuw/cyrus.header' => FALSE,
     'domain/e/example.com/a/user/alice/cyrus.header' => TRUE,
@@ -521,7 +521,7 @@ check($r === FALSE, 'a quota failure on an email.db account still fails the rest
 @unlink("$SCRATCH/cyr_quota.fail");
 
 /* ------------------------------------------------------------------------ */
-/* 7. Platform layer: Debian layout, EL-era archives (T14.5)                      */
+/* 7. Capa de plataforma: distribución de Debian, archivos de la era EL                      */
 /* ------------------------------------------------------------------------ */
 if (function_exists('be_plan_platform')) {
     $plan = $GLOBALS['BACKUP_PLAN']['email'];
@@ -550,7 +550,7 @@ if (function_exists('be_plan_platform')) {
     $GLOBALS['BE_EMAIL_TOOLS'] = $savedTools;
     check(be_email_cfg('spool') === "$SCRATCH/spool", 'the test overrides keep the first priority');
 
-    // units from the layer: a different unit name in the data reaches systemctl
+    // unidades de la capa: un nombre de unidad distinto en los datos llega a systemctl
     $GLOBALS['TLANIA_PLATFORM'] = array('unit.imap' => 'cyrus-test', 'unit.postfix' => 'postfix-test');
     reset_logs();
     prerestore_em_mailbox('email/em_mailbox', $dummy, "$SCRATCH/unpacked");
@@ -563,7 +563,7 @@ if (function_exists('be_plan_platform')) {
         'Cyrus and postfix units come from unit.imap and unit.postfix');
     $GLOBALS['TLANIA_PLATFORM'] = array();
 
-    // EL10 data: the previous plan values
+    // datos de EL10: los valores anteriores del plan
     $GLOBALS['TLANIA_PLATFORM_FILE'] = tp_conf('el10');
     $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
     be_plan_platform();
@@ -577,9 +577,9 @@ if (function_exists('be_plan_platform')) {
     $GLOBALS['BACKUP_PLAN_RESOLVED'] = FALSE;
     be_plan_platform();
 
-    /* An EL-era backup (members imap/... in var.spool.imap.tgz, domain/... in var.lib.imap.tgz,
-     * sasldb2) restores into a Debian fake root: the partition /var/spool/cyrus/mail (not the
-     * spool root /var/spool/cyrus), /var/lib/cyrus, /etc/sasldb2 */
+    /* Un respaldo de la era EL (miembros imap/... en var.spool.imap.tgz, domain/... en var.lib.imap.tgz,
+     * sasldb2) se restaura en una raíz falsa de Debian: la partición /var/spool/cyrus/mail (no la
+     * raíz del spool /var/spool/cyrus), /var/lib/cyrus, /etc/sasldb2 */
     $ME = posix_getpwuid(posix_geteuid())['name'];
     $GLOBALS['BE_RESTORE_USERS'] = array($ME);
     $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
@@ -615,7 +615,7 @@ if (function_exists('be_plan_platform')) {
     check((fileperms("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice/1.") & 0777) === 0600
         && (fileperms("$FAKE/var/spool/cyrus/mail/domain/e/example.com/a/user/alice") & 0777) === 0700,
         'restored spool keeps the private modes (0600 files, 0700 directories)');
-    // the mailbox header scan of the restore finds the mailbox in the Debian partition
+    // el análisis de cabeceras de buzón de la restauración encuentra el buzón en la partición de Debian
     ob_start();
     $hdr = be_email_spool_headers('email/em_mailbox', "$FAKE/var/spool/cyrus/mail", array('example.com'));
     $hdrErr = ob_get_clean();
@@ -625,7 +625,7 @@ if (function_exists('be_plan_platform')) {
     check(@file_get_contents("$FAKE/etc/sasldb2") === "SASLDB\n" && (fileperms("$FAKE/etc/sasldb2") & 0777) === 0640,
         'sasldb2 member lands in file.sasldb with mode 0640');
 
-    // a Debian backup keeps the member names and the top directory imap of the EL archives
+    // un respaldo de Debian conserva los nombres de los miembros y el directorio superior imap de los archivos de EL
     mkdir("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1", 0700, TRUE);
     file_put_contents("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1/cyrus.header", "h\n");
     mkdir("$W/out", 0700);
@@ -634,7 +634,7 @@ if (function_exists('be_plan_platform')) {
     check($r === TRUE && $rcList == 0 && in_array('imap/uuid/o/r/u1/cyrus.header', $members)
         && count(preg_grep('#^(?!imap(/|$))#', $members)) == 0 && count(preg_grep('#^imap/mail/#', $members)) == 0,
         'Debian backup of the partition /var/spool/cyrus/mail: var.spool.imap.tgz with the EL layout imap/<partition> ('.implode(' ', array_slice($members, 0, 4)).')');
-    // and it restores back into the Debian partition
+    // y se restaura de vuelta en la partición de Debian
     rm_tree("$FAKE/var/spool/cyrus/mail");
     mkdir("$FAKE/var/spool/cyrus/mail", 0700);
     ob_start();
@@ -643,8 +643,8 @@ if (function_exists('be_plan_platform')) {
     check($r === TRUE && @file_get_contents("$FAKE/var/spool/cyrus/mail/uuid/o/r/u1/cyrus.header") === "h\n",
         'a Debian backup restores into the Debian partition');
 
-    /* T18.1: the endpoint provisioning files (ep_config_files) restore into dir.tftp_root; the
-     * archive keeps its member names (tftpboot.tgz with top directory tftpboot/) */
+    /* Los archivos de aprovisionamiento de endpoints (ep_config_files) se restauran en dir.tftp_root; el
+     * archivo conserva los nombres de sus miembros (tftpboot.tgz con directorio superior tftpboot/) */
     $ep = $GLOBALS['BACKUP_PLAN']['endpoint']['ep_config_files']['components'][0];
     check($ep['parentdir'] === '/srv' && $ep['dirname'] === 'tftp' && ($ep['archivedir'] ?? NULL) === 'tftpboot'
         && $ep['backupfile'] === 'tftpboot.tgz' && $ep['restoreown'] === array('root', 'root'),
@@ -685,7 +685,7 @@ if (function_exists('be_plan_platform')) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* FX-108: el sasldb2 restaurado trae la contraseña del admin de Cyrus del ORIGEN */
+/* El sasldb2 restaurado trae la contraseña del admin de Cyrus del ORIGEN */
 /* ------------------------------------------------------------------------ */
 /* La restauración de em_db copia el sasldb2 del origen; Cyrus valida el LOGIN del admin
  * contra él, de modo que la entrada cyrus del destino debe volver a fijarse con el

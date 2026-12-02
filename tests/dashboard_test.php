@@ -38,7 +38,7 @@ ob_start();
 $REPO = dirname(__DIR__);
 $DASH = "$REPO/modules/dashboard";
 $PRIV = "$REPO/setup/usr/share/tlania/privileged";
-// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers
+// Capa de plataforma del checkout hermano ../tlania-config_helpers
 require_once __DIR__.'/platform_fixture.php';
 tp_layer_root();
 
@@ -137,7 +137,7 @@ foreach ($phpFiles as $f) {
 check('static: no backtick shell execution in dashboard and helpers', count($backticks) == 0,
     implode(', ', array_keys($backticks)));
 check('static: strftime() removed', count($strftime) == 0, implode(', ', array_keys($strftime)));
-// php-imap is not in Debian 13 (T14.4): no imap_* call and no phpcs:ignore for it in the dashboard
+// php-imap no está en Debian 13: ninguna llamada imap_* ni phpcs:ignore para ella en el dashboard
 $imapCalls = array();
 $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($DASH, FilesystemIterator::SKIP_DOTS));
 foreach ($it as $f) {
@@ -231,7 +231,7 @@ file_put_contents("$TMP/out.df", " Avail\n  30G\n");
 make_stub('du');
 make_stub('df');
 @unlink($ARGVLOG);
-// copies of the helper whose platform class literal loads the sibling layer (Sandbox pattern)
+// copias del auxiliar cuyo literal de la clase de plataforma carga la capa hermana (patrón Sandbox)
 function platform_helper_copy($src, $conf)
 {
     global $TMP;
@@ -264,7 +264,7 @@ check('dirspacereport: emails is the Cyrus spool of the layer (dir.cyrus_spool)'
 if (!is_dir($SPOOL))
     check('dirspacereport: missing directory reported as N/A without running du', in_array('emails N/A N/A', $lines)
         && !in_array(array('du', '-sh', '--', $SPOOL), $du), $out);
-// EL10 data: the previous directory list
+// datos de EL10: la lista de directorios anterior
 $dsrEl = platform_helper_copy("$PRIV/dirspacereport", 'el10');
 if (!is_null($dsrEl)) {
     file_put_contents("$TMP/helper-el10/platform-bootstrap.php", "\$GLOBALS['TLANIA_PLATFORM']['dir.cyrus_spool'] = '/var/log';\n", FILE_APPEND);
@@ -283,7 +283,7 @@ mkdir("$INC/libs", 0700, TRUE);
 file_put_contents("$INC/libs/paloSantoGraphImage.lib.php",
     "<?php\nfunction displayGraphResult(\$r) { \$GLOBALS['graphDrawn'][] = \$r; }\n");
 file_put_contents("$INC/libs/paloSantoForm.class.php", "<?php\n");
-// web stub of the platform layer (framework/html/libs/TlaniaPlatform.class.php) -> sibling class
+// stub web de la capa de plataforma (framework/html/libs/TlaniaPlatform.class.php) -> clase hermana
 copy(tp_bootstrap($TMP, 'debian13', array(), 'web-platform.php'), "$INC/libs/TlaniaPlatform.class.php");
 set_include_path($INC.PATH_SEPARATOR.get_include_path());
 
@@ -367,7 +367,7 @@ check('ProcessesStatus: systemctl is-active argv with fixed unit names',
     json_encode($calls));
 check('ProcessesStatus: Debian apache2 unit is the Apache service', $services['Apache']['status_service'] == 'OK' && $services['Apache']['activate'] == 1,
     json_encode($services['Apache']));
-// an EL-era system (httpd.service only) is still found
+// un sistema de la era EL (solo httpd.service) todavía se encuentra
 unlink("$UNITS/apache2.service");
 touch("$UNITS/httpd.service");
 @unlink($ARGVLOG);
@@ -392,7 +392,7 @@ $_REQUEST = array('process' => 'asterisk; id');
 $r = json_decode($ps->handleJSON_processcontrol_start(NULL, 'dashboard', array()), TRUE);
 check('ProcessesStatus: control rejects unknown service', $r['status'] == 'error' && !file_exists($ARGVLOG), json_encode($r));
 
-// Control: the only sudo line for services is sudo -n -u root /usr/sbin/tlania-service <unit> <verb> (T14.3a)
+// Control: la única línea sudo para servicios es sudo -n -u root /usr/sbin/tlania-service <unidad> <verbo>
 make_stub('sudo');
 foreach (array(
         array('Asterisk', 'restart', array('asterisk', 'restart')),
@@ -407,13 +407,13 @@ foreach (array(
         $r['status'] == 'success' && $calls == array(array_merge(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service'), $t[2])),
         json_encode(array($r, $calls)));
 }
-// deactivate a running service: rchkconfig (through /usr/bin/tlania-helper, apache2 is one of
-// its accepted names) and then tlania-service <unit> stop
+// desactivar un servicio en ejecución: rchkconfig (mediante /usr/bin/tlania-helper, apache2 es uno de
+// sus nombres aceptados) y luego tlania-service <unidad> stop
 @unlink($ARGVLOG);
 $_REQUEST = array('process' => 'Apache');
 $r = json_decode($ps->handleJSON_processcontrol_deactivate(NULL, 'dashboard', array()), TRUE);
-// with tlania-framework installed, /usr/bin/tlania-helper exists and re-executes itself through
-// (the stubbed) sudo for rchkconfig: only the service-control lines are compared here
+// con tlania-framework instalado, /usr/bin/tlania-helper existe y se reejecuta a sí mismo mediante
+// sudo (el stub) para rchkconfig: aquí solo se comparan las líneas de control de servicios
 $svc = array_values(array_filter(argv_calls('sudo'), function ($c) { return in_array('/usr/sbin/tlania-service', $c, TRUE); }));
 check('ProcessesStatus: deactivate Apache -> sudo tlania-service apache2 stop',
     $r['status'] == 'success' && $svc == array(array('sudo', '-n', '-u', 'root', '/usr/sbin/tlania-service', 'apache2', 'stop')),
@@ -422,9 +422,9 @@ $src = file_get_contents("$DASH/applets/ProcessesStatus/index.php");
 check('ProcessesStatus: no /sbin/service or generic-cloexec left', strpos($src, '/sbin/service') === FALSE && strpos($src, 'generic-cloexec') === FALSE);
 
 /* ---------------------------------------------------------------------
- * Applets System / Emails: IMAP over a socket (DashboardImap), with or without ext-imap.
- * A scripted fake IMAP server (one connection per run) answers LOGIN, GETQUOTAROOT,
- * EXAMINE, SEARCH, FETCH and LOGOUT; it logs every command line it receives.
+ * Applets System / Emails: IMAP sobre un socket (DashboardImap), con o sin ext-imap.
+ * Un servidor IMAP falso con guion (una conexión por ejecución) responde LOGIN, GETQUOTAROOT,
+ * EXAMINE, SEARCH, FETCH y LOGOUT; registra cada línea de comando que recibe.
  * ------------------------------------------------------------------- */
 print "INFO ext-imap ".(function_exists('imap_open') ? 'loaded' : 'not loaded')."\n";
 $FAKEIMAP = "$TMP/fake_imap.php";
@@ -473,7 +473,7 @@ while (($l = fgets($c)) !== FALSE) {
     }
 }
 PHPSRV);
-// start a fake server; returns array(process, endpoint, log)
+// inicia un servidor falso; devuelve array(proceso, endpoint, registro)
 function fake_imap($mode)
 {
     global $FAKEIMAP, $TMP;
@@ -488,7 +488,7 @@ function fake_imap_end($srv)
     proc_close($srv[0]);
     return file_exists($srv[3]) ? file_get_contents($srv[3]) : '';
 }
-// a port nothing listens on: bind, read the port, close
+// un puerto en el que nada escucha: se enlaza, se lee el puerto, se cierra
 $tmpSrv = stream_socket_server('tcp://127.0.0.1:0');
 $closed = stream_socket_get_name($tmpSrv, FALSE);
 fclose($tmpSrv);
@@ -498,7 +498,7 @@ require_once "$DASH/applets/Emails/index.php";
 class Test_System extends Applet_System { protected function imapClient() { return new DashboardImap($GLOBALS['imapEndpoint'], 3); } }
 class Test_Emails extends Applet_Emails { protected function imapClient() { return new DashboardImap($GLOBALS['imapEndpoint'], 3); } }
 
-// client: success, bad password, connection refused, garbage reply
+// cliente: éxito, contraseña incorrecta, conexión rechazada, respuesta basura
 $srv = fake_imap('ok');
 $cl = new DashboardImap($srv[2], 3);
 $ok = $cl->login('ana@example.com', 'secret');
@@ -635,7 +635,7 @@ check('HardDrives: content renders with the gauge data', $r['status'] == 'succes
 foreach ($sm->vars['part'] as $p)
     check("HardDrives: gauge value of {$p['punto_montaje']} is a percentage", is_float($p['porcentaje_usado'])
         && $p['porcentaje_usado'] >= 0 && $p['porcentaje_usado'] <= 100, json_encode($p));
-// directory report: the emails tooltip is the Cyrus spool of the platform layer
+// informe de directorios: el tooltip de correos es el spool de Cyrus de la capa de plataforma
 $sm = new FakeSmarty();
 $r = json_decode((new Applet_HardDrives())->handleJSON_dirspacereport($sm, 'dashboard', array()), TRUE);
 check('HardDrives: emails directory is dir.cyrus_spool', isset($sm->vars['listaReporteDir']['emails']['dir'])
@@ -674,7 +674,7 @@ if (!file_exists('/usr/sbin/dahdi_hardware')) {
 }
 
 /* ---------------------------------------------------------------------
- * TelephonyHardware (Tlania T3.4): solo detección local, sin el registro de tarjetas
+ * TelephonyHardware: solo detección local, sin el registro de tarjetas
  * por el webservice SOAP del proyecto original.
  * ------------------------------------------------------------------- */
 require_once "$DASH/applets/TelephonyHardware/index.php";
@@ -689,7 +689,7 @@ check('TelephonyHardware: registration JavaScript removed', !file_exists("$DASH/
     && strpos($tpl, 'javascript.js') === FALSE);
 
 /* ---------------------------------------------------------------------
- * News (Tlania T3.3): feed configurable (clave tlania_news_channel), por defecto las
+ * News: feed configurable (clave tlania_news_channel), por defecto las
  * versiones del proyecto, descarga en el servidor con 3 s de límite y caché, "off" lo
  * desactiva; sin red el applet responde enseguida con un error y no se cuelga.
  * ------------------------------------------------------------------- */
@@ -771,7 +771,7 @@ check('News: network blocked -> error answer without hanging', $r['status'] == '
     && $dt < 1.0, json_encode(array($r, $dt)));
 
 /* ---------------------------------------------------------------------
- * DashboardHelper units.
+ * Unidades de DashboardHelper.
  * ------------------------------------------------------------------- */
 $LOGS = "$TMP/log";
 mkdir($LOGS);

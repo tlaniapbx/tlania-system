@@ -24,7 +24,7 @@
  * Pruebas de regresión de los defectos de backup_restore encontrados por la ejecución
  * funcional de la GUI en AlmaLinux 10 / PHP 8.5 (docker/tests/gui_functional_a.sh):
  *  - el formulario de backup FTP lanzaba "Only variables should be passed by
- *    reference" (array_pop(explode()) in paloSantoFTPBackup::obtainFiles);
+ *    reference" (array_pop(explode()) en paloSantoFTPBackup::obtainFiles);
  *  - la frecuencia del backup automático nunca se almacenaba: sin ninguna fila en
  *    automatic_backup el módulo ejecutaba un UPDATE (array() != "" es TRUE), de modo que el
  *    archivo cron se escribía pero la página seguía mostrando "Disabled";
@@ -113,7 +113,7 @@ if ($ok === 1) {
         'automatic_backup: second save updates the same row to DISABLED');
 }
 
-/* 3. non-array submit_decrypt / submit_restore never reach array_keys() */
+/* 3. un submit_decrypt / submit_restore que no es un arreglo nunca llega a array_keys() */
 foreach (array('submit_decrypt', 'submit_restore') as $field) {
     $guarded = preg_match('/isset\(\$_POST\["'.$field.'"\]\) && is_array\(\$_POST\["'.$field.'"\]\)\) \{\s*\$arr = array_keys\(\$_POST\["'.$field.'"\]\);/', $src);
     $unguarded = preg_match('/isset\(\$_POST\["'.$field.'"\]\)\) \{\s*\$arr = array_keys/', $src);

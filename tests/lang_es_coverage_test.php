@@ -37,14 +37,14 @@
 error_reporting(E_ALL);
 
 /* scan: archivo, directorio o glob de la página (relativo al repositorio);
-   catalogs: directories whose lang/es.lang the page loads, most specific first;
+   catalogs: directorios cuyo lang/es.lang carga la página, del más específico al más general;
    exclude: prefijos de ruta que no se escanean (otras páginas, código incluido de terceros) */
 $PAGES = array(
-    // dashboard, backup/restore, updates (beta channel)
+    // dashboard, respaldo/restauración, actualizaciones (canal beta)
     array('scan' => 'modules/{dashboard,backup_restore,betachannel}', 'catalogs' => array('{SCAN}'),
           'exclude' => array('modules/dashboard/applets')),
     array('scan' => 'modules/dashboard/applets/*/', 'catalogs' => array('{SCAN}', 'modules/dashboard')),
-    // network, DHCP, hardware, date/time, currency, ping, shutdown and dashboard applet admin pages
+    // páginas de red, DHCP, hardware, fecha y hora, moneda, ping, apagado y administración de applets del dashboard
     array('scan' => 'modules/{applet_admin,currency,dhcp_by_mac,dhcp_clientlist,dhcp_server,hardware_detector,network_parameters,ping,shutdown,time_config}',
           'catalogs' => array('{SCAN}')),
 );

@@ -19,27 +19,27 @@
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text later, in eval (variables are read there)
-# Install, upgrade, remove, reinstall and purge of the tlania-system .deb on a booted Debian 13
-# system (systemd as PID 1, root, apt able to reach a Debian mirror): T15.4d Verify.
+# Instalación, actualización, eliminación, reinstalación y purga del .deb de tlania-system en un sistema Debian 13
+# arrancado (systemd como PID 1, root, apt con acceso a un espejo de Debian).
 #
-#   TLANIA_DEB_DIR=<dir with the .deb files> tests/deb_lifecycle_test.sh
+#   TLANIA_DEB_DIR=<directorio con los archivos .deb> tests/deb_lifecycle_test.sh
 #
-# Destructive for the system it runs on: run it only in a throwaway container started from
-# tlania/base:deb13-clean (listed in .github/ci/skip: the CI container has no systemd as PID 1).
-# tlania-framework and tlania-config-helpers come from $TLANIA_DEB_DIR/siblings when they are
-# not installed. Asserts, with a seeded backup entry (an automatic backup row in FTP.db, a backup
-# in /var/www/backup and a restore point in /var/lib/tlania/backupengine):
-# - install: the framework pass applies the module (menus, databases, ACL tables in acl.db,
-#   record); helpers 0755 root; restore point directory root 0700 with its statoverride;
-#   genconf_parameters seeded because /etc/dahdi exists;
-# - upgrade (same .deb reinstalled, the upgrade code path): data kept, an edited
-#   genconf_parameters untouched, the dotted automatic_backup.cron migrated to
-#   tlania-automatic-backup (Debian cron ignores names with a dot) and the engine writing it;
-# - remove: menus gone, databases, backups and restore points kept, record "removed";
-# - reinstall: the pass updates (never installs over the kept databases), data intact;
-# - purge: module databases dropped, acl.db kept, backups and restore points kept (and said),
-#   generated cron files deleted, statoverride gone, genconf_parameters deleted only while it
-#   is the unchanged seed.
+# Destructiva para el sistema en el que se ejecuta: ejecútela solo en un contenedor desechable iniciado desde
+# tlania/base:deb13-clean (figura en .github/ci/skip: el contenedor de CI no tiene systemd como PID 1).
+# tlania-framework y tlania-config-helpers se toman de $TLANIA_DEB_DIR/siblings cuando no
+# están instalados. Verifica, con una entrada de respaldo sembrada (una fila de respaldo automático en FTP.db, un respaldo
+# en /var/www/backup y un punto de restauración en /var/lib/tlania/backupengine):
+# - instalación: el paso del framework aplica el módulo (menús, bases de datos, tablas de ACL en acl.db,
+#   registro); auxiliares 0755 root; directorio de puntos de restauración root 0700 con su statoverride;
+#   genconf_parameters sembrado porque /etc/dahdi existe;
+# - actualización (el mismo .deb reinstalado, la ruta de código de actualización): los datos se conservan, un
+#   genconf_parameters editado queda intacto, el automatic_backup.cron con punto migra a
+#   tlania-automatic-backup (el cron de Debian ignora los nombres con punto) y el motor lo escribe;
+# - eliminación: los menús desaparecen, las bases de datos, los respaldos y los puntos de restauración se conservan, registro "removed";
+# - reinstalación: el paso actualiza (nunca instala sobre las bases de datos conservadas), datos intactos;
+# - purga: se eliminan las bases de datos del módulo, se conserva acl.db, se conservan los respaldos y puntos de restauración (y se avisa),
+#   se eliminan los archivos cron generados, desaparece el statoverride, genconf_parameters se elimina solo mientras
+#   sea la semilla sin cambios.
 set -u
 pass=0; fail=0
 ok()  { pass=$((pass + 1)); echo "PASS: $*"; }
@@ -69,7 +69,7 @@ sibs=""
 for f in "$D"/siblings/tlania-config-helpers_*.deb "$D"/siblings/tlania-framework_*.deb; do
     [ -f "$f" ] && sibs="$sibs $f"
 done
-mkdir -p /etc/dahdi   # as if dahdi-tools were installed
+mkdir -p /etc/dahdi   # como si dahdi-tools estuviera instalado
 
 # --- install ---
 apt-get -qq update > "$T/update.log" 2>&1 || true
@@ -90,8 +90,8 @@ check "restore point directory root:root 0700" '[ "$(stat -c "%U:%G %a" $BE)" = 
 check "restore point directory statoverride" 'dpkg-statoverride --list $BE | grep -qE "^root root 0?700 $BE\$"'
 check "genconf_parameters seeded on first install (oslec)" 'grep -qx "echo_can oslec" $GENCONF'
 
-# DHCP (R6): dhcpconfig writes /etc/kea/tlania-dhcp4.conf; kea-dhcp4.conf, a conffile of
-# kea-dhcp4-server, stays byte-identical and the drop-in makes kea-dhcp4 read Tlania's file
+# DHCP: dhcpconfig escribe /etc/kea/tlania-dhcp4.conf; kea-dhcp4.conf, un conffile de
+# kea-dhcp4-server, permanece idéntico byte a byte y el drop-in hace que kea-dhcp4 lea el archivo de Tlania
 KEA_STOCK=/etc/kea/kea-dhcp4.conf KEA_OWN=/etc/kea/tlania-dhcp4.conf
 stockmd5() { dpkg-query -W -f='${Conffiles}\n' kea-dhcp4-server | awk -v f="$KEA_STOCK" '$1 == f { print $2 }'; }
 stockok() { [ -n "$(stockmd5)" ] && [ "$(md5sum < "$KEA_STOCK" | cut -d" " -f1)" = "$(stockmd5)" ]; }
@@ -119,12 +119,12 @@ check "dhcpconfig --start: kea-dhcp4-server active as _kea on Tlania's file (rc=
 sqlite3 $DB/FTP.db "insert or replace into automatic_backup (id, status) values (1, 'DAILY')"
 mkdir -p /var/www/backup; : > /var/www/backup/back-lifecycle-seed.tar
 mkdir -p $BE/lifecycle-seed; : > $BE/lifecycle-seed/manifest
-# the dotted cron file name of older releases (Debian cron never ran it): migrated on upgrade
+# el nombre de archivo cron con punto de versiones anteriores (el cron de Debian nunca lo ejecutó): migra en la actualización
 printf '%s\n' "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" > /etc/cron.d/automatic_backup.cron
 : > /etc/cron.daily/rm_backups
 check "seed: automatic backup row written" '[ "$(autob)" = 1 ]'
 
-# --- upgrade: the same .deb again takes the upgrade path ($2 = installed version) ---
+# --- actualización: el mismo .deb otra vez toma la ruta de actualización ($2 = versión instalada) ---
 echo "echo_can mg2" > $GENCONF
 dpkg -i "$deb" > "$T/upgrade.log" 2>&1; rc=$?
 check "upgrade succeeds (rc=$rc)" '[ $rc = 0 ]'
@@ -139,8 +139,8 @@ check "backupengine --autobackup weekly writes the run-parts valid cron file (rc
     '[ $rc = 0 ] && run-parts --list /etc/cron.d | grep -qx /etc/cron.d/tlania-automatic-backup && grep -q "^59 23 \* \* 7 root " /etc/cron.d/tlania-automatic-backup && [ -z "$(find /etc/cron.d -name "tlania-automatic-backup.*")" ]'
 
 # --- remove ---
-# "system" is the only top-level menu here: paloMenu::deleteMenu of tlania-framework >= 5.0.0.34
-# stops its climb at the root (older releases climbed past it and deleted nothing)
+# "system" es aquí el único menú de primer nivel: paloMenu::deleteMenu de tlania-framework >= 5.0.0.34
+# detiene su ascenso en la raíz (las versiones anteriores lo rebasaban y no eliminaban nada)
 check "before remove: system is the only top-level menu" \
     '[ "$(sqlite3 $DB/menu.db "select group_concat(id) from menu where IdParent = '"''"' or IdParent is null")" = system ]'
 dpkg -r $P > "$T/remove.log" 2>&1; rc=$?
@@ -151,7 +151,7 @@ check "remove: databases, backup row, backup and restore point kept (D40)" \
 check "remove: generated cron files kept until purge" '[ -f /etc/cron.d/tlania-automatic-backup ] && [ -f /etc/cron.daily/rm_backups ]'
 check "remove: record kept as removed" '[ -e /var/lib/tlania/modules/$P.removed ]'
 
-# --- reinstall after remove: update, never install over the kept databases ---
+# --- reinstalación tras eliminar: actualiza, nunca instala sobre las bases de datos conservadas ---
 n0=$(wc -l < $SLOG)
 dpkg -i "$deb" > "$T/reinstall.log" 2>&1; rc=$?
 check "reinstall succeeds (rc=$rc)" '[ $rc = 0 ]'
@@ -159,7 +159,7 @@ check "reinstall: the pass logs update for $P, never install" \
     'tail -n +$((n0 + 1)) $SLOG | grep "$P" | grep -q update && ! tail -n +$((n0 + 1)) $SLOG | grep "$P" | grep -qw install'
 check "reinstall: menus back, backup row intact" '[ "$(menus)" = 4 ] && [ "$(autob)" = 1 ]'
 
-# --- purge (genconf_parameters back to the seed: it goes) ---
+# --- purga (genconf_parameters vuelve a la semilla: se elimina) ---
 printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" > $GENCONF
 dpkg --purge $P > "$T/purge.log" 2>&1; rc=$?
 check "purge succeeds (rc=$rc)" '[ $rc = 0 ]'

@@ -21,13 +21,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * dahdiconfig runs as root and reads /var/www/db/hardware_detector.db, a file of the
- * asterisk-owned /var/www/db (T15.5 B3). A read-write SQLite open of a missing database creates
- * it empty and root-owned, which the web module then reports as "attempt to write a readonly
- * database". The helper opens the database read-only: a missing file stays missing, an
- * existing one is read and never written.
+ * dahdiconfig se ejecuta como root y lee /var/www/db/hardware_detector.db, un archivo de
+ * /var/www/db, propiedad de asterisk. Abrir en lectura-escritura una base de datos SQLite inexistente la crea
+ * vacía y propiedad de root, y el módulo web lo reporta entonces como "attempt to write a readonly
+ * database". El auxiliar abre la base de datos en solo lectura: un archivo ausente sigue ausente, y uno
+ * existente se lee y nunca se escribe.
  *
- * Usage: php tests/dahdiconfig_readonly_test.php   (exit 1 on any FAIL)
+ * Uso: php tests/dahdiconfig_readonly_test.php   (termina con 1 ante cualquier FAIL)
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -50,7 +50,7 @@ register_shutdown_function(function () use ($T) {
 define('TLANIA_HELPER_NO_MAIN', TRUE);
 define('DAHDI_HW_DB', "$T/hardware_detector.db");
 $helper = dirname(__DIR__).'/setup/usr/share/tlania/privileged/dahdiconfig';
-// the helper starts with a #! line: include it without that line
+// el auxiliar empieza con una línea #!: se incluye sin esa línea
 $code = preg_replace('/^#![^\n]*\n/', '', file_get_contents($helper));
 $tmp = "$T/dahdiconfig.php";
 file_put_contents($tmp, $code);
@@ -59,13 +59,13 @@ require $tmp;
 ok(function_exists('dahdi_open_hw_db'), 'dahdi_open_hw_db() exists');
 ok(!preg_match("/new PDO\\('sqlite:\\/var\\/www\\/db/", $code), 'no direct read-write PDO open of /var/www/db');
 
-// missing database: the open fails and creates nothing
+// base de datos ausente: la apertura falla y no crea nada
 $threw = FALSE;
 try { dahdi_open_hw_db()->query('SELECT 1'); } catch (PDOException $e) { $threw = TRUE; }
 ok($threw, 'missing hardware_detector.db: the open fails');
 ok(!file_exists(DAHDI_HW_DB), 'missing hardware_detector.db: no file created');
 
-// existing database: read, never written
+// base de datos existente: se lee, nunca se escribe
 $w = new PDO('sqlite:'.DAHDI_HW_DB);
 $w->exec('CREATE TABLE echo_canceller (num_port INTEGER, echocanceller TEXT)');
 $w->exec("INSERT INTO echo_canceller VALUES (1, 'oslec')");

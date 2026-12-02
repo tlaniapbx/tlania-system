@@ -22,7 +22,7 @@
  */
 /*
  * Pruebas de los helpers de backup/restauración, migración, limpieza de cron y detección de
- * hardware del módulo system de Tlania (tarea Y3, specs S4 S6).
+ * hardware del módulo system de Tlania.
  *
  * Ejecutar: php tests/backup_hw_test.php
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
@@ -488,11 +488,11 @@ foreach (array('tlania_migration.sh', 'tlania_migration_fpbx.sh') as $f) {
 }
 
 /* ------------------------------------------------------------------------ */
-/* T14.2 / T14.7: package manifest and module path through the platform layer */
+/* Manifiesto de paquetes y ruta de módulos mediante la capa de plataforma         */
 /* ------------------------------------------------------------------------ */
 require_once __DIR__.'/platform_fixture.php';
 tp_load('debian13');
-// dpkg-query stub: prints rows for the Debian packages it is asked about, records its argv
+// stub de dpkg-query: imprime filas de los paquetes Debian que se le consultan y registra su argv
 $pq = "$SCRATCH/dpkg-query";
 file_put_contents($pq, "#!/bin/bash\nprintf '%s\\n' \"\$*\" > ".escapeshellarg("$SCRATCH/pkgq.argv")."\n"
     ."for p in \"\$@\"; do case \"\$p\" in\n"
@@ -539,7 +539,7 @@ if (is_file($BRLIB) && function_exists('backup_restore_installed_versions')) {
     ksort($exp);
     check($installed === $exp && count($v) == 12 && $v['tlania-email_admin']['version'] === 'Package not installed',
         'backup_restore: current versions with the manifest ids '.json_encode($v));
-    // the restore comparison reads a Debian manifest and an EL-era manifest
+    // la comparación de la restauración lee un manifiesto de Debian y uno de la era EL
     $deb = '<versions><program id="asterisk" ver="1:24.1.0" rel="1"/><program id="tlaniapbx" ver="2.11.0" rel="3"/>'
         .'<program id="tlania" ver="5.0" rel=""/></versions>';
     $elEra = '<versions><program id="asterisk" ver="22.5.0" rel="1.el10"/><program id="tlaniapbx" ver="2.11.0" rel="3"/>'
@@ -565,7 +565,7 @@ $GLOBALS['TLANIA_PLATFORM'] = array();
 $brIndex = file_get_contents("$REPO/modules/backup_restore/index.php");
 check(strpos($brIndex, 'rpm -q') === FALSE && strpos($brIndex, 'exec(') === FALSE, 'backup_restore runs no rpm query and no shell exec');
 
-// T14.7: the Asterisk module path of restored configuration files is the layer directory
+// la ruta de módulos de Asterisk de los archivos de configuración restaurados es el directorio de la capa
 if (function_exists('be_asterisk_module_path_fix')) {
     $conf = "astmoddir => /usr/lib64/asterisk/modules\nastvarlibdir => /var/lib/asterisk\n";
     check(be_asterisk_module_path_fix($conf) === "astmoddir => /usr/lib/asterisk/modules\nastvarlibdir => /var/lib/asterisk\n",
@@ -581,11 +581,11 @@ check(preg_match("/is_dir\\('\\/usr\\/lib64\\/asterisk\\/modules'\\)/", file_get
     'backupengine no longer probes /usr/lib64 for the module directory');
 
 /* ------------------------------------------------------------------------ */
-/* T14.5: migration scripts restore EL-era archives into the platform paths     */
+/* Los scripts de migración restauran archivos de la era EL en las rutas de la plataforma     */
 /* ------------------------------------------------------------------------ */
-/* The archives of an old EL-era backup (Elastix family, FreePBX) keep their member names (tftpboot.tgz,
- * var.spool.imap.tgz: the source format); the directories they are restored into, and the local
- * copy taken before the migration, are the current system's: dir.tftp_root, dir.cyrus_partition. */
+/* Los archivos de un respaldo antiguo de la era EL (familia Elastix, FreePBX) conservan los nombres de sus miembros (tftpboot.tgz,
+ * var.spool.imap.tgz: el formato de origen); los directorios en los que se restauran, y la copia local
+ * tomada antes de la migración, son los del sistema actual: dir.tftp_root, dir.cyrus_partition. */
 $MIG = "$SCRATCH/migration";
 mkdir("$MIG/data/backup/src/tftpboot", 0700, TRUE);
 mkdir("$MIG/data/backup/src/imap/user/alice", 0700, TRUE);
@@ -618,7 +618,7 @@ check(preg_match('/^MAIL_PARTITION=\$\(platform_get dir\.cyrus_partition\) \|\|/
 check(strpos($mig, 'tftpboot.tgz') !== FALSE && strpos($mig, 'var.spool.imap.tgz') !== FALSE,
     'tlania_migration.sh still reads the archive names of the old backups');
 check(strpos($mig, 'dnf') === FALSE, 'tlania_migration.sh: no dnf wording');
-// functional: the two restore functions of tlania_migration.sh with the variables of its header
+// funcional: las dos funciones de restauración de tlania_migration.sh con las variables de su encabezado
 $harness = "set -u\n. ".escapeshellarg(tp_sh())."\nDATADIR=".escapeshellarg("$MIG/data")."\n"
     ."mysql() { echo \"mysql \$*\" >> ".escapeshellarg("$MIG/mysql.log")."; cat > /dev/null; }\n"
     .'eval "$(sed -n -e \'/^TFTP_ROOT=/p\' -e \'/^MAIL_PARTITION=/p\' "$1")"'."\n"

@@ -21,27 +21,27 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Restore of an Issabel 5 GUI backup (issabelbackup-*.tar, the shape of the T0.6 backup of the
- * reference VM) on Tlania Debian (T18.4): the backup's members with EL paths land in the Debian
- * paths of the platform layer, and the name migration statements of D7/D18 (the files of
- * tlania-framework additionals/usr/share/tlania/migration, the same ones tlania-import runs) are
- * applied after as_db is loaded, again after as_config_files, and on the restored menu.db/acl.db.
+ * Restauración de un respaldo de la GUI de Issabel 5 (issabelbackup-*.tar, con la forma del respaldo de la
+ * VM de referencia) en Tlania Debian: los miembros del respaldo con rutas de EL caen en las rutas de
+ * Debian de la capa de plataforma, y las sentencias de migración de nombres (los archivos de
+ * additionals/usr/share/tlania/migration de tlania-framework, los mismos que ejecuta tlania-import) se
+ * aplican después de cargar as_db, de nuevo después de as_config_files, y sobre los menu.db/acl.db restaurados.
  *
- * Fixture: tests/fixtures/issabel5/make_backup.php builds a synthetic backup (no real data).
- * Sections:
- *   1 file names, platform targets and the restore of the EL members (no database needed)
- *   2 menu.db/acl.db statements through action_runRestore of the synthetic tar
- *   3 the /etc/asterisk overrides file (extensions_override_issabelpbx.conf)
- *   4 MariaDB: as_db load + postrestore_as_db (statements before retrieve_conf), the stale live
- *     table, the second run of postrestore_as_config_files, a Tlania backup left unchanged
- *     (needs mariadbd, mariadb-install-db, the mariadb client and pdo_mysql; SKIP otherwise)
- *   5 the real T0.6 backup when TLANIA_T06_DIR names its directory (SKIP otherwise, as in CI)
+ * Fixture: tests/fixtures/issabel5/make_backup.php construye un respaldo sintético (sin datos reales).
+ * Secciones:
+ *   1 nombres de archivo, destinos de la plataforma y restauración de los miembros de EL (no requiere base de datos)
+ *   2 sentencias de menu.db/acl.db mediante action_runRestore del tar sintético
+ *   3 el archivo de overrides de /etc/asterisk (extensions_override_issabelpbx.conf)
+ *   4 MariaDB: carga de as_db + postrestore_as_db (sentencias antes de retrieve_conf), la tabla activa
+ *     obsoleta, la segunda ejecución de postrestore_as_config_files, un respaldo de Tlania que queda sin cambios
+ *     (requiere mariadbd, mariadb-install-db, el cliente mariadb y pdo_mysql; de lo contrario se omite con SKIP)
+ *   5 el respaldo real de la VM de referencia cuando TLANIA_T06_DIR nombra su directorio (SKIP en caso contrario, como en CI)
  *
- * Run: php tests/backup_issabel5_restore_test.php   (exit 1 when a check fails)
- * Optional: BACKUPENGINE=/path/to/backupengine, TLANIA_MIGRATION_DIR=/path/to/migration,
- *           TLANIA_T06_DIR=/path/to/t0-2026-11-20 (private copy; nothing of it is printed).
- * runuser/setsid are stubs that run the command as the current user and log argv; systemctl is a
- * stub. Scratch state lives in a private directory under the system temp dir, removed at the end.
+ * Ejecución: php tests/backup_issabel5_restore_test.php   (termina con 1 cuando una comprobación falla)
+ * Opcional: BACKUPENGINE=/ruta/a/backupengine, TLANIA_MIGRATION_DIR=/ruta/a/migration,
+ *           TLANIA_T06_DIR=/ruta/a/t0-2026-11-20 (copia privada; no se imprime nada de ella).
+ * runuser/setsid son stubs que ejecutan el comando como el usuario actual y registran argv; systemctl es un
+ * stub. El estado temporal vive en un directorio privado bajo el directorio temporal del sistema, que se elimina al final.
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -86,7 +86,7 @@ function run_argv(array $argv, $env = NULL)
     return array(proc_close($p), $out, $err);
 }
 
-// Run $fn capturing stdout (INFO lines) and stderr (ERR/WARN lines written with fwrite(STDERR))
+// Ejecuta $fn capturando stdout (líneas INFO) y stderr (líneas ERR/WARN escritas con fwrite(STDERR))
 function quiet($fn)
 {
     ob_start();
@@ -120,8 +120,8 @@ register_shutdown_function(function () use (&$LIVE, $SCRATCH) {
 $stubDir = "$SCRATCH/stubs";
 mkdir($stubDir);
 $RUNLOG = "$SCRATCH/runuser.log";
-/* runuser: logs argv; when the command is retrieve_conf it also logs which settings tables exist
- * at that moment (the order check of section 4) */
+/* runuser: registra argv; cuando el comando es retrieve_conf también registra qué tablas de ajustes existen
+ * en ese momento (la comprobación de orden de la sección 4) */
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nprintf 'RUNUSER %s\\n' \"\$*\" >> '$RUNLOG'\n"
     ."while [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\n"
     ."case \"\$1\" in */retrieve_conf) [ -n \"\${STUB_TABLES_CMD:-}\" ] && printf 'TABLES-AT-RETRIEVE_CONF %s\\n' \"\$(eval \"\$STUB_TABLES_CMD\")\" >> '$RUNLOG'; exit 0;;\n"
@@ -131,7 +131,7 @@ file_put_contents("$stubDir/systemctl", "#!/bin/bash\nprintf 'SYSTEMCTL %s\\n' \
 foreach (array('runuser', 'setsid', 'systemctl') as $c) chmod("$stubDir/$c", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 
-// ---- the synthetic backup ------------------------------------------------------------------
+// ---- el respaldo sintético ------------------------------------------------------------------
 mkdir("$SCRATCH/backups", 0700);
 list($rc, $out, $err) = run_argv(array(PHP_BINARY, "$REPO/tests/fixtures/issabel5/make_backup.php", "$SCRATCH/backups"));
 $TAR = trim($out);
@@ -141,7 +141,7 @@ mkdir($X, 0700);
 run_argv(array('tar', '-C', $X, '-xf', $TAR));
 $U = "$X/backup";
 
-// ---- the engine ------------------------------------------------------------------------------
+// ---- el motor ------------------------------------------------------------------------------
 $ME = posix_getpwuid(posix_geteuid())['name'];
 $MYGROUP = posix_getgrgid(posix_getegid())['name'];
 $FAKE = "$SCRATCH/debroot";
@@ -179,7 +179,7 @@ check($lib['parentdir'].'/'.$lib['dirname'] === '/var/lib/cyrus/domain' && $lib[
 check($tftp['parentdir'].'/'.$tftp['dirname'] === '/srv/tftp' && $tftp['archivedir'] === 'tftpboot',
     'TFTP: archive tftpboot/ (EL /tftpboot) restores to dir.tftp_root /srv/tftp');
 
-// the members of the synthetic Issabel backup land in a Debian fake root
+// los miembros del respaldo sintético de Issabel caen en una raíz falsa de Debian
 foreach (array('etc', 'var/spool/cyrus/mail', 'var/lib/cyrus', 'srv/tftp') as $d) mkdir("$FAKE/$d", 0755, TRUE);
 $saslC = $sasl; $saslC['path'] = "$FAKE/etc/sasldb2"; unset($saslC['rootfiles']);
 $spoolC = $spool; $spoolC['parentdir'] = "$FAKE/var/spool/cyrus";
@@ -198,7 +198,7 @@ check(is_file("$FAKE/var/lib/cyrus/domain/e/example.test/a/alice.sub"), 'the dom
 check(is_file("$FAKE/srv/tftp/SEP000000000001.cnf.xml") && !file_exists("$FAKE/tftpboot") && !file_exists("$FAKE/srv/tftp/tftpboot"),
     'the tftpboot/ tree lands in /srv/tftp; no /tftpboot is created');
 
-/* ==== 2. menu.db/acl.db through the real restore of the tar =========================================== */
+/* ==== 2. menu.db/acl.db mediante la restauración real del tar =========================================== */
 print "# 2 SQLite statements on the restored menu.db/acl.db\n";
 $WWW = "$FAKE/var/www/db";
 mkdir($WWW, 0755, TRUE);
@@ -289,8 +289,8 @@ if (!$DBOK) {
     check(!is_null($root), 'private MariaDB started');
 }
 
-/* Load the backup's as_db bundle the way the restore does (be_mysql_load_untrusted: restricted
- * account, client as the unprivileged user) into the private server */
+/* Carga el paquete as_db del respaldo como lo hace la restauración (be_mysql_load_untrusted: cuenta
+ * restringida, cliente como usuario sin privilegios) en el servidor privado */
 function load_as_db($U)
 {
     $bundle = $GLOBALS['BACKUP_PLAN']['asterisk']['as_db']['components'][0];
@@ -315,17 +315,17 @@ if (!is_null($root)) {
     $GLOBALS['rootconn'] = $root;
     $GLOBALS['sMysqlRootPass'] = '';
     $GLOBALS['mysqlSchemata'] = array('asterisk', 'asteriskcdrdb');
-    /* the client the restore runs (mysql, as the unprivileged user with the restore account) reaches
-     * the private server through this wrapper: the system option files name the default socket */
+    /* el cliente que ejecuta la restauración (mysql, como usuario sin privilegios con la cuenta de restauración) llega
+     * al servidor privado mediante este wrapper: los archivos de opciones del sistema nombran el socket predeterminado */
     file_put_contents("$stubDir/mysql", "#!/bin/bash\nexec ".escapeshellarg($CLI).' --socket='.escapeshellarg($SOCK)." \"\$@\"\n");
     chmod("$stubDir/mysql", 0755);
     putenv('STUB_TABLES_CMD='.escapeshellarg($CLI)." --no-defaults -S ".escapeshellarg($SOCK)." -uroot -N -e \"SELECT GROUP_CONCAT(table_name ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'asterisk' AND table_name LIKE '%pbx_settings'\"");
 
-    // a live Tlania system: its own tlaniapbx_settings exists before the restore
+    // un sistema Tlania activo: su propia tlaniapbx_settings existe antes de la restauración
     fresh_dbs();
     $root->exec("CREATE TABLE asterisk.tlaniapbx_settings (keyword varchar(50) NOT NULL PRIMARY KEY, value varchar(255)) ENGINE=InnoDB");
     $root->exec("INSERT INTO asterisk.tlaniapbx_settings VALUES ('BRAND_TITLE', 'TlaniaPBX'), ('LIVE_ONLY', 'x')");
-    usleep(1200000);    // the restored table is created at least one second later
+    usleep(1200000);    // la tabla restaurada se crea al menos un segundo después
     list($r, $o) = load_as_db($U);
     check($r === TRUE && in_array('issabelpbx_settings', tables('asterisk')) && in_array('tlaniapbx_settings', tables('asterisk')),
         'loading the Issabel dump over a Tlania system leaves both settings tables (the trap of T7.9)');
@@ -355,7 +355,7 @@ if (!is_null($root)) {
     check(strpos($o, 'names: SUMMARY mariadb asterisk: applied ') !== FALSE && strpos($o, 'rows 8 = 8') !== FALSE,
         'the restore output carries the per-statement verification (rows before = after)');
 
-    // as_config_files: the statements run again (here an old-name row re-appears in between)
+    // as_config_files: las sentencias se ejecutan de nuevo (aquí reaparece entre medias una fila con el nombre anterior)
     $root->exec("INSERT INTO asterisk.notifications VALUES ('issabelpbx', 'NOEMAIL', 600, 'No email', '', '', 0, 1, 1767225602)");
     if (file_exists('/etc/asterisk')) {
         skip('/etc/asterisk exists on this host: postrestore_as_config_files is not run by the test');
@@ -368,7 +368,7 @@ if (!is_null($root)) {
         check($r === TRUE && strpos($o, 'names: SUMMARY mariadb asterisk: applied 0,') !== FALSE, 'a further run applies 0 statements');
     }
 
-    // both names restored from the backup (same load): refused, both kept
+    // ambos nombres restaurados desde el respaldo (misma carga): se rechaza y se conservan ambos
     fresh_dbs();
     list($r, $o) = load_as_db($U);
     $root->exec('CREATE TABLE asterisk.tlaniapbx_settings LIKE asterisk.issabelpbx_settings');
@@ -401,9 +401,9 @@ if (!is_null($root)) {
     check($r === TRUE && $digest() === $before && strpos($o, 'names: SUMMARY mariadb asterisk: applied 0,') !== FALSE
         && strpos($o, 'is replaced by') === FALSE, 'a Tlania backup: postrestore_as_db changes no row and drops nothing (0 applied)');
 
-    /* T18.6 F1: the GUI restore of a database (restoreComponent_mysqldb, the same loader as
-     * tlania-import) runs the real client with --sandbox: a client command in a dump, at the start
-     * of a line or after a statement, aborts the load and never runs */
+    /* La restauración desde la GUI de una base de datos (restoreComponent_mysqldb, el mismo cargador que
+     * tlania-import) ejecuta el cliente real con --sandbox: un comando de cliente en un volcado, al inicio
+     * de una línea o tras una sentencia, aborta la carga y nunca se ejecuta */
     foreach (array('line start' => "\\! touch %s\nCREATE TABLE t (a int);\n", 'after a statement' => "CREATE TABLE t (a int);\nSELECT 1; \\! touch %s\n") as $how => $fmt) {
         $HD = "$SCRATCH/hostile-dump";
         @mkdir($HD, 0700);
@@ -415,9 +415,9 @@ if (!is_null($root)) {
         list($r, $o) = quiet(function () use (&$hc, $HD) { return restoreComponent_mysqldb('t186/hostiledb', $hc, $HD); });
         check($r === FALSE && !file_exists($mark), "GUI restore: a client command (\\!) in a dump ($how) fails the load and is never run");
     }
-    /* B1: --sandbox does not block LOAD DATA LOCAL INFILE (the MariaDB 11.8 client and server allow
-     * it by default): a dump could copy any file the client's user can read (e.g. /etc/tlania.conf)
-     * into a table the GUI shows. The client runs with --local-infile=0: the load fails, no row */
+    /* --sandbox no bloquea LOAD DATA LOCAL INFILE (el cliente y el servidor MariaDB 11.8 lo permiten
+     * por omisión): un volcado podría copiar a una tabla que muestra la GUI cualquier archivo que pueda leer el
+     * usuario del cliente (p. ej. /etc/tlania.conf). El cliente se ejecuta con --local-infile=0: la carga falla, sin ninguna fila */
     $secret = "$SCRATCH/b1-secret.conf";
     file_put_contents($secret, "mysqlrootpwd=B1-LEAK-MARKER\n");
     file_put_contents("$HD/hostiledb.sql", "CREATE TABLE leak (l TEXT);\nLOAD DATA LOCAL INFILE '$secret' INTO TABLE leak;\n");
@@ -435,7 +435,7 @@ if (!is_null($root)) {
     $GLOBALS['BE_MIGRATION_DIR'] = $MIGDIR;
 }
 
-/* ==== 5. the real T0.6 backup ========================================================================== */
+/* ==== 5. el respaldo real de la VM de referencia ========================================================================== */
 print "# 5 real Issabel backup (TLANIA_T06_DIR)\n";
 $T06 = getenv('TLANIA_T06_DIR');
 $real = ($T06 !== FALSE && $T06 !== '') ? glob(rtrim($T06, '/').'/issabelbackup-*.tar') : array();

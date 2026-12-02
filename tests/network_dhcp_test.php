@@ -24,7 +24,7 @@
  * Pruebas del port a EL10 de red/DHCP del módulo system:
  *  - setup/usr/share/tlania/privileged/netconfig   (nmcli/hostnamectl)
  *  - setup/usr/share/tlania/privileged/dhcpconfig  (Kea DHCPv4)
- *  - setup/paloSantoNetwork.class.php                (ip -j / nmcli readers)
+ *  - setup/paloSantoNetwork.class.php                (lectores de ip -j / nmcli)
  *  - modules/dhcp_clientlist: analizador del CSV de concesiones
  *  - modules/ping: constructor de comandos
  *
@@ -42,7 +42,7 @@ set_error_handler(function ($no, $str, $file, $line) {
 $ROOT = dirname(__DIR__);
 $failures = 0;
 $passes = 0;
-// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers: Debian 13 data
+// Capa de plataforma del checkout hermano ../tlania-config_helpers: datos de Debian 13
 require_once __DIR__.'/platform_fixture.php';
 tp_load('debian13');
 
@@ -261,9 +261,9 @@ if (function_exists('nc_action_ifconf')) {
 
     check(nc_action_genconf(array('dns2' => '1.1.1.1')) === FALSE, 'genconf: DNS 2 without DNS 1 rejected');
 
-    /* T14.6: Debian has no SELinux tools. netconfig rewrites /etc/hosts and main.cf and only
-     * calls restorecon when it is executable: with and without it the exit code is the same, and
-     * without it nothing is printed on stderr and no restorecon runs. */
+    /* Debian no tiene herramientas de SELinux. netconfig reescribe /etc/hosts y main.cf y solo
+     * llama a restorecon cuando es ejecutable: con y sin él el código de salida es el mismo, y
+     * sin él no se imprime nada en stderr ni se ejecuta restorecon. */
     $drv = "$tmp/nc_driver.php";
     file_put_contents($drv, "<?php\n\$GLOBALS['TLANIA_PRIV_PATHS'] = json_decode(getenv('NC_PATHS'), TRUE);\n"
         ."ob_start();\nrequire \$argv[1];\nob_end_clean();\n"
@@ -419,7 +419,7 @@ if (function_exists('dc_build_kea_config')) {
         'next_server' => '192.168.1.10', 'filename' => 'syslinux/pxelinux.0', 'phonesonly' => TRUE),
         'legacy dhcpd.conf parsed into settings (incl. both DNS and quoted filename)');
 
-    // Kea unit from the platform layer (unit.dhcp4); the helper's own override still wins
+    // unidad de Kea de la capa de plataforma (unit.dhcp4); el override propio del auxiliar sigue prevaleciendo
     $KEA = tp_value('debian13', 'unit.dhcp4').'.service';
     check(dc_service() === 'kea-dhcp4-server.service' && $KEA === 'kea-dhcp4-server.service',
         'dhcpconfig: Debian unit kea-dhcp4-server.service from unit.dhcp4');
@@ -429,9 +429,9 @@ if (function_exists('dc_build_kea_config')) {
     $GLOBALS['TLANIA_PRIV_PATHS']['service'] = 'other.service';
     check(dc_service() === 'other.service', 'dhcpconfig: TLANIA_PRIV_PATHS override keeps the first priority');
     unset($GLOBALS['TLANIA_PRIV_PATHS']['service']);
-    // R6: /etc/kea/kea-dhcp4.conf is a conffile of kea-dhcp4-server; Tlania writes its own file
-    // in /etc/kea (the only directory kea's AppArmor profile lets it read) and a packaged
-    // systemd drop-in points kea-dhcp4 at it
+    // /etc/kea/kea-dhcp4.conf es un conffile de kea-dhcp4-server; Tlania escribe su propio archivo
+    // en /etc/kea (el único directorio que el perfil de AppArmor de kea le permite leer) y un
+    // drop-in de systemd empaquetado apunta kea-dhcp4 a él
     foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'kea_conf' => '/etc/kea/tlania-dhcp4.conf',
                    'kea_legacy_conf' => '/etc/kea/kea-dhcp4.conf') as $k => $v) {
         $saved = $GLOBALS['TLANIA_PRIV_PATHS'][$k];
@@ -479,8 +479,8 @@ if (function_exists('dc_build_kea_config')) {
     // Ida y vuelta de los ajustes mediante dumpconfig
     $dump = dc_read_settings();
     check(is_array($dump) && $dump['ip_start'] == '192.168.1.100' && $dump['wins'] == '192.168.1.5', 'dumpconfig: settings read back from kea user-context');
-    // settings an older release stored in kea-dhcp4.conf are read (never written) until the
-    // first write of Tlania's own file
+    // los parámetros que una versión anterior guardó en kea-dhcp4.conf se leen (nunca se escriben) hasta la
+    // primera escritura del archivo propio de Tlania
     $own = file_get_contents($kc);
     unlink($kc);
     file_put_contents($stock, $own);
@@ -488,7 +488,7 @@ if (function_exists('dc_build_kea_config')) {
     check(is_array($dump) && $dump['ip_start'] == '192.168.1.100', 'dumpconfig: settings of an older release read from kea-dhcp4.conf');
     file_put_contents($stock, $stockText);
     file_put_contents($kc, $own);
-    // root safety: a link at Tlania's file name is refused, its target untouched
+    // seguridad como root: un enlace con el nombre del archivo de Tlania se rechaza, su destino queda intacto
     $victim = "$tmp/victim.conf";
     file_put_contents($victim, "keep\n");
     rename($kc, "$kc.saved");
@@ -531,7 +531,7 @@ if (function_exists('dc_build_kea_config')) {
 // ============================================================ dhcp_server module
 echo "--- dhcp_server\n";
 try {
-    // web include path: framework stubs, the platform class already loaded from the sibling layer
+    // ruta de inclusión web: stubs del framework, la clase de plataforma ya cargada desde la capa hermana
     $inc = "$tmp/inc-dhcp";
     @mkdir("$inc/libs", 0700, TRUE);
     file_put_contents("$inc/libs/paloSantoDB.class.php", "<?php\n");

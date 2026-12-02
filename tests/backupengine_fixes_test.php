@@ -21,28 +21,28 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Correcciones del backlog del helper privilegiado backupengine (unidad de triaje U2):
+ * Correcciones del helper privilegiado backupengine:
  *
- *  - NEW-1: el post-restore de mysql_db nunca crea root@'%' (GRANT ...
+ *  - el post-restore de mysql_db nunca crea root@'%' (GRANT ...
  *    IDENTIFIED BY lo creaba automáticamente); un root@'%' dejado por una restauración anterior
  *    con la contraseña de root se elimina, y asteriskuser solo recibe
  *    ALTER USER IF EXISTS.
- *  - N111: el volcado del esquema mysql nunca se carga en la base de datos `mysql`
+ *  - el volcado del esquema mysql nunca se carga en la base de datos `mysql`
  *    activa (mysql.user es una vista en MariaDB >= 10.4): va a una
  *    base de datos temporal y solo se recrean las cuentas de aplicación y sus permisos
  *    de base de datos (CREATE USER IF NOT EXISTS / ALTER USER / GRANT);
  *    root, los usuarios del sistema, los roles y los privilegios globales se omiten.
- *  - N120: restaurar em_db sin em_mailbox conserva los buzones activos
+ *  - restaurar em_db sin em_mailbox conserva los buzones activos
  *    (sin IMAP DELETE); el post-restore reutiliza un buzón existente.
- *  - N115: --tmpdir acepta solo el directorio de backups.
- *  - N118: los archivos de restauración se rechazan por encima de un número de miembros o cuando su
+ *  - --tmpdir acepta solo el directorio de backups.
+ *  - los archivos de restauración se rechazan por encima de un número de miembros o cuando su
  *    contenido no cabría en el espacio libre de la base de trabajo.
  *
  * MariaDB pasa por un objeto PDO falso; IMAP por un transporte falso;
  * runuser/setsid/mysql/saslpasswd2/postconf/systemctl son stubs.
  *
  * Ejecutar: php tests/backupengine_fixes_test.php
- * Opcional: BACKUPENGINE=/path/to/backupengine, EMAIL_LIB_DIR=/path/to/libs/email
+ * Opcional: BACKUPENGINE=/ruta/a/backupengine, EMAIL_LIB_DIR=/ruta/a/libs/email
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
  * vive en un directorio privado bajo el directorio temporal del sistema; se
  * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
@@ -259,7 +259,7 @@ putenv('PATH='.$stubDir.':'.getenv('PATH'));
 ob_start();
 require_once $ENGINE;
 ob_end_clean();
-// Platform layer (T14.1) from the sibling checkout ../tlania-config_helpers (mail units and paths)
+// Capa de plataforma del checkout hermano ../tlania-config_helpers (unidades y rutas de correo)
 require_once __DIR__.'/platform_fixture.php';
 tp_load('debian13');
 
@@ -273,7 +273,7 @@ $GLOBALS['mysqlSchemata'] = array('mysql', 'asterisk');
 $dummy = array();
 
 /* ------------------------------------------------------------------------ */
-/* 1. NEW-1: postrestore_mysql_db nunca crea root@'%'                    */
+/* 1. postrestore_mysql_db nunca crea root@'%'                    */
 /* ------------------------------------------------------------------------ */
 $keys = "$SCRATCH/tlania.conf";
 file_put_contents($keys, "mysqlrootpwd=R00t pa\$\$\namiadminpwd=ami'pw\n");
@@ -302,7 +302,7 @@ run_quiet(function () use (&$dummy) { return postrestore_mysql_db('system/mysql_
 check(strpos(implode("\n", $fake->log), 'DROP USER') === FALSE, "a root@'%' with another password is kept (admin-created)");
 
 /* ------------------------------------------------------------------------ */
-/* 2. N111: esquema mysql restaurado mediante una base de datos temporal                */
+/* 2. esquema mysql restaurado mediante una base de datos temporal                */
 /* ------------------------------------------------------------------------ */
 check(function_exists('be_mysql_account_plan'), 'backupengine exposes be_mysql_account_plan()');
 if (function_exists('be_mysql_account_plan')) {
@@ -497,7 +497,7 @@ if (function_exists('be_mysql_account_plan')) {
 $GLOBALS['rootconn'] = NULL;
 
 /* ------------------------------------------------------------------------ */
-/* N115: --tmpdir solo acepta el directorio de backups                      */
+/* --tmpdir solo acepta el directorio de backups                      */
 /* ------------------------------------------------------------------------ */
 $bdir = "$SCRATCH/backup";
 mkdir($bdir, 0755);
@@ -516,7 +516,7 @@ check(run_quiet(function () use ($opt, $SCRATCH) { validateOptions($opt("$SCRATC
     '--tmpdir refuses symlinks and .. aliases of the backup directory');
 
 /* ------------------------------------------------------------------------ */
-/* N118: límites de número de miembros y de espacio libre                      */
+/* límites de número de miembros y de espacio libre                      */
 /* ------------------------------------------------------------------------ */
 $files = array();
 for ($i = 0; $i < 5; $i++) $files["d/f$i"] = str_repeat('x', 1000);
@@ -538,7 +538,7 @@ check(is_array($r) && count($r) == 5 && is_file("$stage/d/f4"), 'an archive with
 unset($GLOBALS['BE_RESTORE_MAX_MEMBERS'], $GLOBALS['BE_RESTORE_MIN_FREE']);
 
 /* ------------------------------------------------------------------------ */
-/* N120: em_db restaurada sin em_mailbox conserva los buzones activos      */
+/* em_db restaurada sin em_mailbox conserva los buzones activos      */
 /* ------------------------------------------------------------------------ */
 $LIBDIR = "$SCRATCH/libs/email";
 mkdir($LIBDIR, 0755, TRUE);
@@ -644,11 +644,11 @@ $db = NULL;
 check($ok === TRUE && $m === md5('frombackup'), 'without current credentials the restored admin row is kept as is', $m);
 check(strpos($beSrc, "'issabel456'") === FALSE, 'no fixed default admin password in backupengine');
 
-// ---- T18.5 follow-up: a GUI restore of acl.db keeps XMPP working -----------------------------
-// The restored acl.db is written as asterisk:asterisk, so Prosody (group prosody, mod_auth_tlania)
-// lost read access until the next prosodygroup run. The menus/permissions post-restore runs the
-// prosodygroup root helper of tlania-prosody-auth when it is installed (backupengine runs as root
-// through tlania-helper, like faxconfig --refresh). Secrets stay 0640 after a restore (T18.6 F6).
+// ---- una restauración de acl.db desde la GUI mantiene funcionando XMPP -----------------------------
+// El acl.db restaurado se escribe como asterisk:asterisk, por lo que Prosody (grupo prosody, mod_auth_tlania)
+// perdía el acceso de lectura hasta la siguiente ejecución de prosodygroup. El post-restore de menús/permisos ejecuta el
+// auxiliar de root prosodygroup de tlania-prosody-auth cuando está instalado (backupengine se ejecuta como root
+// mediante tlania-helper, como faxconfig --refresh). Los secretos quedan en 0640 tras una restauración.
 $mp = $BACKUP_PLAN['otros']['menus_permissions']['components'];
 $aclPerm = $emailPerm = NULL;
 foreach ($mp as $c) if ($c['path'] === '/var/www/db/acl.db') $aclPerm = $c['restoreperm'];

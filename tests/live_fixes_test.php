@@ -21,8 +21,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Pruebas de regresión de los fallos de la ejecución en vivo de EL10 (odd/tasks
- * system-el10.md, L7): backups subidos restaurables y eliminables desde la
+ * Pruebas de regresión de los fallos de la ejecución en vivo de EL10: backups subidos
+ * restaurables y eliminables desde la
  * GUI, configuración de backup_restore cargada por restore.php, backup automático
  * desactivado sin dejar un archivo cron vacío, componentes opcionales (DAHDI,
  * faxes, tftpboot, FOP, spool IMAP) omitidos al respaldar y restaurar, y el
@@ -117,7 +117,7 @@ if ($hasUploadName) {
         && !backup_restore_is_managed_name('tlaniabackup-20240101010101-ab.tar;id'),
         'delete validation refuses unmanaged and hostile names');
 }
-// Decisión L11: los backups nuevos se llaman tlaniabackup-*; restaurar acepta también
+// Los backups nuevos se llaman tlaniabackup-*; restaurar acepta también
 // los issabelbackup-* de Issabel 5 (mismo formato de backupengine)
 $hasEngineName = function_exists('backup_restore_is_engine_name') && function_exists('backup_restore_is_restorable_name');
 check($hasEngineName, 'backup_restore: engine/restorable backup name helpers exist');
@@ -173,8 +173,8 @@ $ME = posix_getpwuid(posix_geteuid())['name'];
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 
-/* --autobackup: Debian cron (run-parts naming) ignores /etc/cron.d names with a dot, so the
- * default file name must match ^[A-Za-z0-9_-]+$ or automatic backups never run */
+/* --autobackup: el cron de Debian (nomenclatura de run-parts) ignora los nombres de /etc/cron.d con punto, por lo que el
+ * nombre de archivo predeterminado debe cumplir ^[A-Za-z0-9_-]+$ o los respaldos automáticos nunca se ejecutan */
 $defaultCron = be_autobackup_cron_file();
 check(dirname($defaultCron) === '/etc/cron.d' && preg_match('/^[A-Za-z0-9_-]+$/D', basename($defaultCron)) === 1,
     "autobackup default cron file has a run-parts valid name ($defaultCron)");
@@ -184,7 +184,7 @@ mkdir("$SCRATCH/cron.d");
 $cron = "$SCRATCH/cron.d/".basename($defaultCron);
 $legacyCron = "$SCRATCH/cron.d/automatic_backup.cron";
 $GLOBALS['BE_AUTOBACKUP_CRON'] = $cron;
-/* the dotted file of an older release is migrated (removed) when the schedule is written */
+/* el archivo con punto de una versión anterior se migra (se elimina) cuando se escribe el horario */
 file_put_contents($legacyCron, "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n");
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'weekly')), array()));
 check($r === TRUE && !file_exists($legacyCron) && @file_get_contents($cron) === "59 23 * * 7 root /usr/share/tlania/privileged/backupengine --automatic\n",
@@ -192,7 +192,7 @@ check($r === TRUE && !file_exists($legacyCron) && @file_get_contents($cron) === 
 file_put_contents($legacyCron, "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic\n");
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
 check($r === TRUE && !file_exists($legacyCron) && !file_exists($cron), 'autobackup off also removes the legacy dotted cron file');
-/* a link under the legacy name is removed, never followed */
+/* un enlace con el nombre heredado se elimina, nunca se sigue */
 file_put_contents("$SCRATCH/victim", "keep\n");
 symlink("$SCRATCH/victim", $legacyCron);
 $r = action_runAutoBackupAdmin(array(array(array('--autobackup', 'off')), array()));
@@ -213,8 +213,8 @@ mkdir("$live/etc/asterisk", 0755, TRUE);
 file_put_contents("$live/etc/asterisk/extensions.conf", "[default]\n");
 mkdir("$live/var/www/html/admin/modules", 0755, TRUE);
 mkdir("$live/var/www/backup", 0755, TRUE);
-// the plan paths marked 'platform' (mail, TFTP) come from the layer: Debian 13 data of the
-// sibling checkout ../tlania-config_helpers, resolved before the entries are relocated
+// las rutas del plan marcadas 'platform' (correo, TFTP) provienen de la capa: datos de Debian 13 del
+// checkout hermano ../tlania-config_helpers, resueltos antes de reubicar las entradas
 require_once __DIR__.'/platform_fixture.php';
 tp_load('debian13');
 be_plan_platform();
@@ -313,7 +313,7 @@ check($r === TRUE && @file_get_contents("$live/var/www/html/admin/modules/fw_fop
     'refused email component is skipped with a warning: the other components restore and the restore succeeds');
 check(count(glob("$SCRATCH/workbase/restore.*")) == 0, 'restore working tree removed after a partly refused restore');
 
-/* Aborted restore (invalid manifest): working tree removed */
+/* Restauración abortada (manifiesto no válido): árbol de trabajo eliminado */
 file_put_contents("$stage/a_options.xml", 'not xml');
 exec('tar -C '.escapeshellarg("$SCRATCH/mk").' -cf '.escapeshellarg("$outDir/tlaniabackup-20260101010104-ab.tar").' backup');
 $r = run_engine('action_runRestore', array(array('--backupfile', 'tlaniabackup-20260101010104-ab.tar'),

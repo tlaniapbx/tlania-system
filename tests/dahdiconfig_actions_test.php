@@ -21,17 +21,17 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * FX-110: /etc/dahdi, /etc/wanpipe and /etc/modprobe.d/dahdi.conf are root's (root sources
- * /etc/dahdi/init.conf from udev and modprobe reads /etc/dahdi/modules), so the DAHDI page of
- * tlaniaPBX changes them through this root helper instead of writing them as the web user.
- * Every value comes from the web user and is untrusted: module names must match ^[a-z0-9_]+$
- * and be known DAHDI module names (the built-in list or a name already in the root-owned
- * /etc/dahdi/modules), option keys and values carry no shell or modprobe syntax, and the
- * caller never names a path. A refused request leaves every file as it was.
+ * /etc/dahdi, /etc/wanpipe y /etc/modprobe.d/dahdi.conf son de root (root carga con source /etc/dahdi/init.conf desde udev y
+ * modprobe lee /etc/dahdi/modules), por lo que la página DAHDI de tlaniaPBX los cambia mediante este auxiliar
+ * de root en lugar de escribirlos como el usuario web.
+ * Todo valor proviene del usuario web y no es confiable: los nombres de módulo deben coincidir con ^[a-z0-9_]+$
+ * y ser nombres de módulo DAHDI conocidos (la lista integrada o un nombre ya presente en el
+ * /etc/dahdi/modules propiedad de root), las claves y los valores de opciones no llevan sintaxis de shell ni de modprobe, y quien
+ * llama nunca nombra una ruta. Una solicitud rechazada deja todos los archivos como estaban.
  *
- * The helper is loaded with TLANIA_HELPER_NO_MAIN and every path constant pointing into a
- * temporary directory; dahdiconfig_main() is called with an argv as the CLI would.
- * Usage: php tests/dahdiconfig_actions_test.php   (exit 1 on any FAIL)
+ * El auxiliar se carga con TLANIA_HELPER_NO_MAIN y con cada constante de ruta apuntando a un
+ * directorio temporal; dahdiconfig_main() se invoca con un argv como lo haría la CLI.
+ * Uso: php tests/dahdiconfig_actions_test.php   (termina con 1 ante cualquier FAIL)
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -59,18 +59,18 @@ define('DAHDI_MODULES_CONF', "$T/dahdi/modules");
 define('DAHDI_MODPROBE_CONF', "$T/modprobe.d/dahdi.conf");
 define('WANPIPE_GLOBAL_CONF', "$T/wanpipe/global.conf");
 define('DAHDI_GENCONF', "$T/bin/dahdi_genconf");
-// a directory name a shell would split: the helper must run dahdi_cfg as an argv, never a command line
+// un nombre de directorio que una shell dividiría: el auxiliar debe ejecutar dahdi_cfg como argv, nunca como línea de comandos
 define('DAHDI_CFG', "$T/bin dir;x/dahdi_cfg");
 define('DAHDI_WEB_USER', $me['name']);
-// the directories and files of the test are owned by this user: it plays root's part
+// los directorios y archivos de la prueba pertenecen a este usuario: hace el papel de root
 define('DAHDI_ROOT_UID', posix_geteuid());
 $helper = dirname(__DIR__).'/setup/usr/share/tlania/privileged/dahdiconfig';
-// the helper starts with a #! line: include it without that line
+// el auxiliar empieza con una línea #!: se incluye sin esa línea
 $code = preg_replace('/^#![^\n]*\n/', '', file_get_contents($helper));
 file_put_contents("$T/dahdiconfig.php", $code);
 require "$T/dahdiconfig.php";
 
-// run an action as the CLI would: the exit status, and what it printed on stderr is not checked
+// ejecuta una acción como lo haría la CLI: el estado de salida; lo que imprimió en stderr no se comprueba
 function run_action(array $args)
 {
     ob_start();
@@ -79,8 +79,8 @@ function run_action(array $args)
     return $r;
 }
 
-/* the same action in a child process that expects another uid as root's (the test cannot create
- * files owned by another user when it does not run as root); mode "known" prints the known names */
+/* la misma acción en un proceso hijo que espera otro uid como el de root (la prueba no puede crear
+ * archivos de otro usuario cuando no se ejecuta como root); el modo "known" imprime los nombres conocidos */
 $other_uid = posix_geteuid() === 0 ? 65534 : 0;
 $consts = '';
 foreach (array('DAHDI_HW_DB', 'DAHDI_SYSTEM_CONF', 'DAHDI_MODULES_CONF', 'DAHDI_MODPROBE_CONF',
@@ -154,14 +154,14 @@ ok(preg_match('/^wct4xxp$/m', $reset) === 1 && preg_match('/^#opvxd115$/m', $res
     && strpos($reset, 'wcopenpci') === FALSE, '--reset writes the built-in stock list');
 ok(run_action(array('--write-modules', '--reset', 'sys:wctdm:1')) !== 0, '--reset takes no entries');
 
-// a link at the target is replaced, never followed
+// un enlace en el destino se reemplaza, nunca se sigue
 file_put_contents("$T/victim", "untouched\n");
 unlink(DAHDI_MODULES_CONF);
 symlink("$T/victim", DAHDI_MODULES_CONF);
 ok(run_action(array('--write-modules', '--reset')) === 0 && !is_link(DAHDI_MODULES_CONF)
     && file_get_contents("$T/victim") === "untouched\n", 'modules: a link at the target is replaced, its target untouched');
 
-/* ---------- --write-modules: every module line of a block, nothing dropped silently ---------- */
+/* ---------- --write-modules: cada línea de módulo de un bloque, sin descartar nada en silencio ---------- */
 file_put_contents(DAHDI_MODULES_CONF, "# Xorcom Astribank\nxpp\nxpp_usb\n\n# Digium TDM400P\nwctdm   # the old card\n\n"
     ."# spare\n#wcfxo # in the drawer\n");
 chmod(DAHDI_MODULES_CONF, 0644);
@@ -186,7 +186,7 @@ foreach (array(array('--write-modules', 'ud:wctdm:1', '--reset'), array('--reset
         'modules: refused '.json_encode($bad).', file unchanged');
 }
 
-// known names: only active lines of a root-owned, not group/other writable modules file
+// nombres conocidos: solo las líneas activas de un archivo modules propiedad de root, sin escritura de grupo/otros
 file_put_contents(DAHDI_MODULES_CONF, "#mycommented_drv\nmyactive_drv # local\n");
 ok(in_array('myactive_drv', dahdi_known_modules(), TRUE), 'known: an active line with a trailing comment is known');
 ok(!in_array('mycommented_drv', dahdi_known_modules(), TRUE), 'known: a commented line (#name) is not known');
@@ -197,7 +197,7 @@ list($rc, $kn) = run_child($other_uid, 'known');
 ok($rc === 0 && in_array('wctdm', explode(' ', $kn), TRUE) && !in_array('myactive_drv', explode(' ', $kn), TRUE),
     'known: a modules file not owned by root is not read (built-in names still known)');
 
-// the target directory must be root's and not group/other writable; never a link
+// el directorio destino debe ser de root y sin escritura de grupo/otros; nunca un enlace
 $before = file_get_contents(DAHDI_MODULES_CONF);
 list($rc) = run_child($other_uid, 'run', array('--write-modules', '--reset'));
 ok($rc !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before, 'modules: a directory owned by another uid is refused');
@@ -214,9 +214,9 @@ ok(run_action(array('--write-modules', '--reset')) !== 0 && file_get_contents("$
 unlink("$T/dahdi");
 rename("$T/dahdi.real", "$T/dahdi");
 
-/* ---------- --write-modules reads /etc/dahdi/modules only when it is root's (F1) ---------- */
-// a modules file root does not own (or group/other writable, a link, not a regular file) is never
-// read: its text would be "laundered" into a root 0644 file and its names become known
+/* ---------- --write-modules lee /etc/dahdi/modules solo cuando es de root ---------- */
+// un archivo modules que root no posee (o con escritura de grupo/otros, un enlace, un archivo no regular) nunca se
+// lee: su texto se "lavaría" en un archivo 0644 de root y sus nombres pasarían a ser conocidos
 $web = "# web junk\nlaunder_drv\n\n# Digium TDM400P\nwctdm\n";
 file_put_contents(DAHDI_MODULES_CONF, $web);
 chmod(DAHDI_MODULES_CONF, 0664);
@@ -229,7 +229,7 @@ chmod(DAHDI_MODULES_CONF, 0664);
 list($rc, , $err) = run_child(posix_geteuid(), 'run', array('--write-modules', 'sys:wctdm:1'));
 ok($rc !== 0 && strpos($err, 'chown root:root') !== FALSE && strpos($err, 'postinst') !== FALSE,
     'F1: the refusal tells the admin to run the postinst / chown root:root');
-// P3: the file of another user (asterisk on an upgraded system); the directory is root's
+// el archivo de otro usuario (asterisk en un sistema actualizado); el directorio es de root
 if (posix_geteuid() === 0) {
     chmod(DAHDI_MODULES_CONF, 0644);
     chown(DAHDI_MODULES_CONF, 65534);
@@ -237,7 +237,7 @@ if (posix_geteuid() === 0) {
         && fileowner(DAHDI_MODULES_CONF) === 65534, 'F1/P3: a modules file owned by another uid is refused, file unchanged');
     chown(DAHDI_MODULES_CONF, 0);
 } else {
-    // as a plain user the test cannot own a file as someone else: the child expects another uid as root
+    // como usuario normal la prueba no puede poseer un archivo como otro usuario: el proceso hijo espera otro uid como el de root
     chmod(DAHDI_MODULES_CONF, 0644);
     list($rc) = run_child($other_uid, 'run', array('--write-modules', 'sys:wctdm:1'));
     ok($rc !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $web, 'F1/P3: a modules file owned by another uid is refused, file unchanged');
@@ -257,7 +257,7 @@ ok(run_action(array('--write-modules', 'ud:wctdm:1')) === 0
     && strpos(file_get_contents(DAHDI_MODULES_CONF), "# UserDefined\nwctdm\n") !== FALSE,
     'F1: a missing modules file is written from the request');
 
-/* ---------- --write-modules: commented local modules, "name#c", duplicates (F2, F4, F5) ---------- */
+/* ---------- --write-modules: módulos locales comentados, "nombre#c", duplicados ---------- */
 $local = "# local card\n#mylocal\n\n# notes\n#todo\n\n# Digium TE4\nwct4xxp#legacy\n\n# active local\nmyact\n";
 file_put_contents(DAHDI_MODULES_CONF, $local);
 chmod(DAHDI_MODULES_CONF, 0644);
@@ -295,7 +295,7 @@ foreach (array("sys:ownmod:1\n" => 'trailing newline', "sys:ownmod:0\n" => 'trai
 }
 ok(run_action(array('--write-modules=x')) !== 0 && file_get_contents(DAHDI_MODULES_CONF) === $before,
     'probe: --write-modules=x is refused, file unchanged');
-// CR and NUL bytes in root's comments are passed through byte for byte
+// los bytes CR y NUL en los comentarios de root se transmiten byte por byte
 $raw = "# vendor\rnote\0x\nwctdm # a\rb\0c\n\n# tail\r\n";
 file_put_contents(DAHDI_MODULES_CONF, $raw);
 $r = run_action(array('--write-modules', 'sys:wctdm:0'));
@@ -348,7 +348,7 @@ foreach (array(array('yes', 'X1'), array('yes'), array('maybe', 'T1'), array('no
 
 /* ---------- --genconf ---------- */
 ok(run_action(array('--genconf')) !== 0, 'genconf: dahdi_genconf missing -> failure');
-// stand-in dahdi_genconf: like the real one, writes a temporary file and renames it into place
+// dahdi_genconf sustituto: como el real, escribe un archivo temporal y lo renombra a su lugar
 file_put_contents(DAHDI_GENCONF, "#!/bin/sh\n[ \"\$1\" = system ] || exit 3\n"
     ."printf 'span=1,1,0,esf,b8zs\\n' > ".escapeshellarg(DAHDI_SYSTEM_CONF.'.tmp')." && mv "
     .escapeshellarg(DAHDI_SYSTEM_CONF.'.tmp').' '.escapeshellarg(DAHDI_SYSTEM_CONF)."\n");
@@ -360,15 +360,15 @@ ok(run_action(array('--genconf', 'extra')) !== 0, 'genconf: takes no arguments')
 ok(run_action(array('--genconf=x')) !== 0, 'genconf: --genconf=x is refused');
 file_put_contents(DAHDI_GENCONF, "#!/bin/sh\nexit 1\n");
 ok(run_action(array('--genconf')) !== 0, 'genconf: a dahdi_genconf failure is reported');
-// a link planted at system.conf is never chowned
+// un enlace plantado en system.conf nunca recibe chown
 file_put_contents(DAHDI_GENCONF, "#!/bin/sh\nexit 0\n");
 unlink(DAHDI_SYSTEM_CONF);
 symlink("$T/victim", DAHDI_SYSTEM_CONF);
 ok(run_action(array('--genconf')) !== 0, 'genconf: system.conf being a link is refused (never chowned)');
 
-/* ---------- --cfg: dahdi_cfg as root, fixed arguments (FX-110) ---------- */
-// the page used to exec /usr/sbin/dahdi_cfg as the web user, which fails silently when
-// /dev/dahdi/ctl is not writable by it; the helper runs it with fixed arguments only
+/* ---------- --cfg: dahdi_cfg como root, argumentos fijos ---------- */
+// la página ejecutaba /usr/sbin/dahdi_cfg como el usuario web, lo que falla en silencio cuando
+// /dev/dahdi/ctl no es escribible por él; el auxiliar lo ejecuta solo con argumentos fijos
 unlink(DAHDI_SYSTEM_CONF);
 file_put_contents(DAHDI_SYSTEM_CONF, "span=1,1,0,esf,b8zs\n");
 $cfglog = "$T/cfg.argv";
@@ -377,7 +377,7 @@ $cfgrc = "$T/cfg.rc";
 list($rc, $o, $e) = run_child(posix_geteuid(), 'run', array('--cfg'));
 ok($rc !== 0 && !file_exists($cfglog) && strpos($e, 'dahdi_cfg is not installed') !== FALSE,
     'cfg: dahdi_cfg missing -> failure with a message');
-// stand-in dahdi_cfg: records its argv (one per line) and exits with the code in cfg.rc
+// dahdi_cfg sustituto: registra su argv (uno por línea) y termina con el código de cfg.rc
 file_put_contents(DAHDI_CFG, "#!/bin/sh\n: > ".escapeshellarg($cfglog)."\nfor a in \"\$@\"; do printf '%s\\n' \"\$a\" >> "
     .escapeshellarg($cfglog)."; done\nrc=\$(cat ".escapeshellarg($cfgrc).")\n"
     ."[ \"\$rc\" = 0 ] || echo \"DAHDI_SPANCONFIG failed on span 1: No such device or address (6)\" >&2\nexit \$rc\n");
@@ -402,7 +402,7 @@ foreach (array(array('--cfg', 'extra'), array('--cfg', '-c', '/etc/shadow'), arr
     list($rc) = run_child(posix_geteuid(), 'run', $bad);
     ok($rc !== 0 && !file_exists($cfglog), 'cfg: refused '.json_encode($bad).', dahdi_cfg not run');
 }
-// the root-owned /etc/dahdi and a regular system.conf are required (it is the web user's file by design)
+// se requieren /etc/dahdi propiedad de root y un system.conf regular (es el archivo del usuario web por diseño)
 @unlink($cfglog);
 list($rc) = run_child($other_uid, 'run', array('--cfg'));
 ok($rc !== 0 && !file_exists($cfglog), 'cfg: /etc/dahdi owned by another uid -> refused, dahdi_cfg not run');

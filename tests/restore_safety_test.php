@@ -22,7 +22,7 @@
  */
 /*
  * Pruebas de seguridad de la restauración del helper privilegiado backupengine (corrección diferida
- * "backupengine --restore as root", spec S6).
+ * "backupengine --restore como root").
  *
  * Los backups manipulados (recorrido de rutas, miembros absolutos, miembros de enlace simbólico/enlace duro/dispositivo,
  * modos setuid, enlaces simbólicos plantados en el árbol activo) deben rechazarse
@@ -31,7 +31,7 @@
  * el usuario actual y registrar su argv.
  *
  * Ejecutar: php tests/restore_safety_test.php
- * Opcional: BACKUPENGINE=/path/to/backupengine para probar otra copia.
+ * Opcional: BACKUPENGINE=/ruta/a/backupengine para probar otra copia.
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal
  * vive en un directorio privado bajo el directorio temporal del sistema; se
  * elimina si tiene éxito y se conserva (se imprime la ruta) si falla.
@@ -397,7 +397,7 @@ make_backup("$outDir/db2.tar", array('db_comp'), array('asterisk_mysql.tgz' => t
 $r = run_restore('db2.tar', 'db_comp');
 check($r === FALSE && !is_file("$mysqlLog.stdin"), 'database tarball with unexpected members is refused');
 
-// ownership rules
+// reglas de propiedad
 reset_live();
 make_backup("$outDir/good2.tar", array('dir_comp', 'root_comp', 'mail_comp'), array(
     'conf.tgz' => tgz(array(array('conf/a.conf', 'f', "restored\n"))),

@@ -18,22 +18,22 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Root half of tests/backup_privesc_test.php: the attacks on the root helper backupengine, as
-# the web user asterisk would run them through sudo tlania-helper, against the real plan paths.
+# Mitad de root de tests/backup_privesc_test.php: los ataques al auxiliar de root backupengine, tal como
+# los ejecutaría el usuario web asterisk mediante sudo tlania-helper, contra las rutas reales del plan de respaldo.
 #
-#  1. Arbitrary root file read: asterisk plants /var/www/db/calendar.db -> a root-only file, or
-#     replaces /var/lib/asterisk/sounds with a symlink to a root-only directory, and asks for a
-#     backup: the root-only content must not reach the tarball (which is asterisk:asterisk 0640).
-#  2. Root code execution: asterisk writes a crafted backup into /var/www/backup whose
-#     etc.dahdi.tgz carries an init.conf with commands; the restore of as_dahdi must not install
-#     it (the DAHDI init scripts source it as root). Valid files still restore, root-owned and
-#     never executable.
-#  3. A legitimate backup and restore round trip of calendar_db and as_dahdi still works.
+#  1. Lectura arbitraria de archivos de root: asterisk planta /var/www/db/calendar.db -> un archivo exclusivo de root, o
+#     reemplaza /var/lib/asterisk/sounds por un enlace simbólico a un directorio exclusivo de root, y pide un
+#     respaldo: el contenido exclusivo de root no debe llegar al tarball (que es asterisk:asterisk 0640).
+#  2. Ejecución de código como root: asterisk escribe en /var/www/backup un respaldo manipulado cuyo
+#     etc.dahdi.tgz trae un init.conf con comandos; la restauración de as_dahdi no debe instalarlo
+#     (los scripts de init de DAHDI lo cargan con source como root). Los archivos válidos sí se restauran, propiedad de root y
+#     nunca ejecutables.
+#  3. Un ciclo legítimo de respaldo y restauración de calendar_db y as_dahdi sigue funcionando.
 #
-# It changes /etc/dahdi, /var/www/db, /var/www/backup and /var/lib/asterisk, so it runs only as
-# root inside a container (/.dockerenv or /run/.containerenv) and prints SKIP otherwise.
-# Needs the platform layer (/usr/share/tlania/libs/TlaniaPlatform.class.php, tlania-config-helpers),
-# php-cli with Console_Getopt (php-pear) and runuser. BACKUPENGINE=/path tests another copy.
+# Cambia /etc/dahdi, /var/www/db, /var/www/backup y /var/lib/asterisk, por lo que se ejecuta solo como
+# root dentro de un contenedor (/.dockerenv o /run/.containerenv) e imprime SKIP en caso contrario.
+# Requiere la capa de plataforma (/usr/share/tlania/libs/TlaniaPlatform.class.php, tlania-config-helpers),
+# php-cli con Console_Getopt (php-pear) y runuser. BACKUPENGINE=/ruta prueba otra copia.
 set -u
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 SRC=${BACKUPENGINE:-$REPO/setup/usr/share/tlania/privileged/backupengine}
@@ -46,16 +46,16 @@ if [ ! -f /usr/share/tlania/libs/TlaniaPlatform.class.php ]; then
 fi
 
 fail=0
-check() { # check "label" command...
+check() { # check "etiqueta" comando...
     local label=$1; shift
     if "$@"; then echo "PASS: $label"; else echo "FAIL: $label"; fail=$((fail + 1)); fi
 }
 
-# the helper as installed: a root-owned copy the asterisk restore workers can read
+# el auxiliar tal como se instala: una copia propiedad de root que pueden leer los procesos de restauración de asterisk
 T=$(mktemp -d); chmod 755 "$T"
 install -m 0755 "$SRC" "$T/backupengine"
 HELPER="$T/backupengine"
-# append mode: the helper and its children write the same log without overwriting each other
+# modo append: el auxiliar y sus procesos hijos escriben en el mismo registro sin sobrescribirse entre sí
 be() { : > "$T/out.log"; php "$HELPER" "$@" >>"$T/out.log" 2>&1; }
 as_ast() { runuser -u asterisk -- "$@"; }
 
@@ -67,7 +67,7 @@ install -d -m 0700 /root/tlania-privesc/custom
 echo "SECRET-DIR" > /root/tlania-privesc/custom/x.wav
 
 lacks() { [[ "$1" != *"$2"* ]]; }
-# all regular-file bytes of a backup tarball, extracted by asterisk (inner archives too)
+# todos los bytes de archivos regulares de un tarball de respaldo, extraídos por asterisk (incluidos los archivos internos)
 backup_text() {
     local x; x=$(as_ast mktemp -d)
     as_ast tar -C "$x" -xf "$1" 2>/dev/null
@@ -76,7 +76,7 @@ backup_text() {
     rm -rf "$x"
 }
 
-# ---- 1. arbitrary root file read through a backup ------------------------------------------
+# ---- 1. lectura arbitraria de archivos de root mediante un respaldo ------------------------------------------
 rm -f /var/www/db/calendar.db /var/www/backup/*.tar
 as_ast ln -s $SECRET /var/www/db/calendar.db
 be --backup --backupfile poc.tar --tmpdir /var/www/backup --components calendar_db
@@ -92,9 +92,9 @@ txt=$(backup_text /var/www/backup/poc2.tar)
 check "backup: symlinked /var/lib/asterisk/sounds -> root-only directory is not followed" lacks "$txt" SECRET-DIR
 rm -f /var/lib/asterisk/sounds
 
-# race: while as_sounds is backed up, asterisk keeps exchanging its own /var/lib/asterisk/sounds
-# with a symlink to a root-only tree that has the same custom/ child (renameat2 RENAME_EXCHANGE),
-# trying to hit the window between the helper entering the directory and tar starting in it
+# carrera: mientras se respalda as_sounds, asterisk intercambia continuamente su propio /var/lib/asterisk/sounds
+# con un enlace simbólico a un árbol exclusivo de root que tiene el mismo hijo custom/ (renameat2 RENAME_EXCHANGE),
+# intentando acertar en la ventana entre que el auxiliar entra al directorio y tar empieza en él
 RACE_ATTEMPTS=${RACE_ATTEMPTS:-300}
 rm -rf /var/lib/asterisk/sounds /var/lib/asterisk/sounds.x
 as_ast mkdir -p /var/lib/asterisk/sounds/custom
@@ -126,7 +126,7 @@ check "backup race: exchanging the asterisk-owned parent never puts root-only co
 check "backup race: backups still made during the race hold the real tree" test "$legit" -gt 0
 rm -rf /var/lib/asterisk/sounds /var/lib/asterisk/sounds.x /var/www/backup/race.tar
 
-# ---- 3a. legitimate calendar_db round trip ---------------------------------------------------
+# ---- 3a. ciclo legítimo de calendar_db -------------------------------------------------
 rm -f /var/www/db/calendar.db
 as_ast sh -c 'echo CALENDAR-DATA > /var/www/db/calendar.db'
 be --backup --backupfile good.tar --tmpdir /var/www/backup --components calendar_db
@@ -139,13 +139,13 @@ be --restore --backupfile good.tar --tmpdir /var/www/backup --components calenda
 check "restore: calendar_db round-trips (content, owner asterisk)" \
     test "$(cat /var/www/db/calendar.db) $(stat -c %U /var/www/db/calendar.db)" = "CALENDAR-DATA asterisk"
 
-# ---- 2. root code execution through a crafted /etc/dahdi restore -------------------------------
+# ---- 2. ejecución de código como root mediante una restauración manipulada de /etc/dahdi -------------------------------
 dahdi_existed=0; [ -d /etc/dahdi ] && dahdi_existed=1 && cp -a /etc/dahdi "$T/dahdi.orig"
 mkdir -p /etc/dahdi; chmod 755 /etc/dahdi
 echo 'original' > /etc/dahdi/init.conf
 echo 'wctdm24xxp' > /etc/dahdi/modules
 rm -f /tmp/PWNED-by-dahdi-init
-craft() { # craft NAME MODE init.conf-content modules-content (as asterisk)
+craft() { # craft NOMBRE MODO contenido-init.conf contenido-modules (como asterisk)
     as_ast bash -c '
         set -e; d=$(mktemp -d); mkdir -p "$d/backup" "$d/x/dahdi"
         printf "<raiz><options id=\"asterisk\"><option>as_dahdi</option></options></raiz>" > "$d/backup/a_options.xml"
@@ -176,14 +176,14 @@ check "restore: a valid init.conf restores" \
 check "restore: restored root files are root:root and never executable (0644)" \
     test "$(stat -c '%U:%G %a' /etc/dahdi/init.conf)" = "root:root 644"
 
-# ---- 3b. legitimate as_dahdi round trip --------------------------------------------------------
+# ---- 3b. ciclo legítimo de as_dahdi --------------------------------------------------------
 be --backup --backupfile dahdi.tar --tmpdir /var/www/backup --components as_dahdi
 echo 'XPP_SYNC=changed' > /etc/dahdi/init.conf
 be --restore --backupfile dahdi.tar --tmpdir /var/www/backup --components as_dahdi
 check "as_dahdi backup and restore round-trip" \
     test "$(cat /etc/dahdi/init.conf)" = $'# stock\nXPP_SYNC=auto\nDAHDI_UNLOAD_MODULES="dahdi echo"'
 
-# ---- cleanup -----------------------------------------------------------------------------------
+# ---- limpieza -----------------------------------------------------------------------------------
 rm -rf /etc/dahdi
 [ "$dahdi_existed" = 1 ] && cp -a "$T/dahdi.orig" /etc/dahdi
 rm -rf /root/tlania-privesc $SECRET /var/www/backup/*.tar /var/www/db/calendar.db
