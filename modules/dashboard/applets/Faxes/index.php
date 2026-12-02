@@ -44,7 +44,7 @@ class Applet_Faxes extends Applet_ReportForExtension
     {
         global $arrConf;
 
-        // El módulo de fax puede no estar instalado (D7)
+        // El módulo de fax puede no estar instalado
         $sDBFile = "{$arrConf['tlania_dbdir']}/fax.db";
         if (!file_exists($sDBFile)) {
             $respuesta['status'] = 'error';

@@ -4,8 +4,8 @@ $(document).ready(function() {
         changeYear: true,
         dateFormat:'dd M yy'
     });
-    // Only a changed date or time sets the clock (and turns NTP off); a
-    // timezone-only change keeps NTP synchronization.
+    // Solo un cambio de fecha u hora ajusta el reloj (y desactiva NTP); un
+    // cambio solo de zona horaria mantiene la sincronización NTP.
     $("#datepicker, select[name^='ServerDate_']").on('change', function() {
         $('#configurar_hora').val('1');
     });

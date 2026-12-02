@@ -21,12 +21,12 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Minimal IMAP client of the dashboard applets (System, Emails). php-imap is not packaged by
- * Debian 13 (and left PHP core in 8.4), so the applets speak IMAP over a plain socket instead,
- * in the style of the email_admin cyradm client: LOGIN, STATUS, GETQUOTAROOT, EXAMINE, SEARCH,
- * FETCH of three header fields and LOGOUT, nothing else. Every failure (connection refused,
- * bad password, a reply that is not IMAP) is a FALSE/NULL result with the reason in $error;
- * nothing is thrown and no PHP warning is raised.
+ * Cliente IMAP mínimo de los applets del dashboard (System, Emails). php-imap no está empaquetado en
+ * Debian 13 (y salió del núcleo de PHP en la 8.4), por lo que los applets hablan IMAP sobre un socket
+ * simple, al estilo del cliente cyradm de email_admin: LOGIN, STATUS, GETQUOTAROOT, EXAMINE, SEARCH,
+ * FETCH de tres campos de cabecera y LOGOUT, nada más. Cualquier falla (conexión rechazada,
+ * contraseña incorrecta, una respuesta que no es IMAP) produce un resultado FALSE/NULL con el motivo en $error;
+ * no se lanza ninguna excepción ni se genera ninguna advertencia de PHP.
  */
 class DashboardImap
 {
@@ -38,9 +38,9 @@ class DashboardImap
     private $tagSeq = 0;
 
     /**
-     * @param string $endpoint  stream_socket_client() address (the local Cyrus server by default,
-     *                          plain IMAP on localhost as the applets always used)
-     * @param int    $timeout   seconds for the connection and for each read
+     * @param string $endpoint  dirección de stream_socket_client() (por omisión el servidor Cyrus local,
+     *                          IMAP simple en localhost, como siempre lo usaron los applets)
+     * @param int    $timeout   segundos para la conexión y para cada lectura
      */
     public function __construct($endpoint = 'tcp://localhost:143', $timeout = 5)
     {
@@ -48,7 +48,7 @@ class DashboardImap
         $this->timeout = $timeout;
     }
 
-    /** Connect and LOGIN. FALSE (reason in $error) on any failure. */
+    /** Conecta y ejecuta LOGIN. Devuelve FALSE (motivo en $error) ante cualquier falla. */
     public function login($sUser, $sPassword)
     {
         $this->error = '';
@@ -80,7 +80,7 @@ class DashboardImap
         return TRUE;
     }
 
-    /** LOGOUT and close the connection. */
+    /** Ejecuta LOGOUT y cierra la conexión. */
     public function logout()
     {
         if (is_null($this->fp)) return;
@@ -89,8 +89,8 @@ class DashboardImap
     }
 
     /**
-     * STATUS of a mailbox: array('MESSAGES' => n, 'UNSEEN' => n, ...) for the items asked
-     * (simple atoms such as MESSAGES, UNSEEN, RECENT), FALSE on failure.
+     * STATUS de un buzón: array('MESSAGES' => n, 'UNSEEN' => n, ...) para los elementos solicitados
+     * (átomos simples como MESSAGES, UNSEEN, RECENT), FALSE si falla.
      */
     public function status($sMailbox, array $items)
     {
@@ -110,7 +110,7 @@ class DashboardImap
         return $this->fail('no STATUS data in the reply');
     }
 
-    /** Storage quota of the mailbox root in KB: array('limit' => n, 'usage' => n), or NULL. */
+    /** Cuota de almacenamiento de la raíz del buzón en KB: array('limit' => n, 'usage' => n), o NULL. */
     public function quotaRoot($sMailbox)
     {
         $resp = $this->command('GETQUOTAROOT', array($sMailbox));
@@ -123,10 +123,10 @@ class DashboardImap
     }
 
     /**
-     * Messages of the mailbox that are neither seen nor answered, newest first, at most $iMax:
-     * list of array('seen', 'recent', 'answered', 'date', 'from', 'subject') with the raw
-     * header values (as the php-imap overview gave them). FALSE on failure. The mailbox is
-     * opened read-only (EXAMINE) and the bodies are read with BODY.PEEK: no flag changes.
+     * Mensajes del buzón que no están vistos ni respondidos, los más recientes primero, como máximo $iMax:
+     * lista de array('seen', 'recent', 'answered', 'date', 'from', 'subject') con los valores
+     * de cabecera sin procesar (tal como los daba el resumen de php-imap). FALSE si falla. El buzón se
+     * abre en solo lectura (EXAMINE) y los cuerpos se leen con BODY.PEEK: no cambia ningún indicador.
      */
     public function unseenHeaders($sMailbox, $iMax)
     {
@@ -164,7 +164,7 @@ class DashboardImap
         return $mails;
     }
 
-    // header block -> lower-case name => unfolded raw value
+    // bloque de cabeceras -> nombre en minúsculas => valor sin procesar y desplegado
     private function parseHeaders($sBlock)
     {
         $hdr = array();
@@ -190,7 +190,7 @@ class DashboardImap
         $this->fp = NULL;
     }
 
-    // One line with its CRLF, or FALSE on EOF/timeout
+    // Una línea con su CRLF, o FALSE en EOF o tiempo de espera agotado
     private function readLine()
     {
         $l = fgets($this->fp, 65536);
@@ -221,10 +221,10 @@ class DashboardImap
     }
 
     /*
-     * Send "TAG VERB ARGS" and read up to the tagged reply. Plain string arguments become quoted
-     * strings (8-bit text a literal); array('raw' => token) is a token built by this class.
-     * Returns the untagged responses (array('line' => text with the literal markers, 'literals'
-     * => list of literal contents)) when the reply is OK, FALSE otherwise.
+     * Envía "TAG VERBO ARGS" y lee hasta la respuesta con etiqueta. Los argumentos de cadena simple se
+     * citan entre comillas (el texto de 8 bits se envía como literal); array('raw' => token) es un token construido por esta clase.
+     * Devuelve las respuestas sin etiqueta (array('line' => texto con los marcadores de literal, 'literals'
+     * => lista del contenido de los literales)) cuando la respuesta es OK, FALSE en caso contrario.
      */
     private function command($sVerb, array $args)
     {
@@ -255,7 +255,7 @@ class DashboardImap
             $l = $this->readLine();
             if ($l === FALSE) return $this->fail("no reply to $sVerb");
             $resp = array('line' => '', 'literals' => array());
-            // a line ending in {n} continues with n bytes and more text
+            // una línea que termina en {n} continúa con n bytes y más texto
             while (preg_match('/\{(\d+)\}\r?\n$/D', $l, $m) && $m[1] <= 1048576) {
                 $data = $this->readBytes((int)$m[1]);
                 if ($data === FALSE) return $this->fail("truncated reply to $sVerb");

@@ -47,7 +47,7 @@ class Applet_Emails extends Applet_System
             'NO_EMAILS' =>  _tr("You don't recibed emails"),
         ));
 
-        // unseen and unanswered messages of INBOX, newest first (DashboardImap)
+        // mensajes sin ver y sin responder de INBOX, los más recientes primero (DashboardImap)
         $mails = $imap->unseenHeaders('INBOX', MAX_EMAIL_RECORDS);
         if (!is_array($mails)) $mails = array();
 

@@ -252,7 +252,7 @@ class Applet_SystemResources
             if (strpos($linea, 'cpu ') === 0) {
                 $muestra = preg_split('/\s+/', trim($linea));
                 array_shift($muestra);
-                // user nice system idle iowait irq softirq (at least 7 fields)
+                // user nice system idle iowait irq softirq (al menos 7 campos)
                 return array_pad($muestra, 7, '0');
             }
         }

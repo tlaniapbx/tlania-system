@@ -95,7 +95,7 @@ class paloNetwork
         return long2ip((0xFFFFFFFF << (32 - $bits)) & 0xFFFFFFFF);
     }
 
-    // Split one nmcli terse line (-t -e yes): ':' separates, '\' escapes
+    // Divide una línea terse de nmcli (-t -e yes): ':' separa, '\' escapa
     private static function splitTerse($line)
     {
         $fields = array();

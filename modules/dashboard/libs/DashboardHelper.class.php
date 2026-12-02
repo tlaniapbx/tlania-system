@@ -184,7 +184,7 @@ class DashboardHelper
     }
 
     /**
-     * Parse `pjsip show registrations`. Returns client => status.
+     * Analiza `pjsip show registrations`. Devuelve cliente => estado.
      */
     public static function parsePjsipRegistrations($data)
     {
@@ -208,7 +208,7 @@ class DashboardHelper
     }
 
     /**
-     * Parse `pjsip show endpoints`. Returns endpoint => state.
+     * Analiza `pjsip show endpoints`. Devuelve endpoint => estado.
      */
     public static function parsePjsipEndpoints($data)
     {

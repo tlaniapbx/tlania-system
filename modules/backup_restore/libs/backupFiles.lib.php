@@ -64,8 +64,8 @@ function backup_restore_sanitize_upload_name($sName)
 }
 
 /* Tarballs de backupengine: los nuevos se llaman tlaniabackup-<YmdHis>-xx.tar; restaurar
- * acepta también los de Issabel 5 con el mismo formato (decisión L11; el mapa de rutas
- * de su contenido es la tarea T7.9). */
+ * acepta también los de Issabel 5 con el mismo formato (el mapa de rutas de su contenido
+ * lo resuelven los scripts de migración). */
 define('BACKUP_RESTORE_ENGINE_NAME_REGEX', '/^(?:tlaniabackup|issabelbackup)-\d{14}-\w{2}\.tar$/D');
 
 // TRUE cuando $sName es un tarball de backupengine (Tlania o Issabel 5)
@@ -84,7 +84,7 @@ function backup_restore_is_restorable_name($sName)
 
 /**
  * TRUE cuando $sName sigue una de las nomenclaturas que la lista de backups puede restaurar,
- * migrate or delete: Tlania/Issabel 5/Elastix/cloud backups
+ * migrar o eliminar: respaldos de Tlania/Issabel 5/Elastix/nube
  * (tlaniabackup-YYYYmmddHHMMSS-xx.tar), los backups de FreePBX
  * (YYYYmmdd-HHMMSS-....tgz) y los backups cifrados en la nube
  * (YYYYmmddHHMMSS....tar.aes256).
@@ -149,18 +149,18 @@ function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FA
     return proc_close($proc);
 }
 
-/* FX-64: the GUI restore runs as the transient unit tlania-restore started by the root helper
- * (backupengine --restore --detach), so the web request returns at once instead of running into
- * Apache's Timeout (HTTP 504). The options go as argv only; backupengine validates them again as
- * root before starting the unit. Returns the helper exit code; $sOutput holds its messages. */
+/* La restauración desde la GUI se ejecuta como la unidad transitoria tlania-restore que inicia el auxiliar de root
+ * (backupengine --restore --detach), de modo que la petición web regresa de inmediato en lugar de toparse con el
+ * Timeout de Apache (HTTP 504). Las opciones viajan solo como argv; backupengine las valida de nuevo como
+ * root antes de iniciar la unidad. Devuelve el código de salida del auxiliar; $sOutput contiene sus mensajes. */
 function backup_restore_start_restore($sBackupFile, $sBackupDir, $sComponents, &$sOutput)
 {
     return backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore', '--detach',
         '--backupfile', $sBackupFile, '--tmpdir', $sBackupDir, '--components', $sComponents), $sOutput, TRUE);
 }
 
-/* State of the last detached restore from backupengine --restore-status:
- * array('state' => running|ok|failed|none|unknown, 'output' => log text) */
+/* Estado de la última restauración desacoplada, según backupengine --restore-status:
+ * array('state' => running|ok|failed|none|unknown, 'output' => texto del registro) */
 function backup_restore_restore_status()
 {
     $sOutput = '';
@@ -180,8 +180,8 @@ function backup_restore_tar_member($sArchive, $sMember)
     return ($ret == 0) ? $sOutput : '';
 }
 
-/* Logical package names recorded in the versions.xml manifest of every backup (the same list
- * as backupengine's writeInstalledPackagesManifest) */
+/* Nombres lógicos de paquete registrados en el manifiesto versions.xml de cada respaldo (la misma lista
+ * que writeInstalledPackagesManifest de backupengine) */
 function backup_restore_manifest_packages()
 {
     return array('asterisk', 'dahdi', 'wanpipe-util', 'tlaniaPBX',
@@ -191,12 +191,12 @@ function backup_restore_manifest_packages()
 }
 
 /**
- * Installed versions with the manifest ids: id => array('version' => ..., 'release' => ...),
- * absent packages as 'Package not installed' (string kept untranslated, as in the manifest).
- * The query is bin.pkg_query of the platform layer (dpkg-query -W, argv only) for the package
- * each logical name maps to (pkg.<name>); only the "installed" state counts. A Debian version is
- * split at its last "-" (epoch kept in the version, release empty for a native package), the
- * same rule as backupengine.
+ * Versiones instaladas con los ids del manifiesto: id => array('version' => ..., 'release' => ...),
+ * los paquetes ausentes como 'Package not installed' (cadena que no se traduce, igual que en el manifiesto).
+ * La consulta es bin.pkg_query de la capa de plataforma (dpkg-query -W, solo argv) para el paquete
+ * al que se asigna cada nombre lógico (pkg.<nombre>); solo cuenta el estado "installed". Una versión de Debian
+ * se divide en su último "-" (la época permanece en la versión, la release queda vacía en un paquete nativo), con la
+ * misma regla que backupengine.
  */
 function backup_restore_installed_versions()
 {
@@ -218,10 +218,10 @@ function backup_restore_installed_versions()
                 : array('version' => substr($fields[2], 0, $p), 'release' => substr($fields[2], $p + 1));
         }
     } catch (RuntimeException $e) {
-        // platform layer unreadable: every package reads as not installed
+        // capa de plataforma ilegible: todos los paquetes se leen como no instalados
     }
 
-    // installed packages first, then the absent ones (the order of the previous rpm report)
+    // primero los paquetes instalados y después los ausentes (el orden del reporte rpm anterior)
     $arrPro = array();
     foreach ($packageList as $sPackage) {
         if (!isset($found[$sPackage])) continue;
@@ -235,8 +235,8 @@ function backup_restore_installed_versions()
     return $arrPro;
 }
 
-/* versions.xml content of a backup -> id => array('version', 'release'); NULL when unreadable.
- * Manifests written on EL (rpm release such as 1.el10) and on Debian read the same way. */
+/* Contenido de versions.xml de un respaldo -> id => array('version', 'release'); NULL cuando es ilegible.
+ * Los manifiestos escritos en EL (release de rpm como 1.el10) y en Debian se leen igual. */
 function backup_restore_versions_xml($sVersions)
 {
     if (!is_string($sVersions) || $sVersions === '') return NULL;
@@ -252,9 +252,9 @@ function backup_restore_versions_xml($sVersions)
 }
 
 /**
- * Compares the installed versions with those of the backup to warn about possible
- * inconsistencies: id => "version-release" (installed) for every package whose version
- * differs or is missing from the backup.
+ * Compara las versiones instaladas con las del respaldo para advertir de posibles
+ * inconsistencias: id => "versión-release" (instalada) para cada paquete cuya versión
+ * difiere o falta en el respaldo.
  */
 function backup_restore_compare_versions($versionList_current, $versionList_torestore)
 {

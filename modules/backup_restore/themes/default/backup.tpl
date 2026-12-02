@@ -33,7 +33,7 @@ function VerificarCheck(chkbox, id)
     {
         //Descarmar all options de la tabla
         document.getElementById(id).checked = chkbox.checked;
-        //Descarmar all options global
+        //Desmarcar la opción global "todas"
         document.getElementById('backup_total').checked = chkbox.checked;
     }
 }
@@ -46,10 +46,10 @@ function popup_dif(content_popup)
 	my_window = window.open(content_popup,"my_window","width="+ancho+",height="+alto+",top="+winal+",left="+winiz+",location=no,status=no,resizable=no,scrollbars=no,fullscreen=no,toolbar=no,directories=no");
         my_window.document.close();
 }
-// FX-64: a restore runs detached from the web request; poll its state until it finishes
-/* FX-70: the web server may be briefly unavailable while services restart, so failed answers
- * are retried, but only RESTORE_POLL_MAX_FAILURES times in a row (an expired session answers
- * with the login page, not JSON); then the page says so instead of polling forever. */
+// una restauración se ejecuta desacoplada de la petición web; se consulta su estado hasta que termina
+/* El servidor web puede no estar disponible por un momento mientras se reinician los servicios, por lo que las
+ * respuestas fallidas se reintentan, pero solo RESTORE_POLL_MAX_FAILURES veces seguidas (una sesión expirada
+ * responde con la página de inicio de sesión, no con JSON); después la página lo indica en lugar de sondear sin fin. */
 var RESTORE_POLL_MAX_FAILURES = 36;
 var restorePollFailures = 0;
 function restoreStatusFailed()

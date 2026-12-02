@@ -83,7 +83,7 @@ class Applet_Calendar
     {
         global $arrConf;
 
-        // El módulo agenda puede no estar instalado (D7)
+        // El módulo agenda puede no estar instalado
         $sDBFile = "{$arrConf['tlania_dbdir']}/calendar.db";
         if (!file_exists($sDBFile)) return array();
         $db = new paloDB("sqlite3:///$sDBFile");

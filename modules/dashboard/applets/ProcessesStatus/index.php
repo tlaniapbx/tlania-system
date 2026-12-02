@@ -180,9 +180,9 @@ class Applet_ProcessesStatus
                         else
                             $flag = 1;
                     }
-                    /* tlania-service (framework, T14.3a) runs systemctl <verb> <unit> with the
-                     * extra descriptors closed; sudoers allows exactly
-                     * sudo -n -u root /usr/sbin/tlania-service <unit> <verb>. */
+                    /* tlania-service (framework) ejecuta systemctl <verbo> <unidad> con los
+                     * descriptores adicionales cerrados; sudoers permite exactamente
+                     * sudo -n -u root /usr/sbin/tlania-service <unidad> <verbo>. */
                     if ($flag != 1)
                         DashboardHelper::runCommand(array('sudo', '-n', '-u', 'root',
                             '/usr/sbin/tlania-service', $sUnit, $sAccion));
@@ -196,7 +196,7 @@ class Applet_ProcessesStatus
     }
 
     /* Servicios mostrados en el applet: nombre => (unidades candidatas, etiqueta, opcional).
-     * Los servicios opcionales se listan solo cuando su unidad está instalada (D6). */
+     * Los servicios opcionales se listan solo cuando su unidad está instalada. */
     private static $_serviceList = array(
         'Asterisk'  =>  array(array('asterisk'),            'Telephony Service',         FALSE),
         'OpenFire'  =>  array(array('openfire'),            'Instant Messaging Service', TRUE),
