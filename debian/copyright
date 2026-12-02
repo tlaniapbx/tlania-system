@@ -2,11 +2,11 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: tlania-system
 Upstream-Contact: Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 Source: https://github.com/tlaniapbx/tlania-system
-Comment: Generated from LICENSE, NOTICE and THIRD_PARTY.md of the repository (R10).
- License of the component: GPL-2.0-only AND GPL-3.0-or-later.
- Files with the Elastix "GPL Version 2" header are GPL-2.0-only; files with the
- "version 3 ... or any later version" header are GPL-3.0-or-later. Nothing was
- relicensed: every file keeps its original license and copyright header.
+Comment: Generado a partir de LICENSE, NOTICE y THIRD_PARTY.md del repositorio.
+ Licencia del componente: GPL-2.0-only AND GPL-3.0-or-later.
+ Los archivos con el encabezado "GPL Version 2" de Elastix son GPL-2.0-only; los archivos con el
+ encabezado "version 3 ... or any later version" son GPL-3.0-or-later. No se relicenció nada:
+ cada archivo conserva su licencia y su encabezado de copyright originales.
  Tlania is distributed with packages of Debian 13. Tlania is not Debian and is not
  endorsed by the Debian project.
 
@@ -24,8 +24,8 @@ Files: setup/usr/sbin/tlania_migration.sh
 Copyright: 2017 Issabel Foundation
            2026 Evert Daniel Romero Garrido
 License: GPL-2.0-or-later
-Comment: The file headers state GPL version 2 or any later version, so these two files
- are not covered by the GPL-2.0-only wording of the other inherited files.
+Comment: Los encabezados de los archivos indican GPL versión 2 o cualquier versión posterior, por lo
+ que estos dos archivos no quedan cubiertos por la redacción GPL-2.0-only de los demás archivos heredados.
 
 Files: modules/dashboard/themes/default/js/2_jquery.flot.js
        modules/dashboard/themes/default/js/3_jquery.flot.time.js
@@ -56,8 +56,8 @@ Files: modules/backup_restore/themes/default/js/jquery2.javascript.js
 Copyright: 2006 Stefan Petre
            Issabel Foundation and contributors
 License: Expat or GPL-2.0-only
-Comment: The plugin code by Stefan Petre is dual licensed under the MIT and GPL licenses
- (file header); the rest of the file is the original module script (GPL-2.0-only).
+Comment: El código del complemento de Stefan Petre tiene doble licencia MIT y GPL (encabezado del
+ archivo); el resto del archivo es el script original del módulo (GPL-2.0-only).
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
