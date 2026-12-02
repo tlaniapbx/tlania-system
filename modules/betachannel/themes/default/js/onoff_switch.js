@@ -20,19 +20,19 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * onoff_switch.js - minimal on/off switch for Tlania module checkboxes.
+ * onoff_switch.js - interruptor de encendido/apagado mínimo para las casillas de los módulos de Tlania.
  *
- * Replaces jquery.ibutton 2.0 (+ jquery.metadata), which relied on browser
- * sniffing and other APIs removed in jQuery 3. The real checkbox stays in the page
- * (transparent, on top of the drawn switch), so clicks, keyboard, form
- * submission and $(input).prop('checked', ...) keep working; the look comes
- * from onoff_switch.css through the :checked / :disabled selectors.
+ * Reemplaza a jquery.ibutton 2.0 (+ jquery.metadata), que dependía de la detección del
+ * navegador y de otras API eliminadas en jQuery 3. La casilla real permanece en la página
+ * (transparente, encima del interruptor dibujado), por lo que los clics, el teclado, el envío
+ * de formularios y $(input).prop('checked', ...) siguen funcionando; el aspecto proviene
+ * de onoff_switch.css mediante los selectores :checked / :disabled.
  *
- * Usage (same options the modules passed to iButton):
+ * Uso (las mismas opciones que los módulos pasaban a iButton):
  *   $(input).onOffSwitch({labelOn: 'On', labelOff: 'Off',
  *                         change: function ($input) { ... }});
- * change($input) runs on every 'change' event of the checkbox, including
- * the one modules fire with .trigger('change') right after setup.
+ * change($input) se ejecuta en cada evento 'change' de la casilla, incluido
+ * el que los módulos disparan con .trigger('change') justo después de la configuración.
  */
 (function ($) {
     'use strict';

@@ -19,7 +19,7 @@
  * SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-/* On/off switch drawn around a real checkbox; see js/onoff_switch.js. */
+/* Interruptor de encendido/apagado dibujado alrededor de una casilla real; véase js/onoff_switch.js. */
 .onoff-switch {
     position: relative;
     display: inline-block;
