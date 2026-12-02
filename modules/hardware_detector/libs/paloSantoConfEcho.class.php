@@ -60,7 +60,7 @@ class paloSantoConfEcho {
         }
     }
 
-    /*HERE YOUR FUNCTIONS*/
+    /* AQUÍ SUS FUNCIONES */
 
     function addEchoCanceller($data)
     {

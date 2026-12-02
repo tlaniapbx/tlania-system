@@ -76,7 +76,7 @@ function error_exit($sMsg, $errorcode = 1)
     exit($errorcode);
 }
 
-// Accepts --timezone ZONE, --timezone=ZONE, --datetime VALUE, --datetime=VALUE
+// Acepta --timezone ZONA, --timezone=ZONA, --datetime VALOR, --datetime=VALOR
 function parseOptions(array $args)
 {
     $opts = array();
@@ -164,7 +164,7 @@ function action_dateConfiguration($opts)
 {
     $bExito = TRUE;
 
-    // platform values first: a missing key fails before anything runs
+    // primero los valores de la plataforma: una clave ausente falla antes de ejecutar nada
     if (isset($opts['timezone'])) {
         try {
             $sPhpTzIni = TlaniaPlatform::get('file.php_timezone_ini');

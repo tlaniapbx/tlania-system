@@ -236,7 +236,7 @@ class paloSantoFTPBackup {
         return $new_list;
     }
 
-    /*HERE YOUR FUNCTIONS*/
+    /* AQUÍ SUS FUNCIONES */
 
     //obtiene lo asrchivos locales
     function obtainFiles($dir){

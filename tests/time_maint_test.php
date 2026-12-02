@@ -459,7 +459,7 @@ foreach (array('stanza' => $stable, 'file' => NULL) as $what => $content) {
         && (is_null($content) ? !file_exists($sources) : file_get_contents($sources) === $content),
         "betachannel --enable: missing $what is reported ($err)");
 }
-// malformed file: refused, never rewritten
+// archivo mal formado: se rechaza, nunca se reescribe
 foreach (array("Types: deb\nthis line has no colon\nSuites: $suite\nEnabled: no\n", "Types: deb\nSuites: $suite\nEnabled: no\nEnabled: yes\n") as $bad) {
     file_put_contents($sources, $bad);
     foreach (array('--enable', '--disable') as $action) {
