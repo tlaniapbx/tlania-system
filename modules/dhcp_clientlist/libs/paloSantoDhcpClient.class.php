@@ -100,8 +100,8 @@ class paloSantoDhcpClienList {
      * última entrada de una dirección prevalece; valid_lifetime 0 marca una concesión eliminada.
      * state: 0 por defecto, 1 rechazada, 2 expirada-recuperada.
      *
-     * @param   string  $csv    CSV contents
-     * @param   int     $now    current UNIX time
+     * @param   string  $csv    contenido del CSV
+     * @param   int     $now    hora UNIX actual
      *
      * @return  array   concesiones indexadas desde 1
      */

@@ -103,7 +103,7 @@ class PaloSantoDHCP
         return $arrConfigurationDHCP;
     }
 
-    // systemd unit of the DHCPv4 server: unit.dhcp4 of the platform layer (Debian: kea-dhcp4-server)
+    // unidad systemd del servidor DHCPv4: unit.dhcp4 de la capa de plataforma (Debian: kea-dhcp4-server)
     static function serviceUnit()
     {
         if (!class_exists('TlaniaPlatform', FALSE)) require_once 'libs/TlaniaPlatform.class.php';

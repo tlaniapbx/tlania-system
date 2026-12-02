@@ -41,7 +41,7 @@ require_once dirname(__DIR__, 2).'/libs/DashboardImap.class.php';
 // NOTA: a este applet se saca una subclase en Applet_Emails
 class Applet_System
 {
-    /* IMAP client of the local mail server (overridden by the test suite) */
+    /* Cliente IMAP del servidor de correo local (la suite de pruebas lo reemplaza) */
     protected function imapClient()
     {
         return new DashboardImap();
@@ -61,8 +61,8 @@ class Applet_System
 
         global $arrConf;
 
-        /* IMAP is spoken over a socket (DashboardImap): php-imap is not in Debian 13. The
-         * mail server (email_admin/cyrus) need not be installed (D7). */
+        /* IMAP se habla sobre un socket (DashboardImap): php-imap no está en Debian 13. El
+         * servidor de correo (email_admin/cyrus) no necesita estar instalado. */
         if (!file_exists("{$arrConf['tlania_dbdir']}/email.db")) {
             $respuesta['status'] = 'error';
             $respuesta['message'] = _tr('Email service not installed');
@@ -143,7 +143,7 @@ class Applet_System
     {
         global $arrConf;
 
-        // email_admin (cyrus) puede no estar instalado (D7)
+        // email_admin (cyrus) puede no estar instalado
         $sDBFile = "{$arrConf['tlania_dbdir']}/email.db";
         if (!file_exists($sDBFile)) return FALSE;
         $pDB = new paloDB("sqlite3:///$sDBFile");

@@ -36,8 +36,8 @@
   $Id: index.php, Fri 26 Mar 2021 08:39:15 AM EDT, nicolas@issabel.com
 */
 global $arrConf;
-// paloSantoTrunk.class.php comes from tlania-reports, which is not ported to
-// EL10 todavía: sin él, las troncales se leen directamente de la tabla trunks.
+// paloSantoTrunk.class.php proviene de tlania-reports, que todavía no está portado a
+// EL10: sin él, las troncales se leen directamente de la tabla trunks.
 if (is_file("{$arrConf['basePath']}/libs/paloSantoTrunk.class.php"))
     require_once "{$arrConf['basePath']}/libs/paloSantoTrunk.class.php";
 require_once "/var/lib/asterisk/agi-bin/phpagi-asmanager.php";

@@ -1,11 +1,11 @@
-# Tlania is a web application whose document root is /var/www/html by design (D28, S-WEB):
-# every module lives in /var/www/html/modules and the shared libraries in /var/www/html/libs,
-# where the framework loads them from.
+# Tlania es una aplicación web cuya raíz de documentos es /var/www/html por diseño:
+# cada módulo vive en /var/www/html/modules y las bibliotecas compartidas en /var/www/html/libs,
+# de donde las carga el framework.
 dir-or-file-in-var-www [var/www/*]
-# Administrator tools inherited from the earlier distribution and documented under these names (README.md,
-# migration guides): tlania_migration.sh and tlania_migration_fpbx.sh migrate a backup of the earlier PBX distributions or
-# FreePBX backup, switch_wanpipe_media switches Sangoma wanpipe cards between T1 and E1.
-# Renaming them would break the documented commands; manual pages are pending (reported).
+# Herramientas de administración heredadas de la distribución anterior y documentadas con estos nombres (README.md,
+# guías de migración): tlania_migration.sh y tlania_migration_fpbx.sh migran un respaldo de las distribuciones PBX
+# anteriores o de FreePBX; switch_wanpipe_media cambia las tarjetas Sangoma wanpipe entre T1 y E1.
+# Renombrarlas rompería los comandos documentados; las páginas de manual están pendientes (reportado).
 no-manual-page [usr/sbin/switch_wanpipe_media]
 no-manual-page [usr/sbin/tlania_migration.sh]
 no-manual-page [usr/sbin/tlania_migration_fpbx.sh]

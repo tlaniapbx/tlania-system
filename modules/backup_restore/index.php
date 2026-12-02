@@ -175,7 +175,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     if(is_array($nombre_archivos) && $total>0){
         foreach($nombre_archivos as $key => $nombre_archivo) {
 
-            // Control to see if its an old elastix system to migrate, or a new tlania system to restore
+            // Control para saber si es un sistema Elastix antiguo por migrar, o un sistema Tlania nuevo por restaurar
             $versions    = '';
             $manifest    = '';
             $migrate     = 0;
@@ -311,7 +311,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
 
 function automatic_backup($smarty, $module_name, $local_templates_dir, $dir_backup, &$pDB, $id)
 {
-    if ($id == 1) {  // auto backup
+    if ($id == 1) {  // respaldo automático
        $time = getParameter("time");
     } elseif ($id == 2) {   //auto del backups
        $time = getParameter("deltime");
@@ -620,7 +620,7 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         $smarty->assign('ERROR_MSG', _tr("File doesn't exist"));
     } else {
         // Ejecución del comando en sí
-        // FX-64: the restore runs detached (transient unit); the page polls restore_status
+        // la restauración se ejecuta desacoplada (unidad transitoria); la página consulta restore_status
         $sOpcionesBackup = implode(',', $clavesSeleccion);
         $sOutput = '';
         $retval = backup_restore_start_restore((string)$_POST['backup_file'], $path_backup,
@@ -642,7 +642,7 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
     return restore_form($smarty, $local_templates_dir, $path_backup, $module_name);
 }
 
-/* JSON state of the last detached restore for the poller in backup.tpl (FX-64) */
+/* Estado JSON de la última restauración desacoplada para el sondeo de backup.tpl */
 function restore_status()
 {
     $status = backup_restore_restore_status();
@@ -838,7 +838,7 @@ function viewDetail($smarty, $module_name, $local_templates_dir, $path_backup)
     return $htmlForm;
 }
 
-// Installed versions with the manifest ids (bin.pkg_query of the platform layer; libs/backupFiles.lib.php)
+// Versiones instaladas con los ids del manifiesto (bin.pkg_query de la capa de plataforma; libs/backupFiles.lib.php)
 function getVersionPrograms_SYSTEM()
 {
     return backup_restore_installed_versions();
