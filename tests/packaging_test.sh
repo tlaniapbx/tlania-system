@@ -19,13 +19,13 @@
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 # shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text (and the variables and functions it names) later, in eval
-# Built .deb of tlania-system (R2-R9; T15.4d): control fields, contents, modes and maintainer
-# scripts read with dpkg-deb from the package itself (no spec parsing); the postinst and postrm
-# run on a fake root (genconf_parameters seed, automatic backup cron migration, purge of
-# generated files only, restore points kept, links never followed); then the static checks of
-# the installer, the privileged helpers and the modules.
-# Packages: $TLANIA_DEB_DIR (exported by .github/ci/deb13.sh). Fails, never skips, when unset.
-#   TLANIA_DEB_DIR=<dir with the .deb> bash tests/packaging_test.sh
+# .deb construido de tlania-system: campos de control, contenido, modos y scripts del mantenedor
+# leídos con dpkg-deb del propio paquete (sin interpretar un spec); el postinst y el postrm
+# se ejecutan sobre una raíz falsa (semilla de genconf_parameters, migración del cron del respaldo automático, purga
+# solo de los archivos generados, puntos de restauración conservados, enlaces nunca seguidos); después las comprobaciones estáticas de
+# el instalador, los auxiliares privilegiados y los módulos.
+# Paquetes: $TLANIA_DEB_DIR (exportado por .github/ci/deb13.sh). Falla, nunca omite, cuando no está definido.
+#   TLANIA_DEB_DIR=<directorio con el .deb> bash tests/packaging_test.sh
 set -u
 top=$(cd "$(dirname "$0")/.." && pwd)
 pass=0; fail=0
@@ -51,7 +51,7 @@ mode()  { awk -v p="$1" '$3 == p { print $1 }' "$T/list"; }
 field() { dpkg-deb -f "$deb" "$1"; }
 inst=/usr/share/tlania/module_installer/$P
 
-# --- control fields (D24, R1-R3) ---
+# --- campos de control ---
 check "version continues the RPM line (5.0.0-28 -> 5.0.0.29 or later)" 'dpkg --compare-versions "$ver" ge 5.0.0.29'
 check "changelog distribution trixie" '[ "$(dpkg-parsechangelog -l "$top/debian/changelog" -S Distribution)" = trixie ]'
 check "source format 3.0 (native)" '[ "$(cat "$top/debian/source/format")" = "3.0 (native)" ]'
@@ -77,7 +77,7 @@ done
 check "R3: no Provides/Replaces/Breaks/Conflicts" '[ -z "$(for f in Provides Replaces Breaks Conflicts; do field $f; done)" ]'
 check "R3: no relation names issabel or elastix" '! { field Depends; field Recommends; field Suggests; } | grep -qiE "issabel|elastix"'
 
-# --- contents (R5, R7, R9, D25) ---
+# --- contenido ---
 for d in "$MOD"/*/; do
     m=$(basename "$d")
     check "ships module $m" 'has /var/www/html/modules/$m/'
@@ -111,7 +111,7 @@ check "no conffile" '[ ! -s "$T/ctl/conffiles" ]'
 check "copyright: DEP-5 with every component of THIRD_PARTY.md" \
     'c=$T/root/usr/share/doc/$P/copyright; grep -q "^Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/" $c && for f in 2_jquery.flot.js 4_raphael-2.1.4.min.js 5_justgage-1.1.0.min.js jquery-filestyle.min.js jquery1.facebox.js jquery2.javascript.js; do grep -q "$f" $c || exit 1; done'
 
-# --- maintainer scripts (R4-R8) ---
+# --- scripts del mantenedor ---
 check "no preinst" '[ ! -e "$T/ctl/preinst" ]'
 for s in postinst postrm; do
     check "$s: shellcheck -s sh clean" 'shellcheck -s sh "$T/ctl/$s"'
@@ -129,8 +129,8 @@ check "postrm purge files the purge request and activates the trigger" \
     'grep -q "$P.purge" "$T/ctl/postrm" && grep -q "dpkg-trigger --no-await /usr/share/tlania/module_installer" "$T/ctl/postrm"'
 check "postrm never deletes the backups or restore points recursively" '! grep -qE "rm -[a-z]*r" "$T/ctl/postrm"'
 
-# fake root: maintainer scripts with every absolute path moved under $r and a dpkg-statoverride
-# stub that records its calls (state file: one "user group mode path" line per override)
+# raíz falsa: scripts del mantenedor con cada ruta absoluta movida bajo $r y un stub de dpkg-statoverride
+# que registra sus llamadas (archivo de estado: una línea "usuario grupo modo ruta" por override)
 mkdir -p "$T/bin"
 cat > "$T/bin/dpkg-statoverride" <<'EOS'
 #!/bin/sh
@@ -149,7 +149,7 @@ cat > "$T/bin/dpkg-query" <<'EOS'
 printf ' /etc/kea/kea-dhcp4.conf %s\n' "$KEA_DIST_MD5"
 EOS
 chmod 0755 "$T/bin/dpkg-query"
-# the asterisk user exists (tlania-framework's sysusers)
+# el usuario asterisk existe (sysusers de tlania-framework)
 printf '#!/bin/sh\n[ "$1 $2" = "passwd asterisk" ] && echo "asterisk:x:999:999::/var/lib/asterisk:/usr/sbin/nologin"\n' > "$T/bin/getent"
 chmod 0755 "$T/bin/getent"
 relocate() { # <script> <root>
@@ -170,7 +170,7 @@ run() { # <root> <script> <args...>
 }
 seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
-# first install with /etc/dahdi present: seed written, override 0700 added
+# primera instalación con /etc/dahdi presente: se escribe la semilla, se agrega el override 0700
 r=$(mkroot first); mkdir -p "$r/etc/dahdi"; chmod 0755 "$r/var/lib/tlania/backupengine"
 run "$r" postinst configure ""; rc=$?
 check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
@@ -186,7 +186,7 @@ check "an administrator's override on /var/www/backup is kept" '[ "$(grep -c "/v
 r=$(mkroot bklink); rmdir "$r/var/www/backup"; mkdir "$r/victim"; ln -s "$r/victim" "$r/var/www/backup"; run "$r" postinst configure ""
 check "a link at /var/www/backup gets no override" '! grep -q "/var/www/backup\$" "$r/statoverride"'
 
-# first install without /etc/dahdi: nothing created; existing file or link: kept
+# primera instalación sin /etc/dahdi: no se crea nada; archivo o enlace existente: se conserva
 r=$(mkroot nodahdi); run "$r" postinst configure ""
 check "first install without /etc/dahdi: /etc/dahdi not created" '[ ! -e "$r/etc/dahdi" ]'
 r=$(mkroot admin); mkdir -p "$r/etc/dahdi"; echo "echo_can mg2" > "$r/etc/dahdi/genconf_parameters"
@@ -198,8 +198,8 @@ check "first install: a dangling genconf_parameters link is not followed" '[ ! -
 r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.29
 check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 
-# Kea (R6): kea-dhcp4.conf is a conffile of kea-dhcp4-server; a drop-in (not a conffile) points
-# kea-dhcp4 at Tlania's own /etc/kea/tlania-dhcp4.conf
+# Kea: kea-dhcp4.conf es un conffile de kea-dhcp4-server; un drop-in (no un conffile) apunta
+# kea-dhcp4 al archivo propio de Tlania /etc/kea/tlania-dhcp4.conf
 KD=/usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf
 check "kea drop-in shipped 0644 under /usr/lib/systemd/system" '[ "$(mode $KD)" = -rw-r--r-- ]'
 check "kea drop-in is not a conffile, and no file under /etc/kea is shipped" \
@@ -208,9 +208,9 @@ check "kea drop-in: ExecStart reset to /etc/kea/tlania-dhcp4.conf, skipped until
     'grep -qx "ExecStart=" "$T/root$KD" && grep -qx "ExecStart=/usr/sbin/kea-dhcp4 -c /etc/kea/tlania-dhcp4.conf" "$T/root$KD" && grep -qx "ConditionPathExists=/etc/kea/tlania-dhcp4.conf" "$T/root$KD"'
 check "dhcpconfig writes /etc/kea/tlania-dhcp4.conf, never the conffile" \
     'grep -q "'"'"'kea_conf'"'"' *=> '"'"'/etc/kea/tlania-dhcp4.conf'"'"'" "$T/root/usr/share/tlania/privileged/dhcpconfig"'
-# automatic backup cron file: Debian cron ignores /etc/cron.d names with a dot (run-parts
-# naming), so the engine writes tlania-automatic-backup; postinst migrates the dotted
-# automatic_backup.cron of older releases (rewriting its old automatic_backup.php line)
+# archivo cron del respaldo automático: el cron de Debian ignora los nombres de /etc/cron.d con punto (nomenclatura
+# de run-parts), por lo que el motor escribe tlania-automatic-backup; el postinst migra el
+# automatic_backup.cron con punto de versiones anteriores (reescribiendo su antigua línea de automatic_backup.php)
 NEWC=etc/cron.d/tlania-automatic-backup OLDC=etc/cron.d/automatic_backup.cron
 check "the automatic backup cron file name is valid for Debian cron (^[A-Za-z0-9_-]+\$)" \
     'grep -q "^CRON=/etc/cron\.d/tlania-automatic-backup\$" "$T/ctl/postinst" && echo tlania-automatic-backup | grep -Eqx "[A-Za-z0-9_-]+"'
@@ -233,15 +233,15 @@ printf '%s\n' "x /var/www/backup/automatic_backup.php" > "$r/victim/f"; ln -s "$
 run "$r" postinst configure 5.0.0.29
 check "postinst does not edit or move through a link named automatic_backup.cron" \
     '[ "$(cat "$r/victim/f")" = "x /var/www/backup/automatic_backup.php" ] && [ ! -e "$r/$NEWC" ]'
-# gentle-ai R1-001: the migration activates the old file under a name cron runs, so it only
-# moves a file whose every command line is the engine's own; anything else stays inert
+# la migración activa el archivo antiguo bajo un nombre que cron ejecuta, por lo que solo
+# mueve un archivo cuyas líneas de comando son todas del propio motor; cualquier otro queda inerte
 r=$(mkroot cronforeign)
 printf '%s\n' "59 23 * * * root /usr/share/tlania/privileged/backupengine --automatic" "* * * * * root /tmp/foreign" > "$r/$OLDC"
 run "$r" postinst configure 5.0.0.29
 check "postinst leaves a dotted cron file with a foreign root command inert (not renamed)" \
     '[ -e "$r/$OLDC" ] && [ ! -e "$r/$NEWC" ] && grep -q "automatic_backup.cron" "$r/postinst.err"'
-# gentle-ai R3/R4-kea-upgrade-outage: a configured kea-dhcp4.conf (written by an older
-# dhcpconfig or by hand) is copied once to tlania-dhcp4.conf, so the drop-in keeps serving it
+# un kea-dhcp4.conf configurado (escrito por un dhcpconfig anterior o a mano) se copia una vez a
+# tlania-dhcp4.conf, de modo que el drop-in siga aplicándolo
 KC=etc/kea/kea-dhcp4.conf TC=etc/kea/tlania-dhcp4.conf
 r=$(mkroot keacfg); echo '{"Dhcp4":{"subnet4":[{"id":1}]}}' > "$r/$KC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
@@ -258,8 +258,8 @@ KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.
 check "upgrade: a link at tlania-dhcp4.conf is not followed" '[ ! -e "$r/victim/k" ]'
 check "postinst reloads systemd so the kea drop-in takes effect (R3-dropin-no-reload)" \
     'grep -q "systemctl --system daemon-reload" "$T/ctl/postinst"'
-# gentle-ai R1-kea-postinst-tmp-symlink: /etc/kea may be writable by _kea, so the copy is
-# built in root-owned /etc with mktemp and renamed in with mv -T (a rename never follows a link)
+# /etc/kea puede ser escribible por _kea, por lo que la copia se construye en /etc, propiedad de root, con mktemp y
+# se renombra con mv -T (un rename nunca sigue un enlace)
 check "kea copy: no predictable temporary name, mktemp outside /etc/kea, rename with mv -T" \
     '! grep -q "tmp\.\$\$" "$T/ctl/postinst" && grep -q "mktemp /etc/\.tlania-kea" "$T/ctl/postinst" && grep -q "mv -T" "$T/ctl/postinst"'
 r=$(mkroot keanotice); echo '{"Dhcp4":{}}' > "$r/etc/kea/kea-dhcp4.conf"
@@ -301,14 +301,14 @@ for a in remove upgrade; do
     check "postrm $a: nothing deleted" '[ -e "$r/etc/cron.daily/rm_backups" ] && [ -d "$r/var/lib/tlania/backupengine/rp1" ] && [ ! -e "$r/var/lib/tlania/modules/$P.purge" ]'
 done
 
-# --- installer.php (kept in the repository, not shipped) ---
+# --- installer.php (se conserva en el repositorio, no se distribuye) ---
 check "installer: no shell execution functions" \
     '! grep -Eq "(^|[^a-zA-Z_>:])(exec|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\(|\`" "$INSTALLER"'
 check "installer: no /tmp paths" '! grep -q /tmp "$INSTALLER"'
 check "installer: refuses to run as root" 'grep -q posix_geteuid "$INSTALLER"'
 check "installer: php -l" 'php -l "$INSTALLER"'
 
-# --- privileged helpers of this unit ---
+# --- auxiliares privilegiados de esta unidad ---
 for h in dateconfig rchkconfig tlania_apt betachannel; do
     check "$h: php -l" 'php -l -d error_reporting=E_ALL "$PRIV/$h"'
     check "$h: no shell-string execution" \
@@ -319,7 +319,7 @@ check "dateconfig: no date -s" '! grep -Eq /bin/date "$PRIV/dateconfig"'
 check "dateconfig: uses timedatectl" 'grep -q /usr/bin/timedatectl "$PRIV/dateconfig"'
 check "rchkconfig: no chkconfig binary" '! grep -q /sbin/chkconfig "$PRIV/rchkconfig"'
 check "rchkconfig: uses systemctl" 'grep -q /usr/bin/systemctl "$PRIV/rchkconfig"'
-# T14.2: apt replaces dnf; ryum and repoconfig (dnf, /etc/yum.repos.d) are gone
+# apt reemplaza a dnf; ryum y repoconfig (dnf, /etc/yum.repos.d) ya no existen
 check "ryum and repoconfig removed" '[ ! -e "$PRIV/ryum" ] && [ ! -e "$PRIV/repoconfig" ]'
 check "tlania_apt: no dnf/yum/rpm" '! grep -Eq "/usr/bin/(dnf|yum|rpm)" "$PRIV/tlania_apt"'
 check "tlania_apt: apt-get from the platform layer" 'grep -q "'"'"'bin.pkg_manager'"'"'" "$PRIV/tlania_apt"'
@@ -328,13 +328,13 @@ check "betachannel: deb822 Enabled: of apt.testing_suite in file.apt_sources" \
 check "betachannel: no dnf" '! grep -q dnf "$PRIV/betachannel"'
 check "backupengine: untrusted SQL loaded with mysql --sandbox (T18.3 F1)" 'grep -q -- "--sandbox" "$PRIV/backupengine"'
 
-# --- modules of this unit ---
+# --- módulos de esta unidad ---
 check "shutdown: no at/echo pipeline" '! grep -Eq "\| *at now" "$MOD/shutdown/index.php"'
 check "time_config: no strftime" '! grep -q strftime "$MOD/time_config/index.php"'
 check "currency: no SQL built from the request" \
     '! grep -Eq "values\('"'"'currency'"'"','"'"'\\\$curr'"'"'\)|value='"'"'\\\$curr'"'"'" "$MOD/currency/libs/paloSantoCurrency.class.php"'
 check "ping: es.lang translates Invalid host" 'grep -q "\"Invalid host\"=> \"Host inválido\"" "$MOD/ping/lang/es.lang"'
-# the migration scripts read mysqlrootpwd with spaces around "=" (tlania.conf edited by hand)
+# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (tlania.conf editado a mano)
 for m in tlania_migration.sh tlania_migration_fpbx.sh; do
     expr=$(grep -o "s/^\[\[:space:\]\]\*mysqlrootpwd[^']*//p" "$top/setup/usr/sbin/$m" | head -1)
     check "$m: mysqlrootpwd read with optional spaces around =" \

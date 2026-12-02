@@ -21,18 +21,18 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Test support (not a test): the Tlania platform layer (T14.1, D42) from the sibling checkout
- * ../tlania-config_helpers, as in the workspace and in the deb13 CI.
+ * Soporte de pruebas (no es una prueba): la capa de plataforma de Tlania del checkout hermano
+ * ../tlania-config_helpers, como en el espacio de trabajo y en el CI deb13.
  *
- *   tp_load($conf)                  in-process tests: load the class and select a data file
- *   tp_conf($conf)                  path of a data file: 'debian13' (shipped) or 'el10' (fixture)
- *   tp_bootstrap($dir, $conf, $map) subprocess tests (Sandbox pattern): a file that loads the
- *                                   class, selects the data file and applies per-key overrides;
- *                                   a helper copy has its '/usr/share/tlania/libs/TlaniaPlatform.class.php'
- *                                   literal replaced by this path
- *   tp_sh()                         path of platform.sh (shell helpers)
+ *   tp_load($conf)                  pruebas en proceso: carga la clase y selecciona un archivo de datos
+ *   tp_conf($conf)                  ruta de un archivo de datos: 'debian13' (distribuido) o 'el10' (fixture)
+ *   tp_bootstrap($dir, $conf, $map) pruebas en subproceso (patrón Sandbox): un archivo que carga la
+ *                                   clase, selecciona el archivo de datos y aplica overrides por clave;
+ *                                   una copia del auxiliar tiene su literal '/usr/share/tlania/libs/TlaniaPlatform.class.php'
+ *                                   reemplazado por esta ruta
+ *   tp_sh()                         ruta de platform.sh (auxiliares de shell)
  *
- * The layer is read-only for this repository: it is never copied into the tree.
+ * La capa es de solo lectura para este repositorio: nunca se copia al árbol.
  */
 function tp_layer_root()
 {
@@ -68,7 +68,7 @@ function tp_load($conf = 'debian13', array $override = array())
     $GLOBALS['TLANIA_PLATFORM'] = $override;
 }
 
-/* Value of a key in a data file, read with the layer itself (expected values of the tests) */
+/* Valor de una clave en un archivo de datos, leído con la propia capa (valores esperados de las pruebas) */
 function tp_value($conf, $key)
 {
     require_once tp_class();

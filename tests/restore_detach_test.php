@@ -21,28 +21,28 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * FX-64: the GUI restore must not run inside the web request. Apache's Timeout 300 answered
- * HTTP 504 on a loaded host while the restore kept running. The module now asks the root
- * helper to start the restore as a transient systemd unit (backupengine --restore --detach)
- * and the page polls backupengine --restore-status.
+ * La restauración desde la GUI no debe ejecutarse dentro de la petición web. El Timeout 300 de Apache respondía
+ * HTTP 504 en un host cargado mientras la restauración seguía ejecutándose. Ahora el módulo pide al auxiliar
+ * de root que inicie la restauración como una unidad transitoria de systemd (backupengine --restore --detach)
+ * y la página consulta backupengine --restore-status.
  *
- *  1. process_restore() of modules/backup_restore/index.php with a stubbed slow helper (a
- *     foreground restore sleeps 6 s): the request returns at once, the helper got --detach and
- *     the page carries the status poller.
- *  2. The restore_status action turns the helper's status into JSON (ok, failed, running).
- *  3. backupengine --restore --detach validates the options as before, then hands the same
- *     restore to systemd-run (argv only) with its output in a root-only log; a second restore
- *     is refused while the unit is active.
- *  4. backupengine --restore-status reports running / ok / failed / none from the unit state
- *     and the exit marker in that log.
- *  5. FX-70 hardening: systemd-run gets --expand-environment=no; the start holds a root-only
- *     lock (refused when held or when it is a symlink) so a second start cannot truncate the log
- *     of a running restore; the exit marker counts only as the last non-empty line of the log of
- *     an inactive unit; the page stops polling after a bounded number of failed answers with a
- *     translated message; the --detach path refuses symlinked backups, a --tmpdir outside the
- *     backup directories and unknown components.
+ *  1. process_restore() de modules/backup_restore/index.php con un auxiliar lento simulado (una
+ *     restauración en primer plano duerme 6 s): la petición regresa de inmediato, el auxiliar recibió --detach y
+ *     la página incluye el consultor de estado.
+ *  2. La acción restore_status convierte el estado del auxiliar en JSON (ok, failed, running).
+ *  3. backupengine --restore --detach valida las opciones como antes y luego entrega la misma
+ *     restauración a systemd-run (solo argv) con su salida en un registro exclusivo de root; una segunda restauración
+ *     se rechaza mientras la unidad esté activa.
+ *  4. backupengine --restore-status informa running / ok / failed / none a partir del estado de la unidad
+ *     y de la marca de salida de ese registro.
+ *  5. Endurecimiento: systemd-run recibe --expand-environment=no; el inicio toma un cerrojo exclusivo de root
+ *     (se rechaza cuando está tomado o es un enlace simbólico) para que un segundo inicio no pueda truncar el registro
+ *     de una restauración en curso; la marca de salida cuenta solo como la última línea no vacía del registro de
+ *     una unidad inactiva; la página deja de consultar tras un número acotado de respuestas fallidas con un
+ *     mensaje traducido; la ruta --detach rechaza respaldos con enlaces simbólicos, un --tmpdir fuera de los
+ *     directorios de respaldo y componentes desconocidos.
  *
- * Run: php tests/restore_detach_test.php   (exit code 1 on any FAIL)
+ * Ejecución: php tests/restore_detach_test.php   (código de salida 1 ante cualquier FAIL)
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -71,7 +71,7 @@ $SCRATCH = rtrim(sys_get_temp_dir(), '/').'/system-restore-detach-test.'.bin2hex
 mkdir($SCRATCH, 0700);
 register_shutdown_function(function () use ($SCRATCH) { rmTree($SCRATCH); });
 
-// Copy $src to $dst replacing quoted literals
+// Copia $src en $dst reemplazando literales entre comillas
 function copyReplacing($src, $dst, array $replace)
 {
     $code = file_get_contents($src);
@@ -83,7 +83,7 @@ function copyReplacing($src, $dst, array $replace)
     file_put_contents($dst, $code);
 }
 
-// Stub binary: records "name\0arg1\0...\n" in $log, then runs $body (bash)
+// Binario stub: registra "name\0arg1\0...\n" en $log y luego ejecuta $body (bash)
 function stubBin($path, $log, $body)
 {
     file_put_contents($path, "#!/bin/bash\n".
@@ -111,12 +111,12 @@ function runArgv(array $cmd)
 }
 
 /* ------------------------------------------------------------------ */
-/* 1-2. GUI: process_restore() and restore_status with a stub helper   */
+/* 1-2. GUI: process_restore() y restore_status con un auxiliar simulado   */
 /* ------------------------------------------------------------------ */
 $guiLog = "$SCRATCH/gui-calls.log";
 $helper = "$SCRATCH/bin/tlania-helper";
 mkdir("$SCRATCH/bin", 0700);
-// a foreground restore is slow (6 s), the detached start and the status query are quick
+// una restauración en primer plano es lenta (6 s); el inicio desacoplado y la consulta de estado son rápidos
 stubBin($helper, $guiLog,
     'case " $* " in'."\n".
     '  *" --restore-status "*) cat '.escapeshellarg("$SCRATCH/status.out").' 2>/dev/null ;;'."\n".
@@ -130,7 +130,7 @@ $libSrc = file_get_contents("$BR/libs/backupFiles.lib.php");
 file_put_contents("$SCRATCH/lib.tmp", $libSrc);
 copyReplacing("$SCRATCH/lib.tmp", "$mod/libs/backupFiles.lib.php",
     (strpos($libSrc, "'/usr/bin/tlania-helper'") !== FALSE) ? array('/usr/bin/tlania-helper' => $helper) : array());
-// framework libraries included by index.php: empty stand-ins; no platform layer (packages read as absent)
+// bibliotecas del framework incluidas por index.php: sustitutos vacíos; sin capa de plataforma (los paquetes se leen como ausentes)
 mkdir("$SCRATCH/web/libs", 0700, TRUE);
 foreach (array('paloSantoConfig.class.php', 'paloSantoGrid.class.php') as $f) file_put_contents("$SCRATCH/web/libs/$f", "<?php\n");
 file_put_contents("$SCRATCH/web/libs/TlaniaPlatform.class.php",
@@ -186,14 +186,14 @@ foreach (array('en' => $lost,
 ok(strpos(file_get_contents("$BR/themes/default/backup.tpl"), 'restore_status') !== FALSE,
     'backup.tpl polls the restore status');
 
-// an invalid name never reaches the helper
+// un nombre no válido nunca llega al auxiliar
 @unlink($guiLog);
 $smarty = new FakeSmarty();
 $_POST = array('backup_file' => 'x.tar;id', 'as_db' => 'on');
-@process_restore($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');   // restore_form() sends a Location header
+@process_restore($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');   // restore_form() envía una cabecera Location
 ok(count(calls($guiLog)) == 0, 'process_restore with an invalid backup name runs no helper');
 
-// a refused start shows the helper output, escaped
+// un inicio rechazado muestra la salida del auxiliar, escapada
 @unlink($guiLog);
 stubBin($helper, $guiLog, 'echo "ERR: a restore is already running <b>"; exit 1');
 $smarty = new FakeSmarty();
@@ -204,7 +204,7 @@ ok(strpos($msg, 'Could not restore from backup file') !== FALSE && strpos($msg, 
         && strpos($msg, 'restore_status') === FALSE,
     'a refused start shows the escaped helper output and no poller');
 
-// restore_status: JSON from the helper's status
+// restore_status: JSON a partir del estado del auxiliar
 stubBin($helper, $guiLog, 'cat '.escapeshellarg("$SCRATCH/status.out"));
 $status = function ($text) use ($SCRATCH) {
     file_put_contents("$SCRATCH/status.out", $text);
@@ -231,7 +231,7 @@ $beLog = "$SCRATCH/be-calls.log";
 $sdRun = "$SCRATCH/bin/systemd-run";
 $sctl = "$SCRATCH/bin/systemctl";
 stubBin($sdRun, $beLog, '');
-// systemctl is-active: exit code from systemctl.rc (3 = inactive when absent)
+// systemctl is-active: código de salida de systemctl.rc (3 = inactiva cuando no existe)
 stubBin($sctl, $beLog, 'if [ -f '.escapeshellarg("$sctl.rc").' ]; then exit $(cat '.escapeshellarg("$sctl.rc").'); fi; exit 3');
 $restoreLog = "$SCRATCH/run/tlania-restore.log";
 $restoreLock = "$SCRATCH/run/tlania-restore.lock";
@@ -247,7 +247,7 @@ $cli = array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stder
     'define("TLANIA_HELPER_NO_MAIN", TRUE); require $argv[1];'
     .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); exit(be_main(array_merge(array($argv[1]), array_slice($argv, 3))));',
     '--', $be, $backupDir);
-// PEAR Console_Getopt itself raises a strlen(null) deprecation on some PHP 8.5 builds: not ours
+// PEAR Console_Getopt genera por sí mismo una advertencia de obsolescencia strlen(null) en algunas compilaciones de PHP 8.5: no es nuestra
 $noPhp = function ($s) {
     foreach (explode("\n", $s) as $l)
         if (preg_match('/(Deprecated|Warning|Notice|Fatal error|Parse error):/', $l) && strpos($l, 'Console/Getopt.php') === FALSE) return FALSE;
@@ -271,7 +271,7 @@ ok(is_file($restoreLog) && filesize($restoreLog) === 0 && (fileperms($restoreLog
 ok(is_file($restoreLock) && !is_link($restoreLock) && (fileperms($restoreLock) & 0777) === 0600,
     'FX-70: the start lock is a root-only regular file');
 
-// options are still validated before anything starts
+// las opciones se siguen validando antes de iniciar nada
 @unlink($beLog);
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', 'x.tar;id',
     '--tmpdir', $backupDir, '--components', 'as_db')));
@@ -283,7 +283,7 @@ ok($rc != 0 && count(calls($beLog)) == 0, '--detach with a missing backup file i
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--backup', '--detach', '--backupfile', $backupName,
     '--tmpdir', $backupDir, '--components', 'as_db')));
 ok($rc != 0 && strpos($err, '--detach') !== FALSE && count(calls($beLog)) == 0, '--detach is only accepted with --restore');
-// FX-70: the --detach path refuses what the foreground restore refuses
+// la ruta --detach rechaza lo que rechaza la restauración en primer plano
 symlink("$backupDir/$backupName", "$backupDir/linked.tar");
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', 'linked.tar',
     '--tmpdir', $backupDir, '--components', 'as_db')));
@@ -301,7 +301,7 @@ list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach',
 ok($rc != 0 && strpos($err, 'unimplemented components: no_such_thing') !== FALSE && count(calls($beLog)) == 0,
     'FX-70: --detach with an unknown component is refused before systemd-run');
 
-// FX-70: a start lock held by another start refuses this one and keeps the log
+// un cerrojo de inicio tomado por otro inicio rechaza a este y conserva el registro
 file_put_contents($restoreLog, "restoring\n");
 $hLock = fopen($restoreLock, 'c');
 flock($hLock, LOCK_EX);
@@ -313,7 +313,7 @@ $c = calls($beLog);
 $sdCalls = array_filter($c, function ($call) { return $call[0] == 'systemd-run'; });
 ok($rc != 0 && strpos($err, 'already') !== FALSE && count($sdCalls) == 0 && file_get_contents($restoreLog) === "restoring\n",
     'FX-70: a held start lock refuses a second start without systemd-run and keeps the log ('.json_encode($c).')');
-// a symlinked lock or log is refused and its target is not touched
+// un cerrojo o registro con enlace simbólico se rechaza y su destino no se toca
 @unlink($beLog);
 file_put_contents("$SCRATCH/victim", "keep\n");
 unlink($restoreLock);
@@ -332,7 +332,7 @@ ok($rc != 0 && count($sdCalls) == 0 && file_get_contents("$SCRATCH/victim") === 
     'FX-70: a symlinked restore log is refused before systemd-run and its target is kept');
 unlink($restoreLog);
 
-// a second restore is refused while the unit is active, and the running log is kept
+// una segunda restauración se rechaza mientras la unidad está activa, y se conserva el registro en curso
 file_put_contents($restoreLog, "restoring\n");
 file_put_contents("$sctl.rc", '0');
 @unlink($beLog);
@@ -360,7 +360,7 @@ list($rc, $out, $err) = $st("half done\n", FALSE);
 ok($rc === 0 && $out === "STATE failed\nhalf done\n", '--restore-status: inactive unit without exit marker (killed) is failed');
 list($rc, $out, $err) = $st(NULL, FALSE);
 ok($rc === 0 && $out === "STATE none\n", '--restore-status: no log and no unit is none');
-// FX-70: the exit marker counts only as the last non-empty line of the log of an inactive unit
+// la marca de salida cuenta solo como la última línea no vacía del registro de una unidad inactiva
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\nmore\n", TRUE);
 ok($rc === 0 && strpos($out, "STATE running\n") === 0, 'FX-70: --restore-status: marker before more output with the unit active is running ('.json_encode($out).')');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\n", TRUE);
