@@ -128,7 +128,7 @@ function saveApplets_Admin($module_name)
 
 function getAction()
 {
-    if(getParameter("save_new")) //Get parameter by POST (submit)
+    if(getParameter("save_new")) //Obtener parámetro por POST (envío)
         return "save_new";
     else
         return "report"; //cancel

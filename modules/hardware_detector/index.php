@@ -553,7 +553,7 @@ function setDataCardHardware(&$pDB){
 
 function getAction()
 {
-    if(getParameter("save_new")) //Get parameter by POST (submit)
+    if(getParameter("save_new")) //Obtener parámetro por POST (envío)
         return "save_new";
     else if(getParameter("save_edit"))
         return "save_edit";
@@ -561,7 +561,7 @@ function getAction()
         return "delete";
     else if(getParameter("new_open")) 
         return "view_form";
-    else if(getParameter("action")=="view")      //Get parameter by GET (command pattern, links)
+    else if(getParameter("action")=="view")      //Obtener parámetro por GET (patrón de comandos, enlaces)
         return "view_form";
     else if(getParameter("action")=="view_edit")
         return "view_form";

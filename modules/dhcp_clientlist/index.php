@@ -184,7 +184,7 @@ function viewFormDhcpClientlist($smarty, $module_name, $local_templates_dir, &$p
     $_DATA  = $_POST;
     $action = getParameter("action");
     $id     = getParameter("id");
-    $smarty->assign("ID", $id); //persistence id with input hidden in tpl
+    $smarty->assign("ID", $id); //id de persistencia con input oculto en la plantilla
 
     if($action=="see_dhcpclient")
         $oForm->setViewMode();
@@ -287,7 +287,7 @@ function createFieldForm()
 
 function getAction()
 {
-    if(getParameter("save_dhcpclient")) //Get parameter by POST (submit)
+    if(getParameter("save_dhcpclient")) //Obtener parámetro por POST (envío)
         return "save_dhcpclient";
     else if(getParameter("new_dhcpclient"))
         return "new_dhcpclient";
