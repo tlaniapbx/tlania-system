@@ -35,7 +35,7 @@
  *     se rechaza mientras la unidad esté activa.
  *  4. backupengine --restore-status informa running / ok / failed / none a partir del estado de la unidad
  *     y de la marca de salida de ese registro.
- *  5. Endurecimiento: systemd-run recibe --expand-environment=no; el inicio toma un cerrojo exclusivo de root
+ *  5. Endurecimiento FX-70: systemd-run recibe --expand-environment=no; el inicio toma un cerrojo exclusivo de root
  *     (se rechaza cuando está tomado o es un enlace simbólico) para que un segundo inicio no pueda truncar el registro
  *     de una restauración en curso; la marca de salida cuenta solo como la última línea no vacía del registro de
  *     una unidad inactiva; la página deja de consultar tras un número acotado de respuestas fallidas con un
@@ -283,7 +283,7 @@ ok($rc != 0 && count(calls($beLog)) == 0, '--detach with a missing backup file i
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--backup', '--detach', '--backupfile', $backupName,
     '--tmpdir', $backupDir, '--components', 'as_db')));
 ok($rc != 0 && strpos($err, '--detach') !== FALSE && count(calls($beLog)) == 0, '--detach is only accepted with --restore');
-// la ruta --detach rechaza lo que rechaza la restauración en primer plano
+// FX-70: la ruta --detach rechaza lo que rechaza la restauración en primer plano
 symlink("$backupDir/$backupName", "$backupDir/linked.tar");
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', 'linked.tar',
     '--tmpdir', $backupDir, '--components', 'as_db')));
@@ -301,7 +301,7 @@ list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach',
 ok($rc != 0 && strpos($err, 'unimplemented components: no_such_thing') !== FALSE && count(calls($beLog)) == 0,
     'FX-70: --detach with an unknown component is refused before systemd-run');
 
-// un cerrojo de inicio tomado por otro inicio rechaza a este y conserva el registro
+// FX-70: un cerrojo de inicio tomado por otro inicio rechaza a este y conserva el registro
 file_put_contents($restoreLog, "restoring\n");
 $hLock = fopen($restoreLock, 'c');
 flock($hLock, LOCK_EX);
@@ -360,7 +360,7 @@ list($rc, $out, $err) = $st("half done\n", FALSE);
 ok($rc === 0 && $out === "STATE failed\nhalf done\n", '--restore-status: inactive unit without exit marker (killed) is failed');
 list($rc, $out, $err) = $st(NULL, FALSE);
 ok($rc === 0 && $out === "STATE none\n", '--restore-status: no log and no unit is none');
-// la marca de salida cuenta solo como la última línea no vacía del registro de una unidad inactiva
+// FX-70: la marca de salida cuenta solo como la última línea no vacía del registro de una unidad inactiva
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\nmore\n", TRUE);
 ok($rc === 0 && strpos($out, "STATE running\n") === 0, 'FX-70: --restore-status: marker before more output with the unit active is running ('.json_encode($out).')');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\n", TRUE);
