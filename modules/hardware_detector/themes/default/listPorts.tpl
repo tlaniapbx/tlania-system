@@ -83,7 +83,7 @@
                             <legend id="{$data.DESC.ID}" class="sombreado">{$CARD} # {$data.DESC.ID}: {$data.DESC.TIPO} {$data.DESC.ADICIONAL} </legend>
                             <table border ='0' align="left" cellspacing="0" cellpadding="3" width="100%">
                                 <tr>
-                                    <td class="textConf" width="25%" style="background-color:#EFEFEF">
+                                    <td class="textConf" width="25%" style="background-color:rgba(127,127,127,.12)">
                                         <div valign="middle">
                                             <div>{$SET_PARAMETERS_PORTS}.</div>
                                             <div align="center"><a id="confSPAN{$data.DESC.ID}" class="confSPAN">{$Configuration_Span}</a></div>
@@ -93,7 +93,7 @@
                                         </div>
                                     </td>
                                     <td width="5px"></td> <!-- Espàcio -->
-                                    <td align="right" style="background-color:#EFEFEF">
+                                    <td align="right" style="background-color:rgba(127,127,127,.12)">
                                         <table border ='0' align="right" cellspacing="0" cellpadding="0">
                                             <tr> 
                                                 <td colspan="4">
@@ -105,7 +105,7 @@
                                                                     <tr>
                                                                 {/if}
                                                                         <td>
-                                                                            <table style='border:1px #CCCCCC solid;padding:1px;background-color:white;' border='0' callpadding='0' cellspacing='0' onMouseOver="this.style.backgroundColor='#f2f2f2';" onMouseOut="this.style.backgroundColor='#ffffff';">
+                                                                            <table style='border:1px #CCCCCC solid;padding:1px;background-color:rgba(127,127,127,.08);' border='0' callpadding='0' cellspacing='0' onMouseOver="this.style.backgroundColor='#f2f2f2';" onMouseOut="this.style.backgroundColor='#ffffff';">
                                                                                 <tr><td  align='center' style='font-size:11px;background-image:url(modules/hardware_detector/images/{$puerto.ESTADO_DAHDI});height:64px;width:68px;background-repeat:no-repeat;vertical-align:top'><p><br />{$puerto.TIPO}<br />{$puerto.LOCALIDAD} </p></td></tr>
                                                                                 <tr><td  align='center' style='width:68px;height:28px;font-size:11px;color:{$puerto.ESTADO_ASTERISK_COLOR}'>{$puerto.ESTADO_ASTERISK}</td></tr>
                                                                             </table>
@@ -117,7 +117,7 @@
                                                             {/foreach}
                                                     {else}
                                                         <tr>
-                                                            <td style='border:1px #CCCCCC solid;padding:1px;background-color:white'>{$PORT_NOT_FOUND}</td>
+                                                            <td style='border:1px #CCCCCC solid;padding:1px;background-color:rgba(127,127,127,.08)'>{$PORT_NOT_FOUND}</td>
                                                         </tr>
                                                     {/if}
                                                 </table>
@@ -150,7 +150,7 @@
           <td>
             <table border ='0' align="center" cellspacing="0" cellpadding="0" class="table_title_row" width='100%'>
             <tr>
-                 <td style='border:1px #CCCCCC solid;padding:1px;background-color:white;font-size:10;'>{foreach from=$arrMisdn item=info}{$info}<br/>{/foreach}
+                 <td style='border:1px #CCCCCC solid;padding:1px;background-color:rgba(127,127,127,.08);font-size:10px;'>{foreach from=$arrMisdn item=info}{$info}<br/>{/foreach}
                  </td>
             </tr>
             </table>
