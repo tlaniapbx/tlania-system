@@ -21,7 +21,7 @@ archivos originales, nunca para código de origen externo (*upstream*).
 
 ## Original y trabajo de Tlania
 
-- Los avisos por archivo y `NOTICE` son los que prevalecen; este documento solo los resume. Política: `docs/legal/COPYRIGHT-POLICY.md` en tlania-distro.
+- Los avisos por archivo y `NOTICE` son los que prevalecen; este documento solo los resume. Política: `tlania-distro/docs/legal/COPYRIGHT-POLICY.md`.
 - Los titulares originales se conservan y nunca se reemplazan.
 
 | Dónde está la información | Archivos |
