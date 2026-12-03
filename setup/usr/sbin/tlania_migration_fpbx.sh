@@ -264,9 +264,9 @@ function restore_asterisksql {
 	echo featurescodes
 	mysql -uroot $TEMPDB -e "UPDATE asterisk.featurecodes prod, featurecodes mig SET prod.customcode=mig.customcode WHERE mig.featurename = prod.featurename and mig.customcode <> '';"
 	mysql -uroot $TEMPDB -e "UPDATE asterisk.featurecodes prod, featurecodes mig SET prod.enabled=mig.enabled WHERE mig.featurename = prod.featurename and mig.enabled <> prod.enabled;"
-	#Settings TODO
+	# Ajustes (pendiente)
 	#elect mig.keyword, mig.value from freepbx_settings mig, asterisk.tlaniapbx_settings prod where prod.keyword = mig.keyword and prod.value <> mig.value and mig.value NOT REGEXP 'freepbx|angoma|cxpanel' and mig.keyword NOT REGEXP 'ast|http|moduleadmin|authtype|useresmwi|ampmgrpass|cdrdbname|disable_css_autogen';
-	#Globals TODO
+	# Globales (pendiente)
 	echo iax
 	mysql -uroot $TEMPDB -e "TRUNCATE TABLE asterisk.iax;"
         mysql -uroot $TEMPDB -e "INSERT INTO asterisk.iax SELECT id, keyword, data, flags FROM iax;"

@@ -716,7 +716,7 @@ function be_platform_unit($sName)
 }
 
 /**
- * Completa las rutas de los componentes del plan marcados 'platform' (se llama antes de un respaldo o de una
+ * Completa las rutas de los componentes del plan de respaldo marcados 'platform' (se llama antes de un respaldo o de una
  * restauración; de nuevo cuando cambian los datos de la plataforma, reiniciando $GLOBALS['BACKUP_PLAN_RESOLVED']):
  *  - sasldb:      path = file.sasldb, restoreown = root:group.sasldb, rootfiles = su nombre
  *  - cyrus_partition: parentdir/dirname = dir.cyrus_partition (el archivo conserva su archivedir)
