@@ -351,11 +351,11 @@ class paloNetwork
      *      $arreglo["dns_ip_2"]    DNS secundario de la maquina
      *      $arreglo["gateway_ip"]  IP del gateway asociado a la interfaz externa
      *      $arreglo["gateway_dev"] (opcional) dispositivo del gateway
-     *  La función devuelve VERDADERO en caso de éxito, FALSO en caso de error.
+     *  La función devuelve TRUE en caso de éxito, FALSE en caso de error.
      *
      * @param   mixed   $config_red Nueva configuración deseada de la red
      *
-     * @return  bool    VERDADERO en éxito, FALSO en error
+     * @return  bool    TRUE en éxito, FALSE en error
      */
     function escribir_configuracion_red_sistema($config_red)
     {
@@ -381,7 +381,7 @@ class paloNetwork
      * @param   string  $ip     (opcional)  IP a asignar en caso static
      * @param   string  $mask   (opcional)  Máscara a asignar en caso static
      *
-     * @return  bool    VERDADERO en éxito, FALSO en error
+     * @return  bool    TRUE en éxito, FALSE en error
      */
     function escribirConfiguracionInterfaseRed($dev, $tipo, $ip="", $mask="")
     {

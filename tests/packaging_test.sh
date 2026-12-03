@@ -18,7 +18,7 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text (and the variables and functions it names) later, in eval
+# shellcheck disable=SC2016,SC2034,SC2317  # check() evalúa más tarde el texto de su condición (y las variables y funciones que nombra), en eval
 # .deb construido de tlania-system: campos de control, contenido, modos y scripts del mantenedor
 # leídos con dpkg-deb del propio paquete (sin interpretar un spec); el postinst y el postrm
 # se ejecutan sobre una raíz falsa (semilla de genconf_parameters, migración del cron del respaldo automático, purga

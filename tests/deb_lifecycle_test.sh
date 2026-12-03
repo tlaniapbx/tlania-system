@@ -18,7 +18,7 @@
 #
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
-# shellcheck disable=SC2016,SC2034,SC2317  # check() evaluates its condition text later, in eval (variables are read there)
+# shellcheck disable=SC2016,SC2034,SC2317  # check() evalúa más tarde el texto de su condición, en eval (ahí se leen las variables)
 # Instalación, actualización, eliminación, reinstalación y purga del .deb de tlania-system en un sistema Debian 13
 # arrancado (systemd como PID 1, root, apt con acceso a un espejo de Debian).
 #
