@@ -328,7 +328,7 @@ if (!is_null($root)) {
     usleep(1200000);    // la tabla restaurada se crea al menos un segundo después
     list($r, $o) = load_as_db($U);
     check($r === TRUE && in_array('issabelpbx_settings', tables('asterisk')) && in_array('tlaniapbx_settings', tables('asterisk')),
-        'loading the Issabel dump over a Tlania system leaves both settings tables (the trap of T7.9)');
+        'loading the Issabel dump over a Tlania system leaves both settings tables');
     @unlink($RUNLOG);
     $comp = $GLOBALS['BACKUP_PLAN']['asterisk']['as_db'];
     list($r, $o) = quiet(function () use ($comp, $U) { return postrestore_as_db('asterisk/as_db', $comp, $U); });
@@ -347,7 +347,7 @@ if (!is_null($root)) {
         && q1("SELECT value FROM asterisk.tlaniapbx_settings WHERE keyword = 'BRAND_TITLE'") === array(array('TlaniaPBX'))
         && q1("SELECT value FROM asterisk.tlaniapbx_settings WHERE keyword = 'MODULE_REPO'") === array(array(''))
         && q1("SELECT value, options FROM asterisk.tlaniapbx_settings WHERE keyword = 'PHP_ERROR_HANDLER_OUTPUT'") === array(array('tlaniapbxlog', 'dbug,tlaniapbxlog,off')),
-        'D18 settings rows: keyword renamed with the administrator value, old defaults replaced');
+        'settings rows: keyword renamed with the administrator value, old defaults replaced');
     check(q1('SELECT module, id FROM asterisk.notifications ORDER BY id') === array(array('tlaniapbx', 'NEWUPDATES'), array('retrieve_conf', 'SYMLINKNOTICE')),
         'M6: notifications module renamed');
     check(q1('SELECT COUNT(*) FROM asteriskcdrdb.cdr') === array(array(2)) && q1("SELECT dcontext FROM asteriskcdrdb.cdr WHERE uniqueid = '1767225600.1'") === array(array('issabel-test-echo')),

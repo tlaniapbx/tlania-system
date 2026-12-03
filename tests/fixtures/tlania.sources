@@ -4,7 +4,7 @@
 # the Debian mirrors; Tlania does not mirror them.
 #
 # Tlania 0.1.0 alpha (proof of concept) is published only in tlania-13-testing; the stable
-# suite tlania-13 stays disabled and empty until the first non-alpha release (D21).
+# suite tlania-13 stays disabled and empty until the first non-alpha release.
 # A channel is switched by changing "Enabled:" in its stanza; upgrades of tlania-release
 # keep local changes to this file.
 

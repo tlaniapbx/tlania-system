@@ -19,7 +19,7 @@
 -- SPDX-License-Identifier: GPL-2.0-or-later
 -- Synthetic asterisk database of an Issabel 5 GUI backup (tests/backup_issabel5_restore_test.php).
 -- Shape of backupengine's dump (mysqldump --no-data with CREATE TABLE IF NOT EXISTS, then the
--- data); the old names of D7/D18. Every value is invented for the test: no data of a real system.
+-- data); the old Issabel names. Every value is invented for the test: no data of a real system.
 DROP TABLE IF EXISTS `issabelpbx_settings`;
 CREATE TABLE IF NOT EXISTS `issabelpbx_settings` (
   `keyword` varchar(50) NOT NULL,

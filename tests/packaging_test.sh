@@ -177,7 +177,7 @@ check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
 check "first install: genconf_parameters seeded (oslec)" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
 check "first install: statoverride root root 0700 on the restore point directory" \
     'grep -qx "root root 0700 $r/var/lib/tlania/backupengine" "$r/statoverride" && [ "$(stat -c %a "$r/var/lib/tlania/backupengine")" = 700 ]'
-check "first install: statoverride asterisk asterisk 0750 on /var/www/backup (GUI uploads and deletes, T15.5 B1)" \
+check "first install: statoverride asterisk asterisk 0750 on /var/www/backup (GUI uploads and deletes)" \
     'grep -qx "asterisk asterisk 0750 $r/var/www/backup" "$r/statoverride" && [ "$(stat -c %a "$r/var/www/backup")" = 750 ]'
 run "$r" postinst configure 5.0.0.29
 check "configure again: an administrator's override is kept (one line each)" '[ "$(wc -l < "$r/statoverride")" = 2 ]'
@@ -326,7 +326,7 @@ check "tlania_apt: apt-get from the platform layer" 'grep -q "'"'"'bin.pkg_manag
 check "betachannel: deb822 Enabled: of apt.testing_suite in file.apt_sources" \
     'grep -q "TlaniaPlatform::get('"'"'apt.testing_suite'"'"')" "$PRIV/betachannel"'
 check "betachannel: no dnf" '! grep -q dnf "$PRIV/betachannel"'
-check "backupengine: untrusted SQL loaded with mysql --sandbox (T18.3 F1)" 'grep -q -- "--sandbox" "$PRIV/backupengine"'
+check "backupengine: untrusted SQL loaded with mysql --sandbox" 'grep -q -- "--sandbox" "$PRIV/backupengine"'
 
 # --- módulos de esta unidad ---
 check "shutdown: no at/echo pipeline" '! grep -Eq "\| *at now" "$MOD/shutdown/index.php"'

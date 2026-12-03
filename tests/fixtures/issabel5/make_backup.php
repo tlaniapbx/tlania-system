@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Builds a synthetic Issabel 5 GUI backup with the shape of the T0.6 issabelbackup-*.tar of the
+ * Builds a synthetic Issabel 5 GUI backup with the shape of the issabelbackup-*.tar of the
  * reference VM (tests/backup_issabel5_restore_test.php). Nothing in it comes from a real system.
  *
  *   php make_backup.php OUTDIR   ->  OUTDIR/issabelbackup-20260101000000-t5.tar
