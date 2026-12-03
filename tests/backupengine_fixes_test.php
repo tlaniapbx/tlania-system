@@ -653,8 +653,8 @@ $mp = $BACKUP_PLAN['otros']['menus_permissions']['components'];
 $aclPerm = $emailPerm = NULL;
 foreach ($mp as $c) if ($c['path'] === '/var/www/db/acl.db') $aclPerm = $c['restoreperm'];
 foreach ($BACKUP_PLAN['email']['em_db']['components'] as $c) if ($c['path'] === '/var/www/db/email.db') $emailPerm = $c['restoreperm'];
-check($aclPerm === 0640, 'restored acl.db is 0640 (password hashes, T18.6 F6)', sprintf('%o', (int)$aclPerm));
-check($emailPerm === 0640, 'restored email.db is 0640 (mail passwords, T18.6 F6)', sprintf('%o', (int)$emailPerm));
+check($aclPerm === 0640, 'restored acl.db is 0640 (password hashes)', sprintf('%o', (int)$aclPerm));
+check($emailPerm === 0640, 'restored email.db is 0640 (mail passwords)', sprintf('%o', (int)$emailPerm));
 
 $pgMark = "$SCRATCH/prosodygroup.ran";
 $pgStub = "$SCRATCH/prosodygroup-ok";

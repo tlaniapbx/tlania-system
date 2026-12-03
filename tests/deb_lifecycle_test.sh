@@ -146,7 +146,7 @@ check "before remove: system is the only top-level menu" \
 dpkg -r $P > "$T/remove.log" 2>&1; rc=$?
 check "remove succeeds (rc=$rc)" '[ $rc = 0 ]'
 check "remove: system menus gone" '[ "$(menus)" = 0 ]'
-check "remove: databases, backup row, backup and restore point kept (D40)" \
+check "remove: databases, backup row, backup and restore point kept" \
     '[ "$(autob)" = 1 ] && [ -f /var/www/backup/back-lifecycle-seed.tar ] && [ -f $BE/lifecycle-seed/manifest ]'
 check "remove: generated cron files kept until purge" '[ -f /etc/cron.d/tlania-automatic-backup ] && [ -f /etc/cron.daily/rm_backups ]'
 check "remove: record kept as removed" '[ -e /var/lib/tlania/modules/$P.removed ]'
