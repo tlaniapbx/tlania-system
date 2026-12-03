@@ -139,13 +139,13 @@ function createFieldForm()
 
 function getAction()
 {
-    if(getParameter("show")) //Get parameter by POST (submit)
+    if(getParameter("show")) //Obtener parámetro por POST (envío)
         return "show";
     if(getParameter("save"))
         return "save";
     else if(getParameter("new"))
         return "new";
-    else if(getParameter("action")=="show") //Get parameter by GET (command pattern, links)
+    else if(getParameter("action")=="show") //Obtener parámetro por GET (patrón de comandos, enlaces)
         return "show";
     else
         return "report";
