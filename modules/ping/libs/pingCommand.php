@@ -74,4 +74,52 @@ function ping_build_command($sSend, $sHost)
     }
     return NULL;
 }
+
+/**
+ * Inicio del documento que muestra el resultado dentro del marco de la página.
+ * Sin él, el navegador pinta el marco con fondo blanco y letra negra aunque el
+ * tema de Tlania esté en modo oscuro. El marco sigue el tema elegido en Tlania,
+ * no la preferencia del sistema operativo: toma el atributo data-tlania-theme de
+ * la página que lo contiene (o, si no puede leerlo, la preferencia guardada en
+ * localStorage con la clave tlania-theme) y lo vuelve a leer si se cambia el tema.
+ * Cada modo declara su color-scheme y un fondo opaco con texto de alto contraste,
+ * así nunca queda texto claro sobre fondo claro ni oscuro sobre oscuro. Sin
+ * JavaScript se usa el modo oscuro, que es el predeterminado del tema.
+ *
+ * @return string HTML hasta la apertura de <body>
+ */
+function ping_result_head()
+{
+    $script = "(function () {"
+        ." var root = document.documentElement, parentRoot = null;"
+        ." try { parentRoot = window.parent !== window ? window.parent.document.documentElement : null; } catch (e) { parentRoot = null; }"
+        ." function pick(v) { return v === 'light' || v === 'dark' ? v : null; }"
+        ." function apply() {"
+        ." var t = null;"
+        ." try { t = parentRoot ? pick(parent.document.documentElement.getAttribute('data-tlania-theme')) : null; } catch (e) { t = null; }"
+        ." if (!t) { try { t = pick(localStorage.getItem('tlania-theme')); } catch (e) { t = null; } }"
+        ." root.setAttribute('data-tlania-theme', t || 'dark');"
+        ." }"
+        ." apply();"
+        ." if (parentRoot && window.MutationObserver) {"
+        ." new MutationObserver(apply).observe(parentRoot, { attributes: true, attributeFilter: ['data-tlania-theme'] });"
+        ." }"
+        ." })();";
+    return "<!DOCTYPE html>\n<html lang=\"es-MX\" data-tlania-theme=\"dark\">\n<head>\n<meta charset=\"utf-8\">\n"
+        ."<style>html { color-scheme: dark; background: #0c222b; color: #f7ebdd; }"
+        ." html[data-tlania-theme=\"light\"] { color-scheme: light; background: #ffffff; color: #13262a; }"
+        ." body { margin: 0; padding: 0; color: inherit; font: 500 12.5px/1.55 ui-monospace, \"JetBrains Mono\", monospace; }</style>\n"
+        ."<script>".$script."</script>\n"
+        ."</head>\n<body>\n";
+}
+
+/**
+ * Cierre del documento abierto por ping_result_head().
+ *
+ * @return string
+ */
+function ping_result_tail()
+{
+    return "</body>\n</html>\n";
+}
 ?>

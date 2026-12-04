@@ -820,17 +820,29 @@
     font-size: 11px;
     font-family:Verdana,Arial,Helvetica,sans-serif;
 }
+/* Leyenda de estado de puertos: sin alto ni ancho fijos, para que el título y
+   el último renglón (Control de Hardware) no queden cortados */
 .fielform  {
     border-color:#9C9C9C;
     border-width:thin;
     color:black;
     font-family:Verdana,Arial,Helvetica,sans-serif;
     font-size:12px;
-    /*height:auto;*/
-    height:190px;
+    height:auto;
     position:relative;
-    /*width:96%;*/
-    width: 300px;
+    width:auto;
+    min-width:300px;
+    max-width:100%;
+    box-sizing:border-box;
+    text-align:left;
+}
+/* El tema da a la leyenda ancho de 100 % más relleno y borde, y la celda la
+   alinea a la derecha: el título se salía del recuadro y quedaba cortado */
+.fielform legend {
+    width:auto;
+    max-width:100%;
+    box-sizing:border-box;
+    white-space:nowrap;
 }
 
 .fielform2  {

@@ -49,9 +49,12 @@ if(!$isUserAuth) { die('Unauthorized'); }
 
 include_once __DIR__.'/libs/pingCommand.php';
 
+// documento con los colores del tema: el marco no hereda los estilos de la página
+echo ping_result_head();
 $cmd = ping_build_command((string)($_REQUEST['send'] ?? ''), (string)($_REQUEST['hostname'] ?? ''));
 if (is_null($cmd)) {
     echo htmlspecialchars('Invalid request');
+    echo ping_result_tail();
     exit;
 }
 
@@ -64,6 +67,7 @@ $proc = proc_open($cmd, array(
 ), $pipes);
 if (!is_resource($proc)) {
     echo htmlspecialchars('Failed to run '.$cmd[0]);
+    echo ping_result_tail();
     exit;
 }
 while (($line = fgets($pipes[1])) !== FALSE) {
@@ -73,4 +77,5 @@ while (($line = fgets($pipes[1])) !== FALSE) {
 }
 fclose($pipes[1]);
 proc_close($proc);
+echo ping_result_tail();
 ?>

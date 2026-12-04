@@ -284,7 +284,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     $oGrid->addNew("backup",_tr("Backup"));
     $oGrid->deleteList(_tr("Are you sure you wish to delete backup (s)?"),'delete_backup',_tr("Delete"));
     $oGrid->customAction("view_form_FTP",_tr("FTP Backup"), "cloud");
-    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='Upload' onchange='return confirm_upload(this)'> ");
+    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."' onchange='return confirm_upload(this)'> ");
 
     $backupIntervals = array(
         'DISABLED'  =>  _tr('DISABLED'),
@@ -549,7 +549,9 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
             $attributeID = $optionGeneral->getAttribute("id");
             $option = $optionGeneral->getElementsByTagName("option");
             foreach($option as $value) {
-                $arrBackupOptions[$attributeID][$value->nodeValue]["disable"] = "";
+                // Los componentes que Tlania ya no ofrece se omiten (ver Array_Options)
+                if (isset($arrBackupOptions[$attributeID][$value->nodeValue]))
+                    $arrBackupOptions[$attributeID][$value->nodeValue]["disable"] = "";
             }
         }
     }
@@ -578,6 +580,13 @@ function process_backup($smarty, $local_templates_dir, $module_name)
         $clavesBackup = array_merge($clavesBackup, array_keys($opcionBackup));
     }
     $clavesSeleccion = array_intersect($clavesBackup, array_keys($_POST));
+
+    // Sin componentes marcados no hay nada que respaldar: se avisa en lugar de
+    // ejecutar el motor de respaldo, que generaba un archivo vacío y anunciaba éxito.
+    if (count($clavesSeleccion) <= 0) {
+        $smarty->assign('ERROR_MSG', _tr('Choose an option to backup'));
+        return backup_form($smarty, $local_templates_dir, $module_name);
+    }
 
     // Ejecución del comando en sí
     $sArchivoBackup = 'tlaniabackup-'.date('YmdHis').'-'.substr(session_id(), 0, 1).substr(session_id(), -1, 1).'.tar';
@@ -693,13 +702,10 @@ function Array_Options($disabled="")
             "ep_db"             =>  array("desc"=>_tr('Database')),
             "ep_config_files"   =>  array("desc"=>_tr('Configuration Files')),
         ),
+        /* Tlania no incluye Call Center CE, Asternic, FOP2, SugarCRM, VtigerCRM ni
+         * A2Billing: sus componentes (callcenter_db, asternic_db, FOP2_settings_db,
+         * sugar_db, vtiger_db, a2billing_db) ya no se ofrecen en la interfaz. */
         "otros"         =>  array(
-            "callcenter_db"     =>  array("desc"=>_tr('Call Center CE Database')),
-            "asternic_db"       =>  array("desc"=>_tr('Asternic Call Center Stats Database')),
-            "FOP2_settings_db"  =>  array("desc"=>_tr('FOP2 User Settings')),
-            "sugar_db"          =>  array("desc"=>_tr('SugarCRM Database')),
-            "vtiger_db"         =>  array("desc"=>_tr('VtigerCRM Database')),
-            "a2billing_db"      =>  array("desc"=>_tr('A2billing Database')),
             "mysql_db"          =>  array("desc"=>_tr('Mysql Database')),
             "menus_permissions" =>  array("desc"=>_tr('Menus and Permissions'))
         ),
