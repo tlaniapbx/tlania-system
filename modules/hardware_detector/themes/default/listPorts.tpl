@@ -204,7 +204,7 @@
                     <td></td>
                     <br>
                     <td align="right">
-                        <input type="button" value="Save" onclick="saveSpanConfiguration({$cnt});" class="boton"/>
+                        <input type="button" value="{$SAVE}" onclick="saveSpanConfiguration({$cnt});" class="boton"/>
                     </td>
                 </tr>
             </table>

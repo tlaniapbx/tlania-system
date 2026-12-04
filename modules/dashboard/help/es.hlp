@@ -7,7 +7,7 @@
 
 <h1>{$node_name}</h1>
 
-<p>La opción "Dashboard" (panel de control) del menú "Sistema" es la primera pantalla de Tlania. Muestra de un vistazo el estado del servidor y le da acceso rápido a algunas tareas de administración. La información se agrupa en recuadros llamados applets, como "Recursos del Sistema", "Estado de Procesos", "Discos Duros", "Gráfico de Rendimiento" o "Actividad de Comunicación". Puede elegir qué applets se muestran en "Sistema" → "Dashboard" → "Administrador de Applets". A continuación se describe brevemente cada uno.</p>
+<p>La opción "Panel de control" del menú "Sistema" es la primera pantalla de Tlania. Muestra de un vistazo el estado del servidor y le da acceso rápido a algunas tareas de administración. La información se agrupa en recuadros llamados applets, como "Recursos del Sistema", "Estado de Procesos", "Discos Duros", "Gráfico de Rendimiento" o "Actividad de Comunicación". Puede elegir qué applets se muestran en "Sistema" → "Panel de control" → "Administrador de Applets". A continuación se describe brevemente cada uno.</p>
 <p><b>Recursos del Sistema: </b>muestra información general del servidor en el que se ejecuta Tlania, como el uso de procesador, de memoria RAM y de memoria de intercambio (swap), y el tiempo que lleva encendido.</p>
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_system_resources.png" border="0" />
 <p>Figura 1</p>
