@@ -243,8 +243,19 @@ if (function_exists('nc_action_ifconf')) {
     check(called(array('hostnamectl', 'set-hostname', 'pbx.example.com')), 'genconf: hostnamectl set-hostname');
     check(called(array('systemctl', 'try-restart', 'postfix.service')), 'genconf: postfix try-restart');
     $h = file_get_contents("$etc/hosts");
-    check(strpos($h, "127.0.0.1\tlocalhost pbx.example.com localhost.localdomain\n") !== FALSE && strpos($h, '::1 localhost6') !== FALSE,
-        'genconf: /etc/hosts 127.0.0.1 line rewritten, others kept');
+    // Debian layout: the FQDN on 127.0.1.1 (so `hostname -f` gives it), never on 127.0.0.1, where it
+    // made `hostname -f` answer "localhost".
+    check(strpos($h, "127.0.0.1\tlocalhost localhost.localdomain\n") !== FALSE && strpos($h, '::1 localhost6') !== FALSE,
+        'genconf: /etc/hosts 127.0.0.1 line without the hostname, others kept');
+    check(strpos($h, "127.0.1.1\tpbx.example.com\tpbx\n") !== FALSE && strpos($h, 'pbx.example.com localhost') === FALSE,
+        'genconf: /etc/hosts gets the 127.0.1.1 FQDN line');
+    $hostsBefore = $h;
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost old.example.org\n127.0.1.1\told.example.org\told\n::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname with an existing 127.0.1.1 line returns TRUE');
+    $h = file_get_contents("$etc/hosts");
+    check($h === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: the old 127.0.1.1 line is replaced, not duplicated');
+    file_put_contents("$etc/hosts", $hostsBefore);
     $m = file_get_contents("$etc/main.cf");
     check(strpos($m, "myhostname = pbx.example.com\n") !== FALSE && strpos($m, "mydomain = example.com\n") !== FALSE
         && strpos($m, 'inet_interfaces = all') !== FALSE, 'genconf: postfix myhostname/mydomain updated');
