@@ -517,20 +517,55 @@ function nc_set_hostname($sHostname)
         return FALSE;
     }
 
-    // En /etc/hosts, reemplazar el hostname de 127.0.0.1
+    /* En /etc/hosts, con la disposición de Debian: 127.0.0.1 solo para localhost y el FQDN con su nombre
+     * corto en 127.0.1.1. Con el FQDN en la línea de 127.0.0.1, `hostname -f` respondía "localhost". */
     $sHosts = nc_path('hosts');
     if (is_readable($sHosts)) {
+        $lineas = file($sHosts);
+        $partes = explode('.', $sHostname, 2);
+        $aNombres = (count($partes) > 1) ? array($sHostname, $partes[0]) : array($sHostname);
+        /* La primera línea 127.0.1.1 es la del equipo (disposición de Debian). Sus alias se conservan,
+         * salvo el nombre anterior: el primer nombre y todo nombre con su misma primera etiqueta, esté
+         * primero el FQDN o el nombre corto. Las demás líneas 127.0.1.1 quedan como estaban. */
+        foreach ($lineas as $sLinea) {
+            if (!preg_match('/^127\.0\.1\.1\s+(.*)$/', trim(preg_replace('/#.*$/', '', $sLinea)), $regs)) continue;
+            $aViejos = preg_split('/\s+/', $regs[1]);
+            $sCortoViejo = explode('.', $aViejos[0], 2)[0];
+            foreach ($aViejos as $sNombre) {
+                if (strcasecmp(explode('.', $sNombre, 2)[0], $sCortoViejo) == 0) continue;
+                $bRepetido = FALSE;
+                foreach ($aNombres as $sOtro) {
+                    if (strcasecmp($sNombre, $sOtro) == 0) $bRepetido = TRUE;
+                }
+                if (!$bRepetido) $aNombres[] = $sNombre;
+            }
+            break;
+        }
+        $sLineaLocal = "127.0.0.1\tlocalhost localhost.localdomain\n";
+        $sLineaHost = "127.0.1.1\t".implode("\t", $aNombres)."\n";
         $bPresente = FALSE;
+        $bLineaHost = FALSE;
+        $bHostVisto = FALSE;
         $contenido = '';
-        foreach (file($sHosts) as $sLinea) {
-            if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
+        foreach ($lineas as $sLinea) {
+            if (preg_match('/^\s*127\.0\.0\.1\s+/', $sLinea)) {
                 $bPresente = TRUE;
-                $contenido .= "127.0.0.1\tlocalhost $sHostname localhost.localdomain\n";
+                $contenido .= $sLineaLocal;
+                if (!$bLineaHost) {
+                    $contenido .= $sLineaHost;
+                    $bLineaHost = TRUE;
+                }
+            } elseif (!$bHostVisto && preg_match('/^\s*127\.0\.1\.1\s+/', $sLinea)) {
+                $bHostVisto = TRUE;
+                if (!$bLineaHost) $contenido .= $sLineaHost;
+                $bLineaHost = TRUE;
             } else {
                 $contenido .= $sLinea;
             }
         }
-        if ($bPresente && !nc_replace_file($sHosts, $contenido)) return FALSE;
+        /* Sin línea 127.0.0.1, las dos líneas van al principio del archivo. */
+        if (!$bPresente) $contenido = $sLineaLocal.($bLineaHost ? '' : $sLineaHost).$contenido;
+        if (!nc_replace_file($sHosts, $contenido)) return FALSE;
     }
 
     $sMainCf = nc_path('postfix_main');

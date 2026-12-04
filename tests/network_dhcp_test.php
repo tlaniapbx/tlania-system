@@ -243,8 +243,68 @@ if (function_exists('nc_action_ifconf')) {
     check(called(array('hostnamectl', 'set-hostname', 'pbx.example.com')), 'genconf: hostnamectl set-hostname');
     check(called(array('systemctl', 'try-restart', 'postfix.service')), 'genconf: postfix try-restart');
     $h = file_get_contents("$etc/hosts");
-    check(strpos($h, "127.0.0.1\tlocalhost pbx.example.com localhost.localdomain\n") !== FALSE && strpos($h, '::1 localhost6') !== FALSE,
-        'genconf: /etc/hosts 127.0.0.1 line rewritten, others kept');
+    // Debian layout: the FQDN on 127.0.1.1 (so `hostname -f` gives it), never on 127.0.0.1, where it
+    // made `hostname -f` answer "localhost".
+    check(strpos($h, "127.0.0.1\tlocalhost localhost.localdomain\n") !== FALSE && strpos($h, '::1 localhost6') !== FALSE,
+        'genconf: /etc/hosts 127.0.0.1 line without the hostname, others kept');
+    check(strpos($h, "127.0.1.1\tpbx.example.com\tpbx\n") !== FALSE && strpos($h, 'pbx.example.com localhost') === FALSE,
+        'genconf: /etc/hosts gets the 127.0.1.1 FQDN line');
+    $hostsBefore = $h;
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost old.example.org\n127.0.1.1\told.example.org\told\n::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname with an existing 127.0.1.1 line returns TRUE');
+    $h = file_get_contents("$etc/hosts");
+    check($h === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: the old 127.0.1.1 line is replaced, not duplicated');
+    // Review R1-001: names on the old 127.0.1.1 line that are not the old host name are kept.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\tintranet\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname with extra aliases returns TRUE');
+    check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
+        'nc_set_hostname: extra aliases on the old 127.0.1.1 line are kept');
+    // Review R3-001: a hosts file without a 127.0.0.1 line still gets both lines.
+    file_put_contents("$etc/hosts", "::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname without a 127.0.0.1 line returns TRUE');
+    check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: the localhost and FQDN lines are added when 127.0.0.1 is missing');
+    // Review R3-001 (second pass): the old FQDN goes away even when the short name comes first.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told\told.example.org\tintranet\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
+        'nc_set_hostname: old FQDN dropped when the short name comes first');
+    // Review R3-002 (second pass): a second, unrelated 127.0.1.1 line is kept as it was.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\n127.0.1.1\tlab\tlab.example.net\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n127.0.1.1\tlab\tlab.example.net\n",
+        'nc_set_hostname: a second 127.0.1.1 line is kept unchanged');
+    // Second review, R3-001: an indented 127.0.1.1 line is the host line too.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n  127.0.1.1\told.example.org\told\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n",
+        'nc_set_hostname: an indented 127.0.1.1 line is replaced');
+    // Third review: an indented 127.0.0.1 line is replaced, not duplicated.
+    file_put_contents("$etc/hosts", "\t127.0.0.1\tlocalhost old.example.org\n::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: an indented 127.0.0.1 line is replaced');
+    // Second review, R3-002: old names matched without case, a trailing comment, and 127.0.1.1 first.
+    file_put_contents("$etc/hosts", "127.0.1.1\tOLD.example.org\tOld\tintranet # host\n127.0.0.1\tlocalhost\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.1.1\tpbx.example.com\tpbx\tintranet\n127.0.0.1\tlocalhost localhost.localdomain\n",
+        'nc_set_hostname: old names without case, comment dropped, 127.0.1.1 before 127.0.0.1');
+    // Review R3-003: a hosts file that cannot be replaced makes nc_set_hostname fail.
+    file_put_contents("$etc/hosts", "::1 localhost6\n");
+    $sHostsDir = dirname(nc_path('hosts'));
+    $iModo = fileperms($sHostsDir) & 0777;
+    chmod($sHostsDir, 0555);
+    $bWritable = @touch("$sHostsDir/.probe");
+    if ($bWritable) {
+        unlink("$sHostsDir/.probe");
+        echo "SKIP: nc_set_hostname returns FALSE when /etc/hosts cannot be replaced (directory still writable, running as root)\n";
+    } else {
+        check(nc_set_hostname('pbx.example.com') === FALSE && file_get_contents("$etc/hosts") === "::1 localhost6\n",
+            'nc_set_hostname: returns FALSE and keeps /etc/hosts when it cannot be replaced');
+    }
+    chmod($sHostsDir, $iModo);
+    file_put_contents("$etc/hosts", $hostsBefore);
     $m = file_get_contents("$etc/main.cf");
     check(strpos($m, "myhostname = pbx.example.com\n") !== FALSE && strpos($m, "mydomain = example.com\n") !== FALSE
         && strpos($m, 'inet_interfaces = all') !== FALSE, 'genconf: postfix myhostname/mydomain updated');
@@ -315,6 +375,22 @@ try {
     $cfg = paloNetwork::obtener_configuracion_red();
     check($cfg['gateway'] == '192.168.1.1' && $cfg['gateway_dev'] == 'eth0' && $cfg['dns'] == array('8.8.8.8', '1.1.1.1')
         && $cfg['host'] == 'pbx.example.com', 'obtener_configuracion_red: ip -j route + nmcli IP4.DNS');
+
+    // Debian keeps the short name in the kernel hostname and the FQDN in /etc/hosts: the edit form
+    // must get the FQDN, because its own validation (and netconfig) require one.
+    paloNetwork::$paths['hosts'] = "$etc/hosts";
+    file_put_contents("$etc/hostname-proc", "pbx\n");
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n# 127.0.1.1 old.example.org pbx\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost ip6-localhost\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'pbx.example.com', 'obtener_configuracion_red: short hostname completed from /etc/hosts');
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.example.com\tother\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'pbx', 'obtener_configuracion_red: short hostname kept when /etc/hosts has no FQDN for it');
+    // Review R3-002: host names are case-insensitive.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tPBX.Example.com\tPBX\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'PBX.Example.com', 'obtener_configuracion_red: /etc/hosts names matched without case');
+    file_put_contents("$etc/hostname-proc", "pbx.example.com\n");
 
     fixtures($baseFx);
     $pn = new paloNetwork();
