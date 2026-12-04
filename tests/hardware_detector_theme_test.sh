@@ -23,5 +23,13 @@ n=$(grep -cE '<td class="filterForm"[^>]*width="[0-9]+px"' "$dir/listPorts.tpl")
 css=$(awk '/^\.fielform[[:space:]]*\{/,/\}/' "$dir/css/style.css")
 echo "$css" | grep -qE '^[[:space:]]*height:[[:space:]]*[0-9]+px' && bad "SIS-002: the port legend has a fixed height" || ok "SIS-002: the port legend has no fixed height"
 echo "$css" | grep -qE '^[[:space:]]*width:[[:space:]]*[0-9]+px' && bad "SIS-002: the port legend has a fixed width" || ok "SIS-002: the port legend has no fixed width"
+# SIS-002: el tema hace la leyenda de bloque (ancho 100 % más relleno y borde) y la celda la alinea a la
+# derecha, así que el título se salía por la derecha y quedaba cortado
+leg=$(awk '/^\.fielform legend[[:space:]]*\{/,/\}/' "$dir/css/style.css")
+echo "$leg" | grep -qE '^[[:space:]]*width:[[:space:]]*auto' && echo "$leg" | grep -qE '^[[:space:]]*max-width:[[:space:]]*100%' \
+    && echo "$leg" | grep -qE '^[[:space:]]*box-sizing:[[:space:]]*border-box' \
+    && ok "SIS-002: the port legend title is no wider than its box" || bad "SIS-002: the port legend title can be wider than its box"
+echo "$css" | grep -qE '^[[:space:]]*text-align:[[:space:]]*left' && echo "$css" | grep -qE '^[[:space:]]*max-width:[[:space:]]*100%' \
+    && ok "SIS-002: the port legend starts on the left and stays inside its cell" || bad "SIS-002: the port legend is right-aligned or can leave its cell"
 echo "hardware_detector_theme_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

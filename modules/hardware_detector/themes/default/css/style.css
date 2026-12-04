@@ -832,9 +832,16 @@
     position:relative;
     width:auto;
     min-width:300px;
+    max-width:100%;
     box-sizing:border-box;
+    text-align:left;
 }
+/* El tema da a la leyenda ancho de 100 % más relleno y borde, y la celda la
+   alinea a la derecha: el título se salía del recuadro y quedaba cortado */
 .fielform legend {
+    width:auto;
+    max-width:100%;
+    box-sizing:border-box;
     white-space:nowrap;
 }
 
