@@ -135,7 +135,7 @@ $kept = array('as_db', 'as_config_files', 'as_monitor', 'as_voicemail', 'as_soun
 ok(array_values(array_diff($kept, $keys)) === array(), 'SIS-007: every Tlania component is still offered ('
     .implode(',', array_diff($kept, $keys)).')');
 
-// Un respaldo de Issabel con callcenter_db: el formulario de restauración no crea una casilla sin nombre
+// Un respaldo antiguo con callcenter_db: el formulario de restauración no crea una casilla sin nombre
 $backupDir = "$SCRATCH/backup";
 mkdir("$backupDir/stage/backup", 0700, TRUE);
 file_put_contents("$backupDir/stage/backup/a_options.xml",
