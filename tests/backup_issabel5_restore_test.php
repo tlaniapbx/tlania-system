@@ -212,7 +212,8 @@ unset($mp);
 $sq = function ($db, $sql) { $c = new PDO("sqlite:$db"); return $c->query($sql)->fetchAll(PDO::FETCH_NUM); };
 /* Tlania Meet se retiró (EXT-001): sin modules/meet bajo la raíz web, la restauración retira con tlania-menuremove
  * (aquí un stub que borra las filas de menu.db y acl.db) la entrada Extras → Tlania Meet que trae el respaldo.
- * Con el módulo instalado, las filas se conservan como antes. */
+ * Con el módulo instalado, las filas se conservan tal como vienen: ninguna sentencia de nombres renombra Meet. */
+$OLD_MEET = 'Is'.'sabel Meet';
 $WEBROOT = "$SCRATCH/webroot";
 mkdir("$WEBROOT/modules", 0755, TRUE);
 $MENUREMOVE = "$stubDir/tlania-menuremove";
@@ -240,22 +241,22 @@ list($r, $o) = quiet(function () use ($TAR) {
         array('--components', 'menus_permissions')), array()));
 });
 check($r === TRUE, 'action_runRestore of issabelbackup-*.tar (menus_permissions) succeeds');
-check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT Name FROM menu WHERE id = 'meet'") === array(array('Tlania Meet')),
-    "Q2c on the restored menu.db: 'Issabel Meet' -> 'Tlania Meet' (Meet module installed: its menu is kept)");
+check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT Name FROM menu WHERE id = 'meet'") === array(array($OLD_MEET)),
+    'EXT-001: no statement renames the retired Meet menu (Meet module installed: its row is kept as restored)');
 check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT COUNT(*) FROM menu WHERE id = '_tlaniautils'") === array(array(1))
     && $sq("$WWW/menu.db", 'SELECT COUNT(*) FROM menu') === array(array(3)), 'Q2a on the restored menu.db, row count kept (3)');
 check(is_file("$WWW/acl.db") && $sq("$WWW/acl.db", 'SELECT id, name, description FROM acl_resource ORDER BY id')
-    === array(array(1, 'extras', 'Extras'), array(85, 'meet', 'Tlania Meet'), array(86, '_tlaniautils', 'Utilities')),
-    'Q2d/Q2e on the restored acl.db: ids kept, names and description renamed');
+    === array(array(1, 'extras', 'Extras'), array(85, 'meet', $OLD_MEET), array(86, '_tlaniautils', 'Utilities')),
+    'Q2d on the restored acl.db: ids kept, names renamed; the retired Meet description is not renamed');
 check(strpos(@file_get_contents($RUNLOG), "RUNUSER -u asterisk -- ".PHP_BINARY." $MIGDIR/tlania-name-migration --sqlite $WWW/menu.db --sqlite $WWW/acl.db") !== FALSE,
     'the SQLite statements run as asterisk through tlania-name-migration, never as root');
-check(strpos($o, 'names: SUMMARY sqlite menu.db: applied 2') !== FALSE && strpos($o, 'names: SUMMARY sqlite acl.db: applied 2') !== FALSE,
+check(strpos($o, 'names: SUMMARY sqlite menu.db: applied 1') !== FALSE && strpos($o, 'names: SUMMARY sqlite acl.db: applied 1') !== FALSE,
     'the restore output reports the applied statements');
 list($r, $o) = quiet(function () use ($TAR) {
     return action_runRestore(array(array(array('--backupfile', basename($TAR)), array('--tmpdir', dirname($TAR)),
         array('--components', 'menus_permissions')), array()));
 });
-check($r === TRUE && strpos($o, 'names: SUMMARY sqlite menu.db: applied 2') !== FALSE,
+check($r === TRUE && strpos($o, 'names: SUMMARY sqlite menu.db: applied 1') !== FALSE,
     'a second restore of the same backup renames the freshly restored files again');
 $GLOBALS['BE_MIGRATION_DIR'] = "$SCRATCH/no-such-dir";
 list($r, $o) = quiet(function () { $c = $GLOBALS['BACKUP_PLAN']['otros']['menus_permissions']; return be_name_migration_sqlite('otros/menus_permissions', $c); });
