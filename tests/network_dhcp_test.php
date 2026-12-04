@@ -316,6 +316,18 @@ try {
     check($cfg['gateway'] == '192.168.1.1' && $cfg['gateway_dev'] == 'eth0' && $cfg['dns'] == array('8.8.8.8', '1.1.1.1')
         && $cfg['host'] == 'pbx.example.com', 'obtener_configuracion_red: ip -j route + nmcli IP4.DNS');
 
+    // Debian keeps the short name in the kernel hostname and the FQDN in /etc/hosts: the edit form
+    // must get the FQDN, because its own validation (and netconfig) require one.
+    paloNetwork::$paths['hosts'] = "$etc/hosts";
+    file_put_contents("$etc/hostname-proc", "pbx\n");
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n# 127.0.1.1 old.example.org pbx\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost ip6-localhost\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'pbx.example.com', 'obtener_configuracion_red: short hostname completed from /etc/hosts');
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.example.com\tother\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'pbx', 'obtener_configuracion_red: short hostname kept when /etc/hosts has no FQDN for it');
+    file_put_contents("$etc/hostname-proc", "pbx.example.com\n");
+
     fixtures($baseFx);
     $pn = new paloNetwork();
     $pn->escribirConfiguracionInterfaseRed('eth0', 'static', '192.168.1.20', '255.255.255.0');

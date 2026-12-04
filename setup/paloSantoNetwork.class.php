@@ -50,6 +50,7 @@ class paloNetwork
         'sysfs'     => '/sys/class/net',
         'resolv'    => '/etc/resolv.conf',
         'hostname'  => '/proc/sys/kernel/hostname',
+        'hosts'     => '/etc/hosts',
     );
 
     // Constructor
@@ -286,6 +287,21 @@ class paloNetwork
      *      gateway:    El gateway predeterminado asignado para el sistema
      *      gateway_dev: dispositivo del gateway predeterminado
      */
+    /* FQDN for the short name $sHost from /etc/hosts (the first name of a line that also lists $sHost,
+     * when that name starts with "$sHost."); $sHost itself when there is none. */
+    private static function fqdnFromHosts($sHost)
+    {
+        $sPath = isset(self::$paths['hosts']) ? self::$paths['hosts'] : '';
+        if ($sPath === '' || !is_readable($sPath)) return $sHost;
+        foreach (preg_split('/\R/', (string)file_get_contents($sPath)) as $sLine) {
+            $sLine = trim(preg_replace('/#.*$/', '', $sLine));
+            $names = preg_split('/\s+/', $sLine);
+            if (count($names) < 3 || !in_array($sHost, array_slice($names, 2), TRUE)) continue;
+            if (strpos($names[1], $sHost.'.') === 0) return $names[1];
+        }
+        return $sHost;
+    }
+
     static function obtener_configuracion_red()
     {
         $arrResult = array(
@@ -298,6 +314,10 @@ class paloNetwork
         //- Hostname
         if (is_readable(self::$paths['hostname']))
             $arrResult['host'] = trim(file_get_contents(self::$paths['hostname']));
+        /* Debian keeps the short name in the hostname and the FQDN in /etc/hosts (127.0.1.1 pbx.example.com pbx);
+         * the edit form and netconfig require a FQDN, so complete a short name from there. */
+        if (is_string($arrResult['host']) && $arrResult['host'] !== '' && strpos($arrResult['host'], '.') === FALSE)
+            $arrResult['host'] = self::fqdnFromHosts($arrResult['host']);
 
         //- Default gateway: `ip -j route show default`
         foreach (self::runJson(array('ip', '-j', 'route', 'show', 'default')) as $route) {
