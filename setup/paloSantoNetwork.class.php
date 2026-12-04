@@ -296,8 +296,13 @@ class paloNetwork
         foreach (preg_split('/\R/', (string)file_get_contents($sPath)) as $sLine) {
             $sLine = trim(preg_replace('/#.*$/', '', $sLine));
             $names = preg_split('/\s+/', $sLine);
-            if (count($names) < 3 || !in_array($sHost, array_slice($names, 2), TRUE)) continue;
-            if (strpos($names[1], $sHost.'.') === 0) return $names[1];
+            if (count($names) < 3) continue;
+            // Host names are case-insensitive (RFC 4343).
+            $bListed = FALSE;
+            foreach (array_slice($names, 2) as $sName) {
+                if (strcasecmp($sName, $sHost) == 0) $bListed = TRUE;
+            }
+            if ($bListed && stripos($names[1], $sHost.'.') === 0) return $names[1];
         }
         return $sHost;
     }

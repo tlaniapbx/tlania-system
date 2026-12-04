@@ -255,6 +255,16 @@ if (function_exists('nc_action_ifconf')) {
     $h = file_get_contents("$etc/hosts");
     check($h === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
         'nc_set_hostname: the old 127.0.1.1 line is replaced, not duplicated');
+    // Review R1-001: names on the old 127.0.1.1 line that are not the old host name are kept.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\tintranet\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname with extra aliases returns TRUE');
+    check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
+        'nc_set_hostname: extra aliases on the old 127.0.1.1 line are kept');
+    // Review R3-001: a hosts file without a 127.0.0.1 line still gets both lines.
+    file_put_contents("$etc/hosts", "::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname without a 127.0.0.1 line returns TRUE');
+    check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: the localhost and FQDN lines are added when 127.0.0.1 is missing');
     file_put_contents("$etc/hosts", $hostsBefore);
     $m = file_get_contents("$etc/main.cf");
     check(strpos($m, "myhostname = pbx.example.com\n") !== FALSE && strpos($m, "mydomain = example.com\n") !== FALSE
@@ -337,6 +347,10 @@ try {
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.example.com\tother\n");
     $cfg = paloNetwork::obtener_configuracion_red();
     check($cfg['host'] == 'pbx', 'obtener_configuracion_red: short hostname kept when /etc/hosts has no FQDN for it');
+    // Review R3-002: host names are case-insensitive.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tPBX.Example.com\tPBX\n");
+    $cfg = paloNetwork::obtener_configuracion_red();
+    check($cfg['host'] == 'PBX.Example.com', 'obtener_configuracion_red: /etc/hosts names matched without case');
     file_put_contents("$etc/hostname-proc", "pbx.example.com\n");
 
     fixtures($baseFx);

@@ -521,15 +521,32 @@ function nc_set_hostname($sHostname)
      * corto en 127.0.1.1. Con el FQDN en la línea de 127.0.0.1, `hostname -f` respondía "localhost". */
     $sHosts = nc_path('hosts');
     if (is_readable($sHosts)) {
+        $lineas = file($sHosts);
         $partes = explode('.', $sHostname, 2);
-        $sLineaHost = "127.0.1.1\t$sHostname\t{$partes[0]}\n";
+        $aNombres = (count($partes) > 1) ? array($sHostname, $partes[0]) : array($sHostname);
+        /* Los alias que no son el nombre anterior del equipo se conservan en la nueva línea 127.0.1.1. */
+        foreach ($lineas as $sLinea) {
+            if (!preg_match('/^127\.0\.1\.1\s+(.*)$/', trim(preg_replace('/#.*$/', '', $sLinea)), $regs)) continue;
+            $aViejos = preg_split('/\s+/', $regs[1]);
+            $sViejo = $aViejos[0];
+            $aQuitar = array($sViejo, explode('.', $sViejo, 2)[0]);
+            foreach ($aViejos as $sNombre) {
+                $bRepetido = FALSE;
+                foreach (array_merge($aQuitar, $aNombres) as $sOtro) {
+                    if (strcasecmp($sNombre, $sOtro) == 0) $bRepetido = TRUE;
+                }
+                if (!$bRepetido) $aNombres[] = $sNombre;
+            }
+        }
+        $sLineaLocal = "127.0.0.1\tlocalhost localhost.localdomain\n";
+        $sLineaHost = "127.0.1.1\t".implode("\t", $aNombres)."\n";
         $bPresente = FALSE;
         $bLineaHost = FALSE;
         $contenido = '';
-        foreach (file($sHosts) as $sLinea) {
+        foreach ($lineas as $sLinea) {
             if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
                 $bPresente = TRUE;
-                $contenido .= "127.0.0.1\tlocalhost localhost.localdomain\n";
+                $contenido .= $sLineaLocal;
                 if (!$bLineaHost) {
                     $contenido .= $sLineaHost;
                     $bLineaHost = TRUE;
@@ -541,7 +558,9 @@ function nc_set_hostname($sHostname)
                 $contenido .= $sLinea;
             }
         }
-        if ($bPresente && !nc_replace_file($sHosts, $contenido)) return FALSE;
+        /* Sin línea 127.0.0.1, las dos líneas van al principio del archivo. */
+        if (!$bPresente) $contenido = $sLineaLocal.($bLineaHost ? '' : $sLineaHost).$contenido;
+        if (!nc_replace_file($sHosts, $contenido)) return FALSE;
     }
 
     $sMainCf = nc_path('postfix_main');
