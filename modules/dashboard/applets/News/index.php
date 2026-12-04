@@ -102,7 +102,7 @@ class Applet_News
             ));
         }
         if (!class_exists('SimplePie')) {
-            /* Sin el paquete opcional libphp-simplepie (caso de una instalación nueva) no se
+            /* Sin el paquete recomendado libphp-simplepie (instalación sin paquetes recomendados) no se
              * puede leer el feed: en lugar de un aviso de error, el applet ofrece el enlace a
              * las versiones publicadas (o al feed configurado por el administrador). */
             $smarty->assign(array(

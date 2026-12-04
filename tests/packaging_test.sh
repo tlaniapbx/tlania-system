@@ -65,11 +65,12 @@ for p in tlania-framework tlania-config-helpers php-cli php8.4-cli php8.4-sqlite
 done
 check "tlania-framework (>= 5.0.0.34): migration, tlania-import and a deleteMenu that removes the only top-level menu" \
     'grep -q "tlania-framework (>= 5.0.0.34)" <<< "$dep"'
-for p in postfix cyrus-imapd tlania-email-admin; do
+for p in postfix cyrus-imapd tlania-email-admin libphp-simplepie; do
     check "$p is a Recommends, not a Depends" \
         'tr "," "\n" <<< "$rec" | grep -qE "^ *$p( |\$)" && ! tr "," "\n" <<< "$dep" | grep -qE "^ *$p( |\$)"'
 done
-check "Suggests libphp-simplepie (php-simplepie is not in Debian)" '[ "$(field Suggests)" = libphp-simplepie ]'
+# libphp-simplepie es Recommends (decisión del responsable, 2026-12-04): el panel muestra las noticias sin instalarla aparte.
+check "no Suggests libphp-simplepie (it is a Recommends; php-simplepie is not in Debian)" '! field Suggests | grep -q simplepie'
 for p in rpm dnf dnf-plugins-core policycoreutils php-pecl-imap php8.4-imap php-imap yum chkconfig \
          net-tools dahdi wanpipe openfire hylafax tar hostname coreutils util-linux; do
     check "no relation names $p" '! { field Depends; field Recommends; field Suggests; } | tr "," "\n" | grep -qE "^ *$p( |\$)"'
