@@ -151,3 +151,21 @@ altura 0 (Elastix bug #1526) */
     align-items: center;
     margin: 0;
 }
+
+/* Opciones de «Crear un respaldo…»: seis cuadros en tres columnas; los de una misma fila miden lo mismo y su
+   contenido empieza arriba, sin alturas fijas (antes las filas sobrantes desplazaban los títulos) */
+.backup-all { margin: 8px 0; }
+.backup-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 12px;
+}
+.backup-box {
+    padding: 8px 12px;
+    border: 1px solid var(--tl-border, #ccc);
+    border-radius: 8px;
+}
+.backup-options { width: 100%; }
+.backup-options td { padding: 4px 0; vertical-align: top; }
+.backup-options legend { box-sizing: border-box; width: 100%; margin: 0 0 4px; }

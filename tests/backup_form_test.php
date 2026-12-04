@@ -168,5 +168,28 @@ ok(preg_match('/\.neo-table-header-row\s*\{[^}]*display\s*:\s*flex[^}]*flex-wrap
 ok(preg_match('/\.neo-table-header-row-filter\s*\{[^}]*align-items\s*:\s*center/s', $css) === 1,
     'SIS-003: each list is aligned with its button');
 
+/* QA-024: «Crear un respaldo…» mostraba dos cuadros titulados «Otros» de alturas distintas, el segundo más abajo, y
+ * las casillas pegadas al borde. Los seis cuadros van en una cuadrícula CSS (misma altura por fila, sin alturas
+ * fijas ni filas de relleno) y el segundo grupo tiene su propio título. */
+$tpl = file_get_contents("$BR/themes/default/backup.tpl");
+ok(!preg_match('/height="(100|270)px"/', $tpl) && strpos($tpl, '<tr><td>&nbsp;</td></tr>') === FALSE,
+    'QA-024: the option boxes have no fixed heights nor filler rows');
+ok(preg_match_all('/<div class="backup-box">/', $tpl) === 6 && strpos($tpl, '<div class="backup-grid">') !== FALSE,
+    'QA-024: the six option boxes are laid out in a grid');
+foreach (array('endpoint', 'fax', 'email', 'asterisk', 'others', 'others_new') as $t)
+    ok(preg_match('/<table id="table_'.$t.'" class="backup-options">/', $tpl) === 1,
+        "QA-024: table_$t keeps its id (the select-all scripts use it)");
+ok(strpos($tpl, '<span></td>') === FALSE, 'QA-024: no unclosed span in the Fax box');
+ok(preg_match('/\.backup-grid\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:\s*repeat\(3,/s', $css) === 1
+        && preg_match('/\.backup-box\s*\{[^}]*padding\s*:/s', $css) === 1,
+    'QA-024: the grid has three columns and the boxes have inner padding');
+$php = file_get_contents("$BR/index.php");
+ok(strpos($php, '$smarty->assign("OTROS_NEW", _tr(\'Others new\'));') !== FALSE,
+    'QA-024: the second group uses its own title');
+$arrLangModule = array();
+include "$BR/lang/es.lang";
+ok(($arrLangModule['Others'] ?? '') === 'Otros' && ($arrLangModule['Others new'] ?? '') === 'Agenda, conferencias y EOP',
+    'QA-024: es titles «Otros» and «Agenda, conferencias y EOP»');
+
 echo $fails ? "backup_form_test: $fails failed\n" : "backup_form_test: all passed\n";
 exit($fails ? 1 : 0);
