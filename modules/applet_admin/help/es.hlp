@@ -5,7 +5,7 @@
     </header>
     <body>
         <h1>{$node_name}</h1>
-	<p>La opción "Administrador de Applets" del menú "Sistema" de Tlania le permite elegir qué applets (recuadros de información) se muestran en el Dashboard.</p>
+	<p>La opción "Administrador de Applets" del menú "Sistema" de Tlania le permite elegir qué applets (recuadros de información) se muestran en el Panel de control.</p>
 	<p>Marque la casilla "Activado" de cada applet que desee ver y desmarque la de los que quiera ocultar. La casilla "Seleccionar/Deseleccionar Todo" marca o desmarca todos a la vez. Para aplicar los cambios haga clic en "Guardar"; para descartarlos, haga clic en "Cancelar". Debe dejar al menos un applet activado.</p>
         <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_applet_admin.png" border="0">
 	<p>Figura 1</p></div>
