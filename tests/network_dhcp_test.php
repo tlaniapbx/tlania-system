@@ -280,6 +280,11 @@ if (function_exists('nc_action_ifconf')) {
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n",
         'nc_set_hostname: an indented 127.0.1.1 line is replaced');
+    // Third review: an indented 127.0.0.1 line is replaced, not duplicated.
+    file_put_contents("$etc/hosts", "\t127.0.0.1\tlocalhost old.example.org\n::1 localhost6\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
+        'nc_set_hostname: an indented 127.0.0.1 line is replaced');
     // Second review, R3-002: old names matched without case, a trailing comment, and 127.0.1.1 first.
     file_put_contents("$etc/hosts", "127.0.1.1\tOLD.example.org\tOld\tintranet # host\n127.0.0.1\tlocalhost\n");
     check(nc_set_hostname('pbx.example.com') === TRUE
