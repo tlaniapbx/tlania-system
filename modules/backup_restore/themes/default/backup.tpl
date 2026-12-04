@@ -113,126 +113,117 @@ if (document.readyState == 'loading') {
         </tr>
         <tr>
             <td>
-                <table width="99%" BORDER=0>
-                    <tr>
-                        <td colspan=4><INPUT type="checkbox" name="backup_total" id="backup_total" onClick=ChequearTodos(this);> <strong>{$LBL_TODOS}</strong></td>
-                    </tr>
-                    <tr>
+                <div class="backup-all"><INPUT type="checkbox" name="backup_total" id="backup_total" onClick=ChequearTodos(this);> <strong>{$LBL_TODOS}</strong></div>
+                <div class="backup-grid">
                     <!-- ********** E N D   P O I N T ************ -->
-                        <td width="25%">
-                            <table id="table_endpoint" width="99%" height="100px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$ENDPOINT}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_endpoint" id="backup_endpoint" onClick="ChequearTabla(this, 'table_endpoint');"> <strong>{$TODO_ENDPOINT}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_endpoint}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_endpoint');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
-                                    </tr>
-                                    {/foreach}
-                                </tbody>
-                            </table>
-                        </td>
+                    <div class="backup-box">
+                        <table id="table_endpoint" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$ENDPOINT}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_endpoint" id="backup_endpoint" onClick="ChequearTabla(this, 'table_endpoint');"> <strong>{$TODO_ENDPOINT}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_endpoint}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_endpoint');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
                     <!-- ********** F A X ************ -->
-                        <td width="25%">
-                            <table id="table_fax" width="99%" height="100px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$FAX}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_fax" id="backup_fax" onClick="ChequearTabla(this, 'table_fax');"> <strong>{$TODO_FAX}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_fax}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_fax');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}<span></td>
-                                    </tr>
-                                    {/foreach}
-                                </tbody>
-                            </table>
-                        </td>
+                    <div class="backup-box">
+                        <table id="table_fax" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$FAX}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_fax" id="backup_fax" onClick="ChequearTabla(this, 'table_fax');"> <strong>{$TODO_FAX}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_fax}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_fax');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
                     <!-- ********** E M A I L ************ -->
-                        <td width="25%">
-                            <table id="table_email" width="99%" height="100px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$EMAIL}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_email" id="backup_email" onClick="ChequearTabla(this, 'table_email');"> <strong>{$TODO_EMAIL}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_email}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_email');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
-                                    </tr>
-                                    {/foreach}
-                                </tbody>
-                            </table>
-                        </td>
-                    </tr>
-                    <tr>
+                    <div class="backup-box">
+                        <table id="table_email" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$EMAIL}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_email" id="backup_email" onClick="ChequearTabla(this, 'table_email');"> <strong>{$TODO_EMAIL}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_email}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_email');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
                     <!-- ********** A S T E R I X ************ -->
-                        <td width="25%" valign='top'>
-                            <table id="table_asterisk" width="99%" height="270px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$ASTERISK}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_asterisk" id="backup_asterisk" onClick="ChequearTabla(this, 'table_asterisk');"><strong> {$TODO_ASTERISK}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_asterisk}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_asterisk');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
-                                    </tr>
-                                    {/foreach}
-                                </tbody>
-                            </table>
-                        </td>
+                    <div class="backup-box">
+                        <table id="table_asterisk" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$ASTERISK}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_asterisk" id="backup_asterisk" onClick="ChequearTabla(this, 'table_asterisk');"><strong> {$TODO_ASTERISK}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_asterisk}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_asterisk');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
                     <!-- ********** O T H E R S ************ -->
-                        <td width="25%" valign='top'>
-                            <table id="table_others" width="99%" height="270px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$OTROS}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_others" id="backup_others" onClick="ChequearTabla(this, 'table_others');"> <strong>{$TODO_OTROS}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_otros}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_others');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
-                                    </tr>
-                                    {/foreach}
-                                </tbody>
-                            </table>
-                        </td>
+                    <div class="backup-box">
+                        <table id="table_others" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$OTROS}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_others" id="backup_others" onClick="ChequearTabla(this, 'table_others');"> <strong>{$TODO_OTROS}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_otros}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_others');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
                     <!-- ********** N E W   O T H E R S ************ -->
-                        <td width="25%" valign='top'>
-                            <table id="table_others_new" width="99%" height="270px" border="0" cellspacing="0" cellpadding="0" class="tabForm" style='display:table;'>
-                                <tbody>
-                                    <tr>
-                                        <td><legend>{$OTROS_NEW}</legend></td>
-                                    </tr>
-                                    <tr>
-                                        <td><INPUT type="checkbox" name="backup_others_new" id="backup_others_new" onClick="ChequearTabla(this, 'table_others_new');"> <strong>{$TODO_OTROS_NEW}</strong></td>
-                                    </tr>
-                                    {foreach key=key item=item from=$backup_otros_new}
-                                    <tr>
-                                        <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_others_new');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
-                                    </tr>
-                                    {/foreach}
-                                    <tr><td>&nbsp;</td></tr>
-                                    <tr><td>&nbsp;</td></tr>
-                                    <tr><td>&nbsp;</td></tr>
-                                </tbody>
-                            </table>
-                        </td>
-                    </tr>
-                </table>
+                    <div class="backup-box">
+                        <table id="table_others_new" class="backup-options">
+                            <tbody>
+                                <tr>
+                                    <td><legend>{$OTROS_NEW}</legend></td>
+                                </tr>
+                                <tr>
+                                    <td><INPUT type="checkbox" name="backup_others_new" id="backup_others_new" onClick="ChequearTabla(this, 'table_others_new');"> <strong>{$TODO_OTROS_NEW}</strong></td>
+                                </tr>
+                                {foreach key=key item=item from=$backup_otros_new}
+                                <tr>
+                                    <td><INPUT type="checkbox" {$item.disable} name="{$key}" id="{$key}" value="{$key}" onClick="VerificarCheck(this, 'backup_others_new');" {$item.check}> <span {if !empty($item.disable)}style="text-decoration: line-through"{/if}>{$item.desc}&nbsp;{$item.msg}</span></td>
+                                </tr>
+                                {/foreach}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </td>
         </tr>
     </table>

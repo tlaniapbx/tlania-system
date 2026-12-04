@@ -414,7 +414,7 @@ function form_general($smarty, $local_templates_dir, $arrBackupOptions, $module_
     $smarty->assign("ENDPOINT", _tr('Endpoint'));
     $smarty->assign("ASTERISK", _tr('Asterisk'));
     $smarty->assign("OTROS", _tr('Others'));
-    $smarty->assign("OTROS_NEW", _tr('Others'));
+    $smarty->assign("OTROS_NEW", _tr('Others new'));
     /*****************/
 
     $smarty->assign("backup_fax", $arrBackupOptions['fax']);

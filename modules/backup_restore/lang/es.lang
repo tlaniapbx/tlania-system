@@ -91,7 +91,7 @@ La <i>Passphrase</i> debería ser la contraseña de administrador web del sistem
 "Cancel" => "Cancelar",
 "Select all in this section" => "Seleccionar todo en esta sección",
 "MOH" => "Música de espera",
-"Others new" => "Otros",
+"Others new" => "Agenda, conferencias y EOP",
 "Calendar  Database" => "Base de datos de calendario",
 "Address Book Database" => "Base de datos de agenda",
 "Conference  Database" => "Base de datos de conferencia",
