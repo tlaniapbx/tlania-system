@@ -265,6 +265,30 @@ if (function_exists('nc_action_ifconf')) {
     check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname without a 127.0.0.1 line returns TRUE');
     check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
         'nc_set_hostname: the localhost and FQDN lines are added when 127.0.0.1 is missing');
+    // Review R3-001 (second pass): the old FQDN goes away even when the short name comes first.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told\told.example.org\tintranet\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
+        'nc_set_hostname: old FQDN dropped when the short name comes first');
+    // Review R3-002 (second pass): a second, unrelated 127.0.1.1 line is kept as it was.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\n127.0.1.1\tlab\tlab.example.net\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n127.0.1.1\tlab\tlab.example.net\n",
+        'nc_set_hostname: a second 127.0.1.1 line is kept unchanged');
+    // Review R3-003: a hosts file that cannot be replaced makes nc_set_hostname fail.
+    file_put_contents("$etc/hosts", "::1 localhost6\n");
+    $sHostsDir = dirname(nc_path('hosts'));
+    $iModo = fileperms($sHostsDir) & 0777;
+    chmod($sHostsDir, 0555);
+    $bWritable = @touch("$sHostsDir/.probe");
+    if ($bWritable) {
+        unlink("$sHostsDir/.probe");
+        echo "SKIP: nc_set_hostname returns FALSE when /etc/hosts cannot be replaced (directory still writable, running as root)\n";
+    } else {
+        check(nc_set_hostname('pbx.example.com') === FALSE && file_get_contents("$etc/hosts") === "::1 localhost6\n",
+            'nc_set_hostname: returns FALSE and keeps /etc/hosts when it cannot be replaced');
+    }
+    chmod($sHostsDir, $iModo);
     file_put_contents("$etc/hosts", $hostsBefore);
     $m = file_get_contents("$etc/main.cf");
     check(strpos($m, "myhostname = pbx.example.com\n") !== FALSE && strpos($m, "mydomain = example.com\n") !== FALSE

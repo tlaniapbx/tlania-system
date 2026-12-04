@@ -524,24 +524,28 @@ function nc_set_hostname($sHostname)
         $lineas = file($sHosts);
         $partes = explode('.', $sHostname, 2);
         $aNombres = (count($partes) > 1) ? array($sHostname, $partes[0]) : array($sHostname);
-        /* Los alias que no son el nombre anterior del equipo se conservan en la nueva línea 127.0.1.1. */
+        /* La primera línea 127.0.1.1 es la del equipo (disposición de Debian). Sus alias se conservan,
+         * salvo el nombre anterior: el primer nombre y todo nombre con su misma primera etiqueta, esté
+         * primero el FQDN o el nombre corto. Las demás líneas 127.0.1.1 quedan como estaban. */
         foreach ($lineas as $sLinea) {
             if (!preg_match('/^127\.0\.1\.1\s+(.*)$/', trim(preg_replace('/#.*$/', '', $sLinea)), $regs)) continue;
             $aViejos = preg_split('/\s+/', $regs[1]);
-            $sViejo = $aViejos[0];
-            $aQuitar = array($sViejo, explode('.', $sViejo, 2)[0]);
+            $sCortoViejo = explode('.', $aViejos[0], 2)[0];
             foreach ($aViejos as $sNombre) {
+                if (strcasecmp(explode('.', $sNombre, 2)[0], $sCortoViejo) == 0) continue;
                 $bRepetido = FALSE;
-                foreach (array_merge($aQuitar, $aNombres) as $sOtro) {
+                foreach ($aNombres as $sOtro) {
                     if (strcasecmp($sNombre, $sOtro) == 0) $bRepetido = TRUE;
                 }
                 if (!$bRepetido) $aNombres[] = $sNombre;
             }
+            break;
         }
         $sLineaLocal = "127.0.0.1\tlocalhost localhost.localdomain\n";
         $sLineaHost = "127.0.1.1\t".implode("\t", $aNombres)."\n";
         $bPresente = FALSE;
         $bLineaHost = FALSE;
+        $bHostVisto = FALSE;
         $contenido = '';
         foreach ($lineas as $sLinea) {
             if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
@@ -551,7 +555,8 @@ function nc_set_hostname($sHostname)
                     $contenido .= $sLineaHost;
                     $bLineaHost = TRUE;
                 }
-            } elseif (preg_match('/^127\.0\.1\.1\s+/', $sLinea)) {
+            } elseif (!$bHostVisto && preg_match('/^127\.0\.1\.1\s+/', $sLinea)) {
+                $bHostVisto = TRUE;
                 if (!$bLineaHost) $contenido .= $sLineaHost;
                 $bLineaHost = TRUE;
             } else {
