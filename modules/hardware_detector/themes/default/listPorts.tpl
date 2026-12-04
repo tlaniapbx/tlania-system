@@ -6,9 +6,9 @@
     </tr>
     <tr class="filterForm">
 	{if $THEMENAME eq "elastixneo"}
-        <td class="filterForm" width="450px" valign="top" align="left" style="padding: 2px 2px 2px 30px; border:none;">
+        <td class="filterForm" valign="top" align="left" style="padding: 2px 2px 2px 30px; border:none;">
 	{else}
-	<td class="filterForm" width="450px" valign="top" align="left" style="padding: 2px 2px 2px 30px;">
+	<td class="filterForm" valign="top" align="left" style="padding: 2px 2px 2px 30px;">
 	{/if}
             <table border="0">
                 <tr>
@@ -40,9 +40,9 @@
             </div>
         </td>
 	{if $THEMENAME eq "elastixneo"}
-        <td class="filterForm" valign="middle" width="300px" align="right" style="border:none;">
+        <td class="filterForm" valign="top" align="right" style="border:none;">
 	{else}
-	<td class="filterForm" valign="middle" width="300px" align="right">
+	<td class="filterForm" valign="top" align="right">
 	{/if}
             <fieldset class="fielform">
                 <legend class="sombreado">{$Status_ports}</legend>
