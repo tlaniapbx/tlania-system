@@ -4873,9 +4873,69 @@ function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDi
     global $adminpwd;
     // filas del menu.db/acl.db restaurados con nombres anteriores (ids de menú, descripción de Meet) antes de la fila de admin
     $bNames = be_name_migration_sqlite($sLevelTag, $backupComponent);
+    $bRetired = be_retired_menus_remove($sLevelTag, $backupComponent);
     $bAdmin = be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
     be_prosody_refresh($sLevelTag);
-    return $bAdmin && $bNames;
+    return $bAdmin && $bNames && $bRetired;
+}
+
+/* Menús de módulos que esta versión ya no incluye: id del menú => módulo bajo la raíz web y entrada padre.
+ * Tlania Meet se retiró (EXT-001); un menu.db de Issabel 5 o de una versión anterior de Tlania trae la entrada
+ * Extras → Tlania Meet, que restaurada sin el módulo apunta a una página que no existe. */
+function be_retired_menus()
+{
+    return array('meet' => array('module' => 'meet', 'parent' => 'extras'));
+}
+
+/* Retira del menu.db/acl.db restaurados los menús de be_retired_menus() cuyo módulo no está instalado, con
+ * tlania-menuremove (que también borra sus permisos) ejecutado como asterisk; la entrada padre se retira solo
+ * cuando queda sin hijos. Un respaldo sin esos menús no cambia nada. $GLOBALS['BE_WEB_ROOT'] y
+ * $GLOBALS['BE_MENUREMOVE'] reemplazan la raíz web y el programa en las pruebas. */
+function be_retired_menus_remove($sLevelTag, array $backupComponent)
+{
+    $sMenuDb = NULL;
+    foreach ($backupComponent['components'] as $c) {
+        if ($c['type'] == 'sqlitedb' && is_string($c['path']) && basename($c['path']) == 'menu.db') $sMenuDb = $c['path'];
+    }
+    if (is_null($sMenuDb) || !is_file($sMenuDb) || is_link($sMenuDb)) return TRUE;
+    $sWebRoot = isset($GLOBALS['BE_WEB_ROOT']) ? $GLOBALS['BE_WEB_ROOT'] : '/var/www/html';
+    $sTool = isset($GLOBALS['BE_MENUREMOVE']) ? $GLOBALS['BE_MENUREMOVE'] : '/usr/bin/tlania-menuremove';
+    $count = function ($sql, $id) use ($sMenuDb) {
+        $conn = new PDO('sqlite:'.$sMenuDb);
+        $conn->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $sth = $conn->prepare($sql);
+        $sth->execute(array($id));
+        return (int)$sth->fetchColumn();
+    };
+    $remove = function ($id) use ($sLevelTag, $sMenuDb, $sTool) {
+        $output = NULL;
+        $rc = be_run(be_asterisk_argv(array('env', 'TLANIA_DB_DIR='.dirname($sMenuDb), $sTool, $id)), $output);
+        if ($rc != 0) {
+            fwrite(STDERR, "ERR: $sLevelTag: failed to remove the retired menu '$id' (exit $rc)\n");
+            return FALSE;
+        }
+        print "INFO: $sLevelTag: removed the menu '$id' of a module this version no longer includes\n";
+        return TRUE;
+    };
+    $bOk = TRUE;
+    try {
+        foreach (be_retired_menus() as $sId => $info) {
+            if (is_dir($sWebRoot.'/modules/'.$info['module'])) continue;
+            if ($count('SELECT COUNT(*) FROM menu WHERE id = ?', $sId) > 0 && !$remove($sId)) {
+                $bOk = FALSE;
+                continue;
+            }
+            $sParent = $info['parent'];
+            if ($sParent != '' && $count('SELECT COUNT(*) FROM menu WHERE id = ?', $sParent) > 0
+                && $count('SELECT COUNT(*) FROM menu WHERE IdParent = ?', $sParent) == 0 && !$remove($sParent)) {
+                $bOk = FALSE;
+            }
+        }
+    } catch (PDOException $e) {
+        fwrite(STDERR, "ERR: $sLevelTag: cannot read $sMenuDb: ".$e->getMessage()."\n");
+        return FALSE;
+    }
+    return $bOk;
 }
 
 /* El acl.db restaurado se escribe como asterisk:asterisk 0640, por lo que Prosody (mod_auth_tlania lo lee como
