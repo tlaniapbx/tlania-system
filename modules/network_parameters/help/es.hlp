@@ -36,12 +36,16 @@
 </table>
 <br />
 
-<p>Para cambiar cualquiera de estos parámetros haga clic en el botón "Editar Parámetros de Red", haga los cambios y haga clic en "Guardar".</p>
+<p>Para cambiar cualquiera de estos parámetros haga clic en el botón "Editar Parámetros de Red", haga los cambios y haga clic en "Guardar" (Figura 2). Los campos marcados con * son obligatorios.</p>
 
-<p>En la misma pantalla aparece la "Lista de Interfaces Ethernet", con todas las interfaces de red del servidor, como se ve en la Figura 2. La siguiente tabla describe sus columnas:</p>
+<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_3.png" border="0" />
+<p>Figura 2</p></div>
+<br />
+
+<p>En la misma pantalla aparece la "Lista de Interfaces Ethernet", con todas las interfaces de red del servidor, como se ve en la Figura 3. La siguiente tabla describe sus columnas:</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_2.png" border="0" />
-<p>Figura 2</p></div>
+<p>Figura 3</p></div>
 <br />
 <br />
 
@@ -74,11 +78,8 @@
 	</tr>
 </table>
 <br />
-<p>Para cambiar el tipo, la dirección IP o la máscara de una interfaz, haga clic en su nombre. Se abrirá la pantalla "Editar Interfaz" (Figura 3); haga los cambios y haga clic en "Aplicar cambios". Tenga cuidado: si cambia la dirección IP de la interfaz con la que se conecta, deberá volver a entrar a Tlania con la dirección nueva.</p>
+<p>Para cambiar el tipo, la dirección IP o la máscara de una interfaz, haga clic en su nombre. Se abrirá la pantalla "Editar Interfaz"; haga los cambios y haga clic en "Aplicar cambios". Tenga cuidado: si cambia la dirección IP de la interfaz con la que se conecta, deberá volver a entrar a Tlania con la dirección nueva.</p>
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_3.png" border="0" />
-<p>Figura 3</p></div>
-<br />
 
 </body>
 </html>
