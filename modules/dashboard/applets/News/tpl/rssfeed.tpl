@@ -8,5 +8,5 @@
     <a href="{$NEWS_ITEM.link}" target="_blank">{$NEWS_ITEM.title|escape:"html"}</a>
 </div>
 {foreachelse}
-<div class="neo-applet-news-row">{$NO_NEWS}</div>
+<div class="neo-applet-news-row">{if !empty($NEWS_LINK)}<a href="{$NEWS_LINK|escape:"html"}" target="_blank" rel="noopener">{$NO_NEWS}</a>{else}{$NO_NEWS}{/if}</div>
 {/foreach}

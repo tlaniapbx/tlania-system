@@ -28,5 +28,6 @@ $arrLangModule = array(
     "Invalid news feed URL" => "Invalid news feed URL",
     "No News to display" => "No News to display",
     "News feed support (SimplePie) not installed" => "News feed support (SimplePie) not installed",
+    "See the published Tlania releases" => "See the published Tlania releases",
 );
 ?>

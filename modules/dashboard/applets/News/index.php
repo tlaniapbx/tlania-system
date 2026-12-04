@@ -47,6 +47,7 @@ elseif (stream_resolve_include_path('php-simplepie/simplepie.inc') !== FALSE)
  * el servidor con un límite de NEWS_FEED_TIMEOUT segundos y queda en caché NEWS_FEED_CACHE
  * segundos, de modo que sin acceso a Internet el dashboard no se cuelga. */
 define('NEWS_FEED_DEFAULT', 'https://github.com/tlaniapbx/tlania-distro/releases.atom');
+define('NEWS_RELEASES_PAGE', 'https://github.com/tlaniapbx/tlania-distro/releases');
 define('NEWS_FEED_TIMEOUT', 3);
 define('NEWS_FEED_CACHE', 3600);
 
@@ -101,10 +102,20 @@ class Applet_News
             ));
         }
         if (!class_exists('SimplePie')) {
+            /* Sin el paquete opcional libphp-simplepie (caso de una instalación nueva) no se
+             * puede leer el feed: en lugar de un aviso de error, el applet ofrece el enlace a
+             * las versiones publicadas (o al feed configurado por el administrador). */
+            $smarty->assign(array(
+                'WEBSITE'   =>  '',
+                'NO_NEWS'   =>  _tr('See the published Tlania releases'),
+                'NEWS_LINK' =>  ($channel == NEWS_FEED_DEFAULT) ? NEWS_RELEASES_PAGE : $channel,
+                'NEWS_LIST' =>  array(),
+            ));
             Header('Content-Type: application/json');
             return $json->encode(array(
-                'status'    =>  'error',
-                'message'   =>  _tr('News feed support (SimplePie) not installed'),
+                'status'    =>  'success',
+                'message'   =>  '(no message)',
+                'html'      =>  $smarty->fetch("$local_templates_dir/rssfeed.tpl"),
             ));
         }
         $infoRSS = new SimplePie();

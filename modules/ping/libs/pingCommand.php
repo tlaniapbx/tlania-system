@@ -74,4 +74,33 @@ function ping_build_command($sSend, $sHost)
     }
     return NULL;
 }
+
+/**
+ * Inicio del documento que muestra el resultado dentro del marco de la página.
+ * Sin él, el navegador pinta el marco con fondo blanco y letra negra aunque el
+ * tema de Tlania esté en modo oscuro. Con color-scheme el marco adopta el modo
+ * (oscuro o claro) de la página que lo contiene y su fondo queda transparente;
+ * el texto usa el marfil del tema porque el marco está dentro del bloque <pre>,
+ * que el tema pinta con fondo obsidiana en ambos modos.
+ *
+ * @return string HTML hasta la apertura de <body>
+ */
+function ping_result_head()
+{
+    return "<!DOCTYPE html>\n<html lang=\"es-MX\">\n<head>\n<meta charset=\"utf-8\">\n"
+        ."<meta name=\"color-scheme\" content=\"dark light\">\n"
+        ."<style>html, body { background: transparent; margin: 0; padding: 0; }"
+        ." body { color: #f7ebdd; font: 500 12.5px/1.55 ui-monospace, \"JetBrains Mono\", monospace; }</style>\n"
+        ."</head>\n<body>\n";
+}
+
+/**
+ * Cierre del documento abierto por ping_result_head().
+ *
+ * @return string
+ */
+function ping_result_tail()
+{
+    return "</body>\n</html>\n";
+}
 ?>
