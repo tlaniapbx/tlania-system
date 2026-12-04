@@ -38,41 +38,14 @@
 <p>Figura 6</p>
 </div>
 <br />
+<p>Los applets siguientes vienen desactivados de forma predeterminada; para verlos, actívelos en "Administrador de Applets".</p>
 <p><b>Calendario: </b>muestra los próximos eventos del calendario del usuario con el que inició sesión.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_calendar.png" border="0" />
-<p>Figura 7</p>
-</div>
-<br />
 <p><b>Llamadas: </b>muestra las llamadas recientes de la extensión del usuario, con su hora y duración.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_calls.png" border="0" />
-<p>Figura 8</p>
-</div>
-<br />
 <p><b>Correos: </b>muestra los correos electrónicos recientes que recibió el usuario.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_emails.png" border="0" />
-<p>Figura 9</p>
-</div>
-<br />
 <p><b>Faxes: </b>muestra los faxes recibidos por el usuario.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_faxes.png" border="0" />
-<p>Figura 10</p>
-</div>
-<br />
 <p><b>Mensajes de voz: </b>avisa cuando el usuario tiene mensajes de voz nuevos.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_voicemails.png" border="0" />
-<p>Figura 11</p>
-</div>
-<br />
 <p><b>Sistema: </b>muestra la cuota de correo electrónico del usuario: el espacio asignado, el usado y el libre.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_system.png" border="0" />
-<p>Figura 12</p>
-</div>
-<br />
 <p><b>Hardware Telefónico: </b>muestra un resumen de las tarjetas de telefonía instaladas en el servidor Tlania.</p>
-<div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_telephony_hardware.png" border="0" />
-<p>Figura 13</p>
-</div>
-<br />
 <br />
 </body>
 </html>
