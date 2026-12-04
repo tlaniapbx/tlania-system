@@ -4871,7 +4871,7 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 function postrestore_menu_permissions($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $adminpwd;
-    // filas del menu.db/acl.db restaurados con nombres anteriores (ids de menú, descripción de Meet) antes de la fila de admin
+    // filas del menu.db/acl.db restaurados con nombres anteriores (ids de menú) antes de la fila de admin
     $bNames = be_name_migration_sqlite($sLevelTag, $backupComponent);
     $bRetired = be_retired_menus_remove($sLevelTag, $backupComponent);
     $bAdmin = be_admin_credentials_write($sLevelTag, '/var/www/db/acl.db', $adminpwd);
