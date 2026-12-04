@@ -548,14 +548,14 @@ function nc_set_hostname($sHostname)
         $bHostVisto = FALSE;
         $contenido = '';
         foreach ($lineas as $sLinea) {
-            if (preg_match('/^127\.0\.0\.1\s+/', $sLinea)) {
+            if (preg_match('/^\s*127\.0\.0\.1\s+/', $sLinea)) {
                 $bPresente = TRUE;
                 $contenido .= $sLineaLocal;
                 if (!$bLineaHost) {
                     $contenido .= $sLineaHost;
                     $bLineaHost = TRUE;
                 }
-            } elseif (!$bHostVisto && preg_match('/^127\.0\.1\.1\s+/', $sLinea)) {
+            } elseif (!$bHostVisto && preg_match('/^\s*127\.0\.1\.1\s+/', $sLinea)) {
                 $bHostVisto = TRUE;
                 if (!$bLineaHost) $contenido .= $sLineaHost;
                 $bLineaHost = TRUE;

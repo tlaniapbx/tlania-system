@@ -275,6 +275,16 @@ if (function_exists('nc_action_ifconf')) {
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n127.0.1.1\tlab\tlab.example.net\n",
         'nc_set_hostname: a second 127.0.1.1 line is kept unchanged');
+    // Second review, R3-001: an indented 127.0.1.1 line is the host line too.
+    file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n  127.0.1.1\told.example.org\told\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n",
+        'nc_set_hostname: an indented 127.0.1.1 line is replaced');
+    // Second review, R3-002: old names matched without case, a trailing comment, and 127.0.1.1 first.
+    file_put_contents("$etc/hosts", "127.0.1.1\tOLD.example.org\tOld\tintranet # host\n127.0.0.1\tlocalhost\n");
+    check(nc_set_hostname('pbx.example.com') === TRUE
+        && file_get_contents("$etc/hosts") === "127.0.1.1\tpbx.example.com\tpbx\tintranet\n127.0.0.1\tlocalhost localhost.localdomain\n",
+        'nc_set_hostname: old names without case, comment dropped, 127.0.1.1 before 127.0.0.1');
     // Review R3-003: a hosts file that cannot be replaced makes nc_set_hostname fail.
     file_put_contents("$etc/hosts", "::1 localhost6\n");
     $sHostsDir = dirname(nc_path('hosts'));
