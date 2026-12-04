@@ -6,17 +6,19 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>La opción "Detector de Hardware" permite detectar hardware telefónico instalado en el servidor.</p>
-<p>Para detectar un nuevo hardware seleccione las opciones de su preferencia en la sección "Avanzado" y luego haga click en el botón "Detectar Nuevo Hardware". Luego de esto usted verá una lista de todo el hardware de telefonía detectado en el servidor.</p>
+<p>La opción "Detector de Hardware" del menú "Sistema" le permite detectar las tarjetas de telefonía (por ejemplo, tarjetas analógicas, E1 o T1) instaladas en el servidor Tlania.</p>
+<p>Para detectar hardware nuevo, elija las opciones que necesite en la sección "Avanzado" y haga clic en el botón "Detectar Nuevo Hardware". Al terminar, verá la lista de tarjetas detectadas con el estado de cada uno de sus puertos o canales.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_hardware_detector.png" border="0"/>
 <p>Figura 1</p></div>
 <br />
-<h2>Opciones Avanzadas</h2>
-<p>Existen tres opciones para detectar hardware:</p>
-<p><b>Reemplazar el archivo chan_dahdi.conf: </b>Esta opción permite reemplazar el archivo chan_dahdi.conf con las nuevas configuraciones cada vez que se procede a detectar hardware.</p>
-<p><b>Detección de hardware Sangoma: </b>Esta opción permite detectar tarjetas del fabricante Sangoma</p>
-<p><b>Detección de hardware ISDN (Driver mISDNuser no Instalado): </b>Seleccione esta opción si desea detectar el hardware usando el controlador mISDN. Para que esto sea posible usted debe tener ya instalado dicho controlador en su servidor. Si aún no lo tiene puede instalarlo con apt, mediante el paquete llamado "mISDNUser" (compruebe que está instalado con dpkg -l).</p>
+<h2>Opciones avanzadas</h2>
+<p>Hay tres opciones para la detección:</p>
+<p><b>Reemplazar el archivo chan_dahdi.conf: </b>reescribe el archivo chan_dahdi.conf con la configuración nueva cada vez que se detecta hardware. Si usted editó ese archivo a mano, sus cambios se perderán.</p>
+<p><b>Detección de hardware Sangoma: </b>detecta también las tarjetas del fabricante Sangoma.</p>
+<p><b>Detección de hardware ISDN: </b>detecta el hardware con el controlador mISDN. Junto a esta opción se indica si el controlador está instalado ("Driver mISDNuser Instalado") o no ("Driver mISDNuser no Instalado"). Para usarla, el controlador debe estar instalado en el servidor; puede comprobarlo con <code>dpkg -l</code> e instalarlo con apt.</p>
+<h2>Configuración de un span</h2>
+<p>En las tarjetas digitales (E1 o T1) puede ajustar los parámetros de cada span, como la prioridad de reloj, el empaquetamiento, la codificación y el CRC, y guardarlos con el botón "Guardar".</p>
 
 </body>
 </html>

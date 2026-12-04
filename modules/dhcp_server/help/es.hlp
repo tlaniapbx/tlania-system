@@ -6,13 +6,14 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>La opción "Servidor DHCP" permite configurar Tlania como servidor DHCP de tal manera que pueda proveer de direcciones IP a otros dispositivos de red.</p>
+<p>La opción "Servidor DHCP" del menú "Sistema" → "Red" le permite usar Tlania como servidor DHCP, es decir, que Tlania entregue automáticamente una dirección IP a los teléfonos y demás equipos de su red.</p>
+<p>Active este servicio solo si en su red no hay otro servidor DHCP (por ejemplo, el módem o el router); dos servidores DHCP en la misma red provocan conflictos.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_dhcp_server.png" border="0" />
 <p>Figura 1</p></div>
 <br />
 
-<p>A continuación la descripción de cada campo:</p>
+<p>A continuación se describe cada campo:</p>
 
 <table class="inline">
   <tr>
@@ -22,30 +23,33 @@
     <td>Estado</td><td>Indica si el servicio DHCP está activo o inactivo.</td>
   </tr>
   <tr>
-    <td>Inicio del rango de IPs</td><td>Esta es la dirección desde donde inicia el rango de IPs que el servidor proveerá.</td>
+    <td>Inicio del rango de IPs</td><td>Primera dirección IP que el servidor puede entregar.</td>
   </tr>
   <tr>
-    <td>Fin del rango de IPs</td><td>Esta es la dirección hasta donde termina el rango de IPs que el servidor proveerá.</td>
+    <td>Fin del rango de IPs</td><td>Última dirección IP que el servidor puede entregar.</td>
   </tr>
   <tr>
-    <td>Tiempo de concesión</td><td>Cantidad de tiempo que una dirección IP estará asignada a un dispositivo de red.</td>
+    <td>Tiempo de concesión</td><td>Tiempo, en segundos (de 1 a 50000), que un equipo conserva la dirección IP antes de renovarla.</td>
   </tr>
   <tr>
-    <td>DNS 1</td><td>Dirección IP del DNS primario que el servidor DHCP proveerá.</td>
+    <td>DNS 1</td><td>Dirección IP del servidor DNS principal que se entrega a los equipos (opcional).</td>
   </tr>
   <tr>
-    <td>DNS 2</td><td>Dirección IP del DNS alternativo que el servidor DHCP proveerá.</td>
+    <td>DNS 2</td><td>Dirección IP del servidor DNS alterno que se entrega a los equipos (opcional).</td>
   </tr>
   <tr>
-    <td>WINS</td><td>Dirección IP del servidor WINS que será dado a las máquinas con sistema operativo Windows.</td>
+    <td>WINS</td><td>Dirección IP del servidor WINS que se entrega a los equipos con Windows (opcional).</td>
   </tr>
   <tr>
-<td>Puerta de enlace</td><td>Dirección IP que el servidor DHCP proveerá como Puerta de enlace predeterminada.</td>
+<td>Puerta de enlace</td><td>Dirección IP que los equipos usarán como puerta de enlace predeterminada para salir a otras redes.</td>
+  </tr>
+  <tr>
+<td>Servidor de arranque PXE</td><td>Dirección IP del servidor desde el que los equipos pueden arrancar por red (PXE). Déjelo vacío si no lo usa.</td>
   </tr>
 </table>
 <br />
 
-<p>Para guardar los cambios se debe hacer click en el botón "Guardar/Actualizar". El servicio puede ser iniciado mediante el botón "Activar DHCP".</p>
+<p>Para guardar los cambios haga clic en el botón "Guardar/Actualizar". Para encender el servicio haga clic en "Activar DHCP" y para apagarlo, en "Desactivar DHCP".</p>
 <br />
 </body>
 </html>

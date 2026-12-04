@@ -7,68 +7,68 @@
 
 <h1>{$node_name}</h1>
 
-<p>La opción "Dashboard" del menú "Sistema" en Tlania es una herramienta de visualización que muestra una vista general del sistema y proporciona un rápido acceso a acciones administrativas con el fin de hacer más fácil la administración de Tlania. Entre las vistas disponibles están "Recursos del Sistema", "Estados de Procesos", "Discos Duros", "Gráfico de Rendimiento", "Actividad de Comunicación", entre otras. A continuación se describe brevemente cada una de ellas.</p>
-<p><b>Recursos de Sistema: </b>Aquí se muestra información general sobre el sistema en el que Tlania se está ejecutando.</p>
+<p>La opción "Dashboard" (panel de control) del menú "Sistema" es la primera pantalla de Tlania. Muestra de un vistazo el estado del servidor y le da acceso rápido a algunas tareas de administración. La información se agrupa en recuadros llamados applets, como "Recursos del Sistema", "Estado de Procesos", "Discos Duros", "Gráfico de Rendimiento" o "Actividad de Comunicación". Puede elegir qué applets se muestran en "Sistema" → "Dashboard" → "Administrador de Applets". A continuación se describe brevemente cada uno.</p>
+<p><b>Recursos del Sistema: </b>muestra información general del servidor en el que se ejecuta Tlania, como el uso de procesador, de memoria RAM y de memoria de intercambio (swap), y el tiempo que lleva encendido.</p>
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_system_resources.png" border="0" />
 <p>Figura 1</p>
 </div>
 <br />
-<p><b>Estados de Procesos: </b>Muestra los procesos habilitados y deshabilitados. Aquí usted puede iniciar, parar o reiniciar los procesos.</p>
+<p><b>Estado de Procesos: </b>muestra los servicios del servidor (telefonía, correo, base de datos, etc.) y si están activos o detenidos. Desde aquí puede iniciarlos, detenerlos o reiniciarlos.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_processes_status.png" border="0" />
 <p>Figura 2</p>
 </div>
 <br />
-<p><b>Discos Duros: </b>Muestra el espacio libre y usado de los discos duros instalados en el servidor.</p>
+<p><b>Discos Duros: </b>muestra el espacio libre y el espacio usado de los discos del servidor.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_hard_drives.png" border="0" />
 <p>Figura 3</p>
 </div>
 <br />
-<p><b>Gráfico de Rendimiento: </b>Permite revisar el historial de uso de memoria y CPU, así como llamadas simultáneas a través del tiempo.</p>
+<p><b>Gráfico de Rendimiento: </b>muestra cómo han cambiado con el tiempo el uso de memoria y de procesador y el número de llamadas simultáneas.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_performance_graphic.png" border="0" />
 <p>Figura 4</p>
 </div>
 <br />
-<p><b>Anuncios: </b>Muestra las últimas versiones publicadas del proyecto (o el feed del ajuste tlania_news_channel; "off" lo desactiva).</p>
+<p><b>Anuncios: </b>muestra las últimas versiones publicadas de Tlania (o las noticias de la fuente indicada en el ajuste tlania_news_channel; el valor "off" lo desactiva).</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_news.png" border="0">
 <p>Figura 5</p>
 </div>
 <br />
-<p><b>Actividad de Comunicación: </b>Muestra el número de extensiones, troncales y llamadas que se encuentran actualemente en el servidor Tlania.</p>
+<p><b>Actividad de Comunicación: </b>muestra cuántas extensiones, troncales y llamadas hay en este momento en el servidor Tlania.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_communication_activity.png" border="0" />
 <p>Figura 6</p>
 </div>
 <br />
-<p><b>Calendario: </b>Muestra el horario de actividades del usuario actual.</p>
+<p><b>Calendario: </b>muestra los próximos eventos del calendario del usuario con el que inició sesión.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_calendar.png" border="0" />
 <p>Figura 7</p>
 </div>
 <br />
-<p><b>Llamadas: </b>Muestra el historial de llamadas con la hora y duración referente al usuario actual.</p>
+<p><b>Llamadas: </b>muestra las llamadas recientes de la extensión del usuario, con su hora y duración.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_calls.png" border="0" />
 <p>Figura 8</p>
 </div>
 <br />
-<p><b>Correos: </b>Aquí el usuario actual es notificado cuando recibe un correo electrónico.</p>
+<p><b>Correos: </b>muestra los correos electrónicos recientes que recibió el usuario.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_emails.png" border="0" />
 <p>Figura 9</p>
 </div>
 <br />
-<p><b>Faxes: </b>Muestra los faxes recibidos referente al usuario actual.</p>
+<p><b>Faxes: </b>muestra los faxes recibidos por el usuario.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_faxes.png" border="0" />
 <p>Figura 10</p>
 </div>
 <br />
-<p><b>Mensajes de Voz: </b>Notifica cuando el usuario actual ha recibido mensajes de voz.</p>
+<p><b>Mensajes de voz: </b>avisa cuando el usuario tiene mensajes de voz nuevos.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_voicemails.png" border="0" />
 <p>Figura 11</p>
 </div>
 <br />
-<p><b>Sistema: </b>Muestra el espacio asignado en disco para el usuario actual.</p>
+<p><b>Sistema: </b>muestra la cuota de correo electrónico del usuario: el espacio asignado, el usado y el libre.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_system.png" border="0" />
 <p>Figura 12</p>
 </div>
 <br />
-<p><b>Hardware Telefónico: </b>Muestra una vista general de los dispositivos de telefonía instalados en el servidor Tlania.</p>
+<p><b>Hardware Telefónico: </b>muestra un resumen de las tarjetas de telefonía instaladas en el servidor Tlania.</p>
 <div align="center" class="hlp_figures"><img src="../modules/{$node_id}/images/help/es_telephony_hardware.png" border="0" />
 <p>Figura 13</p>
 </div>

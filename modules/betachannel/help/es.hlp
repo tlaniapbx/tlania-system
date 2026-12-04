@@ -6,9 +6,10 @@
     <body>
         <h1>{$node_name}</h1>
         <p align="Justify"></p>
-	<p>El módulo "Canal Beta" permite activar o desactivar el repositorio Beta de Tlania, para probar versinones nightly de paquetes</p>
+	<p>La opción "Canal Beta" del menú "Sistema" le permite activar o desactivar el repositorio Beta de Tlania. Este repositorio ofrece versiones de prueba de los paquetes, publicadas antes que las versiones estables.</p>
         <br />
-	<p>Para habilitar o no el canal cámbiela a estado ON y para deshabilitarlo a estado OFF. </p>
+	<p>Para activar el canal, cambie el interruptor "Activar canal beta" a On; para desactivarlo, cámbielo a Off. El cambio se aplica de inmediato y un mensaje le confirma si el repositorio quedó activado o desactivado.</p>
+	<p>Use el canal beta solo en equipos de prueba: las versiones de prueba pueden tener fallas que aún no se corrigen.</p>
 	<br />
     </body>
 </html>
