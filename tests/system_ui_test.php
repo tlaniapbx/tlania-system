@@ -23,7 +23,7 @@
 /*
  * Pantallas del menú Sistema que no seguían el tema de Tlania:
  *  - SIS-004: el resultado de Ping/Tracepath (modules/ping/generate.php, dentro de un marco) es un
- *    documento con color-scheme y fondo transparente, no una página sin estilo (blanco con letra negra).
+ *    documento con los colores del tema elegido en Tlania (oscuro o claro), no los del sistema operativo.
  *  - SIS-005: la pantalla Apagar muestra las opciones como tarjetas del tema y el botón después de ellas,
  *    con los mismos nombres de campo que lee index.php.
  *  - SIS-010: «Último acceso» lleva acento; sin SimplePie (instalación nueva) el applet de noticias no
@@ -50,10 +50,47 @@ require_once "$PING/libs/pingCommand.php";
 $head = function_exists('ping_result_head') ? ping_result_head() : '';
 ok(strpos($head, '<!DOCTYPE html>') === 0 && strpos($head, '<meta charset="utf-8">') !== FALSE,
     'SIS-004: the ping result is a full UTF-8 HTML document');
-ok(preg_match('/<meta name="color-scheme" content="[^"]*dark[^"]*"/', $head) === 1,
-    'SIS-004: the ping result follows the dark/light mode of the page');
-ok(preg_match('/html, body \{[^}]*background: transparent/', $head) === 1 && strpos($head, 'color: #f7ebdd') !== FALSE,
-    'SIS-004: the ping result has a transparent background and the theme text color');
+/* el marco sigue el tema elegido en Tlania (data-tlania-theme de la página o la preferencia guardada),
+   no la preferencia del sistema operativo: sin <meta name="color-scheme"> ni fondo transparente */
+ok(strpos($head, 'name="color-scheme"') === FALSE && strpos($head, 'transparent') === FALSE,
+    'SIS-004: the ping result does not follow the operating system color preference');
+ok(strpos($head, "parent.document.documentElement.getAttribute('data-tlania-theme')") !== FALSE
+        && strpos($head, "localStorage.getItem('tlania-theme')") !== FALSE,
+    'SIS-004: the ping result reads the theme selected in Tlania');
+function sis004_rule($css, $sel)
+{
+    $q = preg_quote($sel, '/');
+    if (!preg_match('/(?:^|\})\s*'.$q.'\s*\{([^}]*)\}/', $css, $m)) return array();
+    $r = array();
+    foreach (array('color-scheme', 'background', 'color') as $p) {
+        if (preg_match('/(?:^|;)\s*'.$p.'\s*:\s*([^;]+)/', $m[1], $v)) $r[$p] = trim($v[1]);
+    }
+    return $r;
+}
+function sis004_lum($hex)
+{
+    $l = array();
+    foreach (str_split(ltrim($hex, '#'), 2) as $c) {
+        $c = hexdec($c) / 255;
+        $l[] = $c <= 0.03928 ? $c / 12.92 : pow(($c + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * $l[0] + 0.7152 * $l[1] + 0.0722 * $l[2];
+}
+function sis004_contrast($a, $b)
+{
+    $x = sis004_lum($a); $y = sis004_lum($b);
+    return (max($x, $y) + 0.05) / (min($x, $y) + 0.05);
+}
+$css = preg_match('/<style>(.*)<\/style>/s', $head, $mm) ? $mm[1] : '';
+foreach (array('dark' => 'html', 'light' => 'html[data-tlania-theme="light"]') as $mode => $sel) {
+    $r = sis004_rule($css, $sel);
+    $okColors = isset($r['background'], $r['color'])
+        && preg_match('/^#[0-9a-f]{6}$/i', $r['background']) && preg_match('/^#[0-9a-f]{6}$/i', $r['color']);
+    ok($okColors && ($r['color-scheme'] ?? '') === $mode && sis004_contrast($r['background'], $r['color']) >= 7,
+        "SIS-004: in the $mode theme the ping result has its own opaque background and readable text");
+}
+ok(sis004_lum(sis004_rule($css, 'html')['background'] ?? '#ffffff') < 0.1,
+    'SIS-004: without the theme script the ping result keeps the default dark theme of Tlania');
 ok(function_exists('ping_result_tail') && ping_result_tail() === "</body>\n</html>\n", 'SIS-004: the ping result document is closed');
 $gen = file_get_contents("$PING/generate.php");
 $posHead = strpos($gen, 'echo ping_result_head();');
