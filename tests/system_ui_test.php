@@ -117,7 +117,10 @@ ok(preg_match('/\.shutdown-option input\[type=radio\]\s*\{[^}]*width:\s*18px[^}]
     'SIS-005: the radio buttons have a visible size and the theme accent color');
 ok(preg_match('/\.shutdown-option\s*\{[^}]*background:\s*var\(--tl-surface-raised/s', $css) === 1,
     'SIS-005: the options use the theme surface instead of a light table');
+// La línea siguiente busca la etiqueta de licencia como texto; REUSE no debe leerla como etiqueta del archivo.
+// REUSE-IgnoreStart
 ok(strpos($css, 'SPDX-License-Identifier: GPL-2.0-or-later') !== FALSE, 'SIS-005: the new stylesheet carries the license header');
+// REUSE-IgnoreEnd
 
 /* SIS-010: acento */
 $DASH = "$REPO/modules/dashboard";
