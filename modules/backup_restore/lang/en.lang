@@ -156,5 +156,8 @@ $arrLangModule=array(
 "Progress" => "Progress",
 "Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)" => "Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)",
 "Invalid backup filename" => "Invalid backup filename",
+"Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar" => "Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar",
+"The maximum allowed backup file size is 3 GB" => "The maximum allowed backup file size is 3 GB",
+"Do you want to upload this backup file?" => "Do you want to upload this backup file?",
 );
 ?>

@@ -284,7 +284,11 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     $oGrid->addNew("backup",_tr("Backup"));
     $oGrid->deleteList(_tr("Are you sure you wish to delete backup (s)?"),'delete_backup',_tr("Delete"));
     $oGrid->customAction("view_form_FTP",_tr("FTP Backup"), "cloud");
-    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."' onchange='return confirm_upload(this)'> ");
+    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-name='".htmlspecialchars(_tr('Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-size='".htmlspecialchars(_tr('The maximum allowed backup file size is 3 GB'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-confirm='".htmlspecialchars(_tr('Do you want to upload this backup file?'), ENT_QUOTES, 'UTF-8')."'"
+        ." onchange='return confirm_upload(this)'> ");
 
     $backupIntervals = array(
         'DISABLED'  =>  _tr('DISABLED'),
@@ -369,29 +373,15 @@ function downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup
 
 function delete_backup($smarty, $module_name, $local_templates_dir, $dir_backup, &$pDB)
 {
-
-    function delete_backup_isInvalidFile($file_name) {
-        return !backup_restore_is_managed_name($file_name);
-    }
-
-    function delete_backup_doDelete($filePath) {
-        return file_exists($filePath) ? !unlink($filePath) : FALSE;
-    }
-
-    $archivos_borrar = isset($_POST['chk']) ? array_keys($_POST['chk']) : array();
-
-    if (!is_array($archivos_borrar) || count($archivos_borrar) <= 0) {
-        $smarty->assign('mb_message', _tr('There are not backup file selected'));
-    } elseif (count(array_filter(array_map('delete_backup_isInvalidFile', $archivos_borrar))) > 0) {
-        $smarty->assign('mb_message', _tr('Invalid files selected to delete'));
-    } else {
-        foreach(array_keys($archivos_borrar) as $i ) {
-            $archivos_borrar[$i] = $dir_backup.'/'.$archivos_borrar[$i];
-        }
-        if (count(array_filter(array_map('delete_backup_doDelete', $archivos_borrar))) > 0) {
-            $smarty->assign('mb_message', _tr('Error when deleting backup file'));
-        }
-    }
+    // cualquier respaldo listado con un nombre seguro se elimina, tenga o no fecha en el nombre (T3-03)
+    $archivos_borrar = (isset($_POST['chk']) && is_array($_POST['chk'])) ? array_keys($_POST['chk']) : array();
+    $messages = array(
+        'none'    => 'There are not backup file selected',
+        'invalid' => 'Invalid files selected to delete',
+        'error'   => 'Error when deleting backup file',
+    );
+    $sResult = backup_restore_delete_files($dir_backup, $archivos_borrar);
+    if (isset($messages[$sResult])) $smarty->assign('mb_message', _tr($messages[$sResult]));
     return report_backup_restore($smarty, $module_name, $local_templates_dir, $dir_backup, $pDB);
 }
 

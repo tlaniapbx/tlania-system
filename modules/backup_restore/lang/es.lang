@@ -199,5 +199,8 @@ La <i>Passphrase</i> debería ser la contraseña de administrador web del sistem
 'Failed to set passive mode on FTP'=>'No se pudo activar el modo pasivo en FTP',
 'Failed to change remote FTP directory'=>'No se pudo cambiar el directorio FTP remoto',
 'Failed to list contents'=>'No se pudo listar el contenido',
+'Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar'=>'Seleccione un archivo de respaldo (.tar). Si el nombre no sigue la forma tlaniabackup-AAAAMMDDhhmmss-xx.tar, el sistema lo guarda como tlaniabackup-<fecha>-up.tar',
+'The maximum allowed backup file size is 3 GB'=>'El tamaño máximo permitido del archivo de respaldo es de 3 GB',
+'Do you want to upload this backup file?'=>'¿Desea subir este archivo de respaldo?',
 );
 ?>
