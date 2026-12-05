@@ -602,6 +602,49 @@ if (function_exists('dc_build_kea_config')) {
         'configure: invalid config (kea-dhcp4 -t rc 1) leaves the old file untouched');
     $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'] = "$bin/kea-dhcp4";
 
+    // setpriv falla por sí mismo (no puede cambiar de usuario) -> se conserva el archivo anterior y el
+    // error se atribuye a setpriv, no a un rechazo de Kea
+    $before = file_get_contents($kc);
+    fixtures($fx);
+    $GLOBALS['TLANIA_PRIV_PATHS']['setpriv'] = "$bin/setpriv-fail";
+    file_put_contents("$bin/setpriv-fail", "#!/bin/sh\necho 'setpriv: setresuid failed: Operation not permitted' >&2\nexit 1\n");
+    chmod("$bin/setpriv-fail", 0755);
+    $ok = dc_configure($s2);
+    check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.tlania-dhcp4.conf.*')) == 0,
+        'configure: a setpriv failure leaves the old file untouched and no temp file');
+    $GLOBALS['TLANIA_PRIV_PATHS']['setpriv'] = "$bin/setpriv-missing";
+    $ok = dc_configure($s2);
+    check($ok === FALSE && file_get_contents($kc) === $before && count(glob(dirname($kc).'/.tlania-dhcp4.conf.*')) == 0,
+        'configure: a missing setpriv leaves the old file untouched and no temp file');
+    $GLOBALS['TLANIA_PRIV_PATHS']['setpriv'] = "$bin/setpriv";
+}
+
+// Mensajes de la validación de Kea: un fallo de setpriv (o de ejecución) no se presenta como rechazo de Kea
+if (function_exists('dc_kea_check_error')) {
+    $m = dc_kea_check_error(1, "setpriv: setresuid failed: Operation not permitted\n", '', '/etc/kea');
+    check(strpos($m, 'setpriv') !== FALSE && strpos($m, 'rejected') === FALSE, 'kea check: setpriv error is reported as a setpriv failure');
+    $m = dc_kea_check_error(127, "failed to run /usr/bin/setpriv\n", '', '/etc/kea');
+    check(strpos($m, 'cannot run kea-dhcp4') !== FALSE && strpos($m, 'rejected') === FALSE, 'kea check: exit 127 is reported as a run failure');
+    $m = dc_kea_check_error(126, '', '', '/etc/kea');
+    check(strpos($m, 'cannot run kea-dhcp4') !== FALSE, 'kea check: exit 126 is reported as a run failure');
+    $m = dc_kea_check_error(1, "DHCP4_CONFIG_LOAD_FAIL syntax error\n", '', '/etc/kea');
+    check(strpos($m, 'kea-dhcp4 rejected the generated configuration') !== FALSE && strpos($m, 'syntax error') !== FALSE,
+        'kea check: a Kea rejection keeps its message (previous behaviour)');
+} else {
+    check(FALSE, 'kea check: dc_kea_check_error exists');
+}
+// La identidad para `kea-dhcp4 -t` sale del dueño del directorio; si no se puede leer, no se ejecuta nada
+if (function_exists('dc_kea_check_argv')) {
+    $d = sys_get_temp_dir();
+    $a = dc_kea_check_argv($d, "$d/x");
+    check(is_array($a) && $a[0] === 'setpriv' && $a[1] === '--reuid='.fileowner($d) && $a[2] === '--regid='.filegroup($d),
+        'kea check: argv uses the owner and group of the directory');
+    check(@dc_kea_check_argv("$tmp/no-such-dir", "$tmp/no-such-dir/x") === NULL, 'kea check: unreadable owner gives no argv');
+} else {
+    check(FALSE, 'kea check: dc_kea_check_argv exists');
+}
+if (function_exists('dc_build_kea_config')) {
+
     // El servicio activo se reinicia
     $fx["systemctl is-active --quiet $KEA"] = array('rc' => 0);
     fixtures($fx);

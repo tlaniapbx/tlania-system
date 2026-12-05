@@ -175,7 +175,8 @@ function dc_run(array $argv)
 {
     $argv[0] = dc_path($argv[0]);
     $pipes = NULL;
-    $proc = proc_open($argv, array(
+    // sin «@», un ejecutable inexistente emite un aviso de PHP; aquí se informa como código 127
+    $proc = @proc_open($argv, array(
         0 => array('file', '/dev/null', 'r'),
         1 => array('pipe', 'w'),
         2 => array('pipe', 'w'),
@@ -485,6 +486,26 @@ function dc_build_kea_config(array $s, array $iface, array $reservations, array 
  * Escribe la configuración: archivo temporal junto al destino, comprobado con
  * `kea-dhcp4 -t` y luego renombrado sobre el destino. TRUE si tiene éxito.
  */
+// Orden para validar con `kea-dhcp4 -t` el archivo $tmp como el usuario y grupo dueños de $dir.
+// NULL si no se puede leer el dueño: nunca se valida como root por omisión
+function dc_kea_check_argv($dir, $tmp)
+{
+    $uid = @fileowner($dir);
+    $gid = @filegroup($dir);
+    if ($uid === FALSE || $gid === FALSE) return NULL;
+    return array('setpriv', '--reuid='.$uid, '--regid='.$gid, '--clear-groups', '--', dc_path('kea-dhcp4'), '-t', $tmp);
+}
+
+// Mensaje de error de la validación. setpriv informa sus propias fallas con el prefijo «setpriv:», y un
+// programa que no se pudo ejecutar termina con 126 o 127; solo lo demás es un rechazo de Kea
+function dc_kea_check_error($ret, $err, $out, $dir)
+{
+    if ($ret == 126 || $ret == 127 || strncmp(ltrim($err), 'setpriv:', 8) === 0) {
+        return "ERR: cannot run kea-dhcp4 as the owner of $dir (setpriv, exit $ret):\n$err$out";
+    }
+    return "ERR: kea-dhcp4 rejected the generated configuration:\n$err$out";
+}
+
 function dc_write_config(array $config)
 {
     $sPath = dc_path('kea_conf');
@@ -526,12 +547,16 @@ function dc_write_config(array $config)
         // `kea-dhcp4 -t` corre con el usuario y grupo dueños de /etc/kea (_kea en Debian, los mismos del
         // servicio): el directorio es 0750 y el perfil de AppArmor de kea-dhcp4 no concede dac_override ni
         // dac_read_search, por lo que como root kea-dhcp4 no puede abrir ningún archivo allí
-        $argv = array('setpriv', '--reuid='.fileowner($dir), '--regid='.filegroup($dir), '--clear-groups', '--',
-            dc_path('kea-dhcp4'), '-t', $tmp);
-        list($ret, $out, $err) = dc_run($argv);
-        if ($ret != 0) {
-            fwrite(STDERR, "ERR: kea-dhcp4 rejected the generated configuration:\n$err$out");
+        $argv = dc_kea_check_argv($dir, $tmp);
+        if (is_null($argv)) {
+            fwrite(STDERR, "ERR: cannot read the owner of $dir to validate the configuration\n");
             $ok = FALSE;
+        } else {
+            list($ret, $out, $err) = dc_run($argv);
+            if ($ret != 0) {
+                fwrite(STDERR, dc_kea_check_error($ret, $err, $out, $dir));
+                $ok = FALSE;
+            }
         }
     }
     if ($ok) $ok = rename($tmp, $sPath);
