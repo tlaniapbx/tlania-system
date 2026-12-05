@@ -14,7 +14,7 @@
 
 <h2>Crear un respaldo</h2>
 
-<p>Haga clic en el botón "Crear un respaldo...", marque lo que desea respaldar (extensiones y teléfonos, fax, correo electrónico, Asterisk, bases de datos y otros) y haga clic en el botón "Procesar". La casilla "Selecciona todas las opciones" marca todo a la vez. Las opciones marcadas como "(Contenido Pesado)", como las grabaciones y los mensajes de voz, pueden hacer que el respaldo sea muy grande. El proceso puede tardar varios minutos.</p>
+<p>Haga clic en el botón "Crear un respaldo...", marque lo que desea respaldar (extensiones y teléfonos, fax, correo electrónico, Asterisk, bases de datos y otros) y haga clic en el botón "Procesar". La casilla "Seleccionar todas las opciones" marca todo a la vez. Las opciones marcadas como "(Contenido Pesado)", como las grabaciones y los mensajes de voz, pueden hacer que el respaldo sea muy grande. El proceso puede tardar varios minutos.</p>
 <br />
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_backup.png" border="0" />
 <p>Figura 2</p></div>
