@@ -113,7 +113,7 @@ if (document.readyState == 'loading') {
         </tr>
         <tr>
             <td>
-                <div class="backup-all"><INPUT type="checkbox" name="backup_total" id="backup_total" onClick=ChequearTodos(this);> <strong>{$LBL_TODOS}</strong></div>
+                <div class="backup-all"><INPUT type="checkbox" name="backup_total" id="backup_total" onClick="ChequearTodos(this);"> <label for="backup_total"><strong>{$LBL_TODOS}</strong></label></div>
                 <div class="backup-grid">
                     <!-- ********** E N D   P O I N T ************ -->
                     <div class="backup-box">
@@ -123,7 +123,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$ENDPOINT}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_endpoint" id="backup_endpoint" onClick="ChequearTabla(this, 'table_endpoint');"> <strong>{$TODO_ENDPOINT}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_endpoint" id="backup_endpoint" onClick="ChequearTabla(this, 'table_endpoint');"> <label for="backup_endpoint"><strong>{$TODO_ENDPOINT}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_endpoint}
                                 <tr>
@@ -141,7 +141,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$FAX}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_fax" id="backup_fax" onClick="ChequearTabla(this, 'table_fax');"> <strong>{$TODO_FAX}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_fax" id="backup_fax" onClick="ChequearTabla(this, 'table_fax');"> <label for="backup_fax"><strong>{$TODO_FAX}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_fax}
                                 <tr>
@@ -159,7 +159,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$EMAIL}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_email" id="backup_email" onClick="ChequearTabla(this, 'table_email');"> <strong>{$TODO_EMAIL}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_email" id="backup_email" onClick="ChequearTabla(this, 'table_email');"> <label for="backup_email"><strong>{$TODO_EMAIL}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_email}
                                 <tr>
@@ -177,7 +177,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$ASTERISK}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_asterisk" id="backup_asterisk" onClick="ChequearTabla(this, 'table_asterisk');"><strong> {$TODO_ASTERISK}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_asterisk" id="backup_asterisk" onClick="ChequearTabla(this, 'table_asterisk');"> <label for="backup_asterisk"><strong>{$TODO_ASTERISK}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_asterisk}
                                 <tr>
@@ -195,7 +195,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$OTROS}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_others" id="backup_others" onClick="ChequearTabla(this, 'table_others');"> <strong>{$TODO_OTROS}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_others" id="backup_others" onClick="ChequearTabla(this, 'table_others');"> <label for="backup_others"><strong>{$TODO_OTROS}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_otros}
                                 <tr>
@@ -213,7 +213,7 @@ if (document.readyState == 'loading') {
                                     <td><legend>{$OTROS_NEW}</legend></td>
                                 </tr>
                                 <tr>
-                                    <td><INPUT type="checkbox" name="backup_others_new" id="backup_others_new" onClick="ChequearTabla(this, 'table_others_new');"> <strong>{$TODO_OTROS_NEW}</strong></td>
+                                    <td><INPUT type="checkbox" name="backup_others_new" id="backup_others_new" onClick="ChequearTabla(this, 'table_others_new');"> <label for="backup_others_new"><strong>{$TODO_OTROS_NEW}</strong></label></td>
                                 </tr>
                                 {foreach key=key item=item from=$backup_otros_new}
                                 <tr>
