@@ -207,15 +207,16 @@ r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.
 check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 
 # Kea: kea-dhcp4.conf es un conffile de kea-dhcp4-server; un drop-in (no un conffile) apunta
-# kea-dhcp4 al archivo propio de Tlania /etc/kea/tlania-dhcp4.conf
+# kea-dhcp4 al archivo propio de Tlania /etc/kea/kea-dhcp4.tlania (kea nombra su PID según ese nombre, y el
+# perfil de AppArmor de kea-dhcp4 solo permite /run/kea/kea-dhcp4.kea-dhcp4.pid)
 KD=/usr/lib/systemd/system/kea-dhcp4-server.service.d/tlania.conf
 check "kea drop-in shipped 0644 under /usr/lib/systemd/system" '[ "$(mode $KD)" = -rw-r--r-- ]'
 check "kea drop-in is not a conffile, and no file under /etc/kea is shipped" \
     '! grep -q "$KD" "$T/ctl/conffiles" 2>/dev/null && ! awk "{print \$3}" "$T/list" | grep -q "^/etc/kea"'
-check "kea drop-in: ExecStart reset to /etc/kea/tlania-dhcp4.conf, skipped until it exists" \
-    'grep -qx "ExecStart=" "$T/root$KD" && grep -qx "ExecStart=/usr/sbin/kea-dhcp4 -c /etc/kea/tlania-dhcp4.conf" "$T/root$KD" && grep -qx "ConditionPathExists=/etc/kea/tlania-dhcp4.conf" "$T/root$KD"'
-check "dhcpconfig writes /etc/kea/tlania-dhcp4.conf, never the conffile" \
-    'grep -q "'"'"'kea_conf'"'"' *=> '"'"'/etc/kea/tlania-dhcp4.conf'"'"'" "$T/root/usr/share/tlania/privileged/dhcpconfig"'
+check "kea drop-in: ExecStart reset to /etc/kea/kea-dhcp4.tlania, skipped until it exists" \
+    'grep -qx "ExecStart=" "$T/root$KD" && grep -qx "ExecStart=/usr/sbin/kea-dhcp4 -c /etc/kea/kea-dhcp4.tlania" "$T/root$KD" && grep -qx "ConditionPathExists=/etc/kea/kea-dhcp4.tlania" "$T/root$KD"'
+check "dhcpconfig writes /etc/kea/kea-dhcp4.tlania, never the conffile" \
+    'grep -q "'"'"'kea_conf'"'"' *=> '"'"'/etc/kea/kea-dhcp4.tlania'"'"'" "$T/root/usr/share/tlania/privileged/dhcpconfig"'
 # archivo cron del respaldo automático: el cron de Debian ignora los nombres de /etc/cron.d con punto (nomenclatura
 # de run-parts), por lo que el motor escribe tlania-automatic-backup; el postinst migra el
 # automatic_backup.cron con punto de versiones anteriores (reescribiendo su antigua línea de automatic_backup.php)
@@ -249,21 +250,35 @@ run "$r" postinst configure 5.0.0.29
 check "postinst leaves a dotted cron file with a foreign root command inert (not renamed)" \
     '[ -e "$r/$OLDC" ] && [ ! -e "$r/$NEWC" ] && grep -q "automatic_backup.cron" "$r/postinst.err"'
 # un kea-dhcp4.conf configurado (escrito por un dhcpconfig anterior o a mano) se copia una vez a
-# tlania-dhcp4.conf, de modo que el drop-in siga aplicándolo
-KC=etc/kea/kea-dhcp4.conf TC=etc/kea/tlania-dhcp4.conf
+# kea-dhcp4.tlania, de modo que el drop-in siga aplicándolo
+KC=etc/kea/kea-dhcp4.conf TC=etc/kea/kea-dhcp4.tlania OC=etc/kea/tlania-dhcp4.conf
 r=$(mkroot keacfg); echo '{"Dhcp4":{"subnet4":[{"id":1}]}}' > "$r/$KC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
-check "upgrade: a configured kea-dhcp4.conf is copied to tlania-dhcp4.conf (no DHCP outage)" \
+check "upgrade: a configured kea-dhcp4.conf is copied to kea-dhcp4.tlania (no DHCP outage)" \
     'cmp -s "$r/$KC" "$r/$TC" && [ "$(stat -c %a "$r/$TC")" = 644 ]'
 r=$(mkroot keastock); echo stock > "$r/$KC"
 KEA_DIST_MD5=$(md5sum < "$r/$KC" | cut -d" " -f1) run "$r" postinst configure 5.0.0.29
 check "upgrade: the unmodified stock kea-dhcp4.conf is not copied (DHCP stays off)" '[ ! -e "$r/$TC" ]'
 r=$(mkroot keaboth); echo old > "$r/$KC"; echo mine > "$r/$TC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
-check "upgrade: an existing tlania-dhcp4.conf is kept" '[ "$(cat "$r/$TC")" = mine ]'
+check "upgrade: an existing kea-dhcp4.tlania is kept" '[ "$(cat "$r/$TC")" = mine ]'
 r=$(mkroot kealink); mkdir -p "$r/victim"; echo old > "$r/$KC"; ln -s "$r/victim/k" "$r/$TC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
-check "upgrade: a link at tlania-dhcp4.conf is not followed" '[ ! -e "$r/victim/k" ]'
+check "upgrade: a link at kea-dhcp4.tlania is not followed" '[ ! -e "$r/victim/k" ]'
+# T3-16: tlania-dhcp4.conf (versiones anteriores) hacía que kea-dhcp4 buscara /run/kea/tlania-dhcp4.kea-dhcp4.pid,
+# que el perfil de AppArmor niega; la actualización lo renombra a kea-dhcp4.tlania
+r=$(mkroot keaold); echo '{"Dhcp4":{"subnet4":[{"id":7}]}}' > "$r/$OC"; echo cfg > "$r/$KC"
+KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.48
+check "T3-16 upgrade: tlania-dhcp4.conf renamed to kea-dhcp4.tlania (settings kept, kea-dhcp4.conf not copied)" \
+    '[ "$(cat "$r/$TC")" = "{\"Dhcp4\":{\"subnet4\":[{\"id\":7}]}}" ] && [ ! -e "$r/$OC" ] && [ "$(cat "$r/$KC")" = cfg ]'
+r=$(mkroot keaoldboth); echo old > "$r/$OC"; echo new > "$r/$TC"
+run "$r" postinst configure 5.0.0.48
+check "T3-16 upgrade: an existing kea-dhcp4.tlania wins over tlania-dhcp4.conf (both kept)" \
+    '[ "$(cat "$r/$TC")" = new ] && [ "$(cat "$r/$OC")" = old ]'
+r=$(mkroot keaoldlink); mkdir -p "$r/victim"; echo v > "$r/victim/k"; ln -s "$r/victim/k" "$r/$OC"
+run "$r" postinst configure 5.0.0.48
+check "T3-16 upgrade: a link named tlania-dhcp4.conf is not renamed or followed" \
+    '[ -L "$r/$OC" ] && [ ! -e "$r/$TC" ] && [ ! -L "$r/$TC" ] && [ "$(cat "$r/victim/k")" = v ]'
 check "postinst reloads systemd so the kea drop-in takes effect (R3-dropin-no-reload)" \
     'grep -q "systemctl --system daemon-reload" "$T/ctl/postinst"'
 # /etc/kea puede ser escribible por _kea, por lo que la copia se construye en /etc, propiedad de root, con mktemp y
@@ -273,7 +288,7 @@ check "kea copy: no predictable temporary name, mktemp outside /etc/kea, rename 
 r=$(mkroot keanotice); echo '{"Dhcp4":{}}' > "$r/etc/kea/kea-dhcp4.conf"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
 check "kea copy: a notice names both files (R4-kea-copy-diverges)" \
-    'grep -q "tlania-dhcp4.conf" "$r/postinst.err" && grep -q "kea-dhcp4.conf" "$r/postinst.err"'
+    'grep -q "kea-dhcp4.tlania" "$r/postinst.err" && grep -q "kea-dhcp4.conf" "$r/postinst.err"'
 check "postrm reloads systemd on remove and purge so kea drops the drop-in (R3-postrm-no-daemon-reload)" \
     'grep -q "systemctl --system daemon-reload" "$T/ctl/postrm"'
 
@@ -285,7 +300,7 @@ purge_case() { # <name> <genconf content> <restore point: 0|1>
     [ "$3" = 1 ] && mkdir "$r/var/lib/tlania/backupengine/rp1"
     : > "$r/var/www/backup/back.tar"
     echo stock > "$r/etc/kea/kea-dhcp4.conf"
-    for c in etc/kea/tlania-dhcp4.conf etc/cron.d/tlania-automatic-backup etc/cron.d/automatic_backup.cron etc/cron.daily/rm_recordings etc/cron.daily/rm_backups etc/cron.daily/rm_faxes; do
+    for c in etc/kea/kea-dhcp4.tlania etc/kea/tlania-dhcp4.conf etc/cron.d/tlania-automatic-backup etc/cron.d/automatic_backup.cron etc/cron.daily/rm_recordings etc/cron.daily/rm_backups etc/cron.daily/rm_faxes; do
         : > "$r/$c"
     done
     run "$r" postrm purge || echo "rc!=0"
@@ -295,7 +310,7 @@ r=$(purge_case seeded "$seed" 0 | tail -1)
 check "purge: generated cron files deleted" \
     '[ ! -e "$r/etc/cron.d/tlania-automatic-backup" ] && [ ! -e "$r/etc/cron.d/automatic_backup.cron" ] && [ ! -e "$r/etc/cron.daily/rm_recordings" ] && [ ! -e "$r/etc/cron.daily/rm_backups" ] && [ ! -e "$r/etc/cron.daily/rm_faxes" ]'
 check "purge: Tlania's Kea configuration deleted, kea-dhcp4.conf of kea-dhcp4-server untouched" \
-    '[ ! -e "$r/etc/kea/tlania-dhcp4.conf" ] && [ "$(cat "$r/etc/kea/kea-dhcp4.conf")" = stock ]'
+    '[ ! -e "$r/etc/kea/kea-dhcp4.tlania" ] && [ ! -e "$r/etc/kea/tlania-dhcp4.conf" ] && [ "$(cat "$r/etc/kea/kea-dhcp4.conf")" = stock ]'
 check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 check "purge: both statoverrides removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
 check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'

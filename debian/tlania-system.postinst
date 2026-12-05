@@ -16,8 +16,11 @@ BK_DIR=/var/www/backup
 CRON=/etc/cron.d/tlania-automatic-backup
 OLD_CRON=/etc/cron.d/automatic_backup.cron
 # Kea: el drop-in de este paquete apunta kea-dhcp4 al archivo propio de Tlania; kea-dhcp4.conf es un
-# conffile de kea-dhcp4-server (aquí solo se lee, nunca se escribe)
-KEA_TLANIA=/etc/kea/tlania-dhcp4.conf
+# conffile de kea-dhcp4-server (aquí solo se lee, nunca se escribe). kea-dhcp4 nombra su PID según el
+# archivo de configuración y su perfil de AppArmor solo permite /run/kea/kea-dhcp4.kea-dhcp4.pid, por lo que
+# el archivo de Tlania se llama kea-dhcp4.tlania; tlania-dhcp4.conf es el nombre de versiones anteriores
+KEA_TLANIA=/etc/kea/kea-dhcp4.tlania
+KEA_OLD=/etc/kea/tlania-dhcp4.conf
 KEA_STOCK=/etc/kea/kea-dhcp4.conf
 
 case "$1" in
@@ -64,6 +67,14 @@ case "$1" in
                 chmod 0644 "$OLD_CRON"
                 mv "$OLD_CRON" "$CRON"
             fi
+        fi
+
+        # Renombra el archivo de Tlania de versiones anteriores (con ese nombre el servicio no arranca bajo
+        # AppArmor). Solo un archivo regular, nunca un enlace, y nunca sobre un archivo nuevo existente;
+        # mv -T renombra dentro de /etc/kea y un rename nunca sigue un enlace.
+        if [ -f "$KEA_OLD" ] && [ ! -L "$KEA_OLD" ] && [ ! -e "$KEA_TLANIA" ] && [ ! -L "$KEA_TLANIA" ]; then
+            mv -T "$KEA_OLD" "$KEA_TLANIA" && \
+                echo "tlania-system: DHCP settings moved from $KEA_OLD to $KEA_TLANIA, which kea-dhcp4-server now reads" >&2
         fi
 
         # Un servidor DHCP configurado antes del drop-in (dhcpconfig anterior, o a mano) tiene sus
