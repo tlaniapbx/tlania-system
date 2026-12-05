@@ -21,8 +21,9 @@ case "$1" in
         rm -f /etc/cron.d/tlania-automatic-backup /etc/cron.d/automatic_backup.cron \
               /etc/cron.daily/rm_recordings \
               /etc/cron.daily/rm_backups /etc/cron.daily/rm_faxes
-        # generado por dhcpconfig (kea-dhcp4.conf de kea-dhcp4-server nunca se toca)
-        rm -f /etc/kea/tlania-dhcp4.conf
+        # generado por dhcpconfig (kea-dhcp4.conf de kea-dhcp4-server nunca se toca); tlania-dhcp4.conf es el
+        # nombre de versiones anteriores
+        rm -f /etc/kea/kea-dhcp4.tlania /etc/kea/tlania-dhcp4.conf
         # la semilla de la primera instalación, se elimina solo mientras nadie la haya cambiado
         if [ -f "$GENCONF" ] && [ ! -L "$GENCONF" ] && \
            printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
@@ -60,14 +61,14 @@ esac
 
 # remove/purge: dpkg eliminó el drop-in de kea-dhcp4-server; se recarga para que kea-dhcp4 lea de nuevo su propio
 # kea-dhcp4.conf en lugar de un ExecStart obsoleto (los parámetros DHCP de Tlania permanecen en
-# /etc/kea/tlania-dhcp4.conf hasta purge)
+# /etc/kea/kea-dhcp4.tlania hasta purge)
 case "$1" in
     remove|purge)
         if [ -d /run/systemd/system ]; then
             systemctl --system daemon-reload >/dev/null 2>&1 || true
         fi
-        if [ "$1" = remove ] && [ -f /etc/kea/tlania-dhcp4.conf ]; then
-            echo "tlania-system: kea-dhcp4-server no longer reads /etc/kea/tlania-dhcp4.conf (kept); copy it to /etc/kea/kea-dhcp4.conf to keep serving those DHCP settings" >&2
+        if [ "$1" = remove ] && [ -f /etc/kea/kea-dhcp4.tlania ]; then
+            echo "tlania-system: kea-dhcp4-server no longer reads /etc/kea/kea-dhcp4.tlania (kept); copy it to /etc/kea/kea-dhcp4.conf to keep serving those DHCP settings" >&2
         fi
         ;;
 esac
