@@ -129,6 +129,29 @@ function backup_restore_resolve($sDir, $sName)
 }
 
 /**
+ * Elimina los respaldos $names del directorio $sDir. Acepta cualquier nombre de respaldo seguro
+ * (backup_restore_is_valid_name), con o sin fecha, para que se pueda eliminar todo lo que lista la página.
+ * Devuelve 'none' sin selección, 'invalid' (sin borrar nada) cuando algún nombre no es seguro, 'error' cuando
+ * un archivo no se pudo eliminar o es un enlace simbólico (que no se sigue ni se borra) y 'ok' en otro caso;
+ * un nombre que ya no existe no es un error.
+ */
+function backup_restore_delete_files($sDir, array $names)
+{
+    if (count($names) <= 0) return 'none';
+    foreach ($names as $sName) {
+        if (!backup_restore_is_valid_name($sName)) return 'invalid';
+    }
+    $sResult = 'ok';
+    foreach ($names as $sName) {
+        $sPath = $sDir.'/'.$sName;
+        if (!file_exists($sPath) && !is_link($sPath)) continue;
+        $sReal = backup_restore_resolve($sDir, $sName);
+        if ($sReal === FALSE || !unlink($sReal)) $sResult = 'error';
+    }
+    return $sResult;
+}
+
+/**
  * Ejecuta un comando dado como arreglo argv, sin shell. Devuelve el código de salida;
  * stdout se almacena en $sOutput (stderr se descarta salvo que $bMergeStderr).
  */
