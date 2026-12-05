@@ -12,6 +12,8 @@ incluido no la declara.
 | JustGage (Bojan Djuricic) | 1.1.0 | MIT (npm `justgage@1.1.0`; `LICENSE` original en `justgage.LICENSE.txt` junto al archivo) | `modules/dashboard/themes/default/js/5_justgage-1.1.0.min.js` |
 | jQuery Filestyle (Markus Vinicius da Silva Lima) | 1.5.1 (parche de Issabel) | MIT (cabecera) | `modules/backup_restore/themes/default/js/jquery-filestyle.min.js`, `modules/backup_restore/themes/default/css/jquery-filestyle.css` |
 | Facebox | 1.2 | MIT (cabecera) | `modules/backup_restore/themes/default/js/jquery1.facebox.js`, `modules/backup_restore/themes/default/css/facebox.css` |
+| Imágenes de facebox | 1.3 (idénticas byte a byte a las del historial de github.com/defunkt/facebox) | MIT (`LICENSE` del origen y cabecera de `facebox.js`) | `modules/backup_restore/images/{b,bl,br,tl,tr}.png`, `modules/backup_restore/images/{closelabel,loading}.gif`, `modules/dashboard/images/loading.gif`, `modules/dashboard/applets/ProcessesStatus/images/loading.gif` |
+| Imágenes del tema base de jQuery UI | 1.8.24 (idénticas byte a byte a las de `jquery-ui-1.8.24.zip`) | MIT o GPL v2 (`MIT-LICENSE.txt` y `GPL-LICENSE.txt` del paquete; «Dual licensed under the MIT or GPL Version 2 licenses») | `modules/backup_restore/images/ui-bg_glass_{55_fbf9ee,75_e6e6e6}_1x400.png` |
 | Código del complemento de Stefan Petre (en el script del módulo de respaldos) | not stated | «Dual licensed under the MIT (MIT-LICENSE.txt) and GPL (GPL-LICENSE.txt) licenses» (cabecera); versión de la GPL no indicada: NOASSERTION; el resto del archivo no tiene aviso | `modules/backup_restore/themes/default/js/jquery2.javascript.js` |
 
 ## Notas

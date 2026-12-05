@@ -51,6 +51,26 @@ Files: modules/backup_restore/themes/default/js/jquery1.facebox.js
 Copyright: 2007, 2008 Chris Wanstrath
 License: Expat
 
+Files: modules/backup_restore/images/b.png
+       modules/backup_restore/images/bl.png
+       modules/backup_restore/images/br.png
+       modules/backup_restore/images/tl.png
+       modules/backup_restore/images/tr.png
+       modules/backup_restore/images/closelabel.gif
+       modules/backup_restore/images/loading.gif
+       modules/dashboard/images/loading.gif
+       modules/dashboard/applets/ProcessesStatus/images/loading.gif
+Copyright: 2007-2010 Chris Wanstrath, Kyle Neath
+License: Expat
+Comment: Imágenes de facebox 1.3 (github.com/defunkt/facebox), idénticas byte a byte a las del origen.
+
+Files: modules/backup_restore/images/ui-bg_glass_55_fbf9ee_1x400.png
+       modules/backup_restore/images/ui-bg_glass_75_e6e6e6_1x400.png
+Copyright: 2012 Paul Bakaus and the jQuery UI authors (AUTHORS.txt)
+License: Expat or GPL-2.0-only
+Comment: Imágenes del tema base de jQuery UI 1.8.24, idénticas byte a byte; el paquete se distribuye con
+ doble licencia («Dual licensed under the MIT or GPL Version 2 licenses»).
+
 Files: modules/backup_restore/themes/default/js/jquery2.javascript.js
 Copyright: 2006 Stefan Petre
            Issabel Foundation and contributors

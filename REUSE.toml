@@ -378,3 +378,37 @@ path = [
 precedence = "closest"
 SPDX-FileCopyrightText = "2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# --- UL-058, terceros incluidos (2026-12-04); registro: tlania-distro docs/legal/AUDIT-REPORT.md, sección 13.8.
+# Estas anotaciones van al final para prevalecer sobre el marcador LicenseRef-Tlania-Unresolved de las anteriores.
+
+# Imágenes de facebox (Chris Wanstrath y Kyle Neath): idénticas byte a byte a b.png, bl.png, br.png, closelabel.gif,
+# tl.png, tr.png y src/loading.gif del historial de github.com/defunkt/facebox; su LICENSE y la cabecera de
+# facebox.js («Licensed under the MIT») dan la licencia MIT.
+[[annotations]]
+path = [
+  "modules/backup_restore/images/b.png",
+  "modules/backup_restore/images/bl.png",
+  "modules/backup_restore/images/br.png",
+  "modules/backup_restore/images/closelabel.gif",
+  "modules/backup_restore/images/loading.gif",
+  "modules/backup_restore/images/tl.png",
+  "modules/backup_restore/images/tr.png",
+  "modules/dashboard/applets/ProcessesStatus/images/loading.gif",
+  "modules/dashboard/images/loading.gif",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2007-2010 Chris Wanstrath, Kyle Neath"
+SPDX-License-Identifier = "MIT"
+
+# Imágenes del tema base de jQuery UI: idénticas byte a byte a themes/base/images/ de jquery-ui-1.8.24.zip
+# (jqueryui.com/resources/download, sha256 22e4d594…8436f0f8). El paquete trae MIT-LICENSE.txt y GPL-LICENSE.txt
+# (GPL v2) y su CSS dice «Dual licensed under the MIT or GPL Version 2 licenses».
+[[annotations]]
+path = [
+  "modules/backup_restore/images/ui-bg_glass_55_fbf9ee_1x400.png",
+  "modules/backup_restore/images/ui-bg_glass_75_e6e6e6_1x400.png",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2012 Paul Bakaus and the jQuery UI authors (AUTHORS.txt)"
+SPDX-License-Identifier = "MIT OR GPL-2.0-only"

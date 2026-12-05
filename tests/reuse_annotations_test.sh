@@ -46,21 +46,26 @@ UPSTREAM = "Is" + "sabel Foundation and contributors"  # el nombre se arma para 
 TLANIA = "Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"
 # archivos que siguen sin licencia decidible y el motivo
 REMAINING = {
-    "modules/backup_restore/images/b.png": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/bl.png": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/br.png": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/closelabel.gif": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/loading.gif": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/tl.png": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/tr.png": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/backup_restore/images/ui-bg_glass_55_fbf9ee_1x400.png": "tercero: imágenes del tema de jQuery UI",
-    "modules/backup_restore/images/ui-bg_glass_75_e6e6e6_1x400.png": "tercero: imágenes del tema de jQuery UI",
     "modules/backup_restore/themes/default/css/facebox.css": "tercero: facebox (Chris Wanstrath)",
     "modules/backup_restore/themes/default/js/jquery2.javascript.js": "tercero: aviso propio «Copyright (c) 2006 Stefan Petre» sin licencia",
     "modules/dashboard/applets/News/images/RSS.png": "tercero: icono de fuentes RSS",
     "modules/dashboard/applets/News/images/twitter-icon.png": "tercero: logotipo de Twitter (marca de terceros)",
-    "modules/dashboard/applets/ProcessesStatus/images/loading.gif": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
-    "modules/dashboard/images/loading.gif": "tercero: imagen idéntica a la de facebox (github.com/defunkt/facebox, 60a34d7, MIT, Chris Wanstrath)",
+}
+
+# UL-058, terceros incluidos (2026-12-04): archivos idénticos a una publicación del origen, o con su propio aviso
+# más el texto de licencia del origen; cada patrón debe resolver a la licencia del origen.
+VENDORED = {
+    "modules/backup_restore/images/b.png": "MIT",
+    "modules/backup_restore/images/bl.png": "MIT",
+    "modules/backup_restore/images/br.png": "MIT",
+    "modules/backup_restore/images/closelabel.gif": "MIT",
+    "modules/backup_restore/images/loading.gif": "MIT",
+    "modules/backup_restore/images/tl.png": "MIT",
+    "modules/backup_restore/images/tr.png": "MIT",
+    "modules/dashboard/applets/ProcessesStatus/images/loading.gif": "MIT",
+    "modules/dashboard/images/loading.gif": "MIT",
+    "modules/backup_restore/images/ui-bg_glass_55_fbf9ee_1x400.png": "MIT OR GPL-2.0-only",
+    "modules/backup_restore/images/ui-bg_glass_75_e6e6e6_1x400.png": "MIT OR GPL-2.0-only",
 }
 
 files = subprocess.run(["git", "ls-files", "-z"], capture_output=True, check=True).stdout.decode().split("\0")
@@ -122,6 +127,16 @@ if REPO_LICENSE:
     bad = [f for f in deb if resolved(f)[0] != REPO_LICENSE or not any(TLANIA in c for c in resolved(f)[1])]
     check(f"D-B: {len(deb)} Debian packaging files resolve to {REPO_LICENSE} held by Tlania", deb and not bad,
           [f"{f}: {resolved(f)}" for f in bad])
+
+vend, missing = [], []
+for k, lic in VENDORED.items():
+    rx = glob_re(k)
+    hit = [f for f in untagged if rx.match(f) and not any(glob_re(r).match(f) for r in REMAINING)]
+    if not hit: missing.append(k)
+    vend += [(f, lic) for f in hit]
+bad = [f"{f}: {resolved(f)[0]} (expected {lic})" for f, lic in vend if resolved(f)[0] != lic]
+check(f"vendored: {len(vend)} third-party files resolve to their upstream license", not bad and not missing,
+      bad + [f"no file matches {k}" for k in missing])
 
 ids = set()
 for rxs, l, c in rules:
