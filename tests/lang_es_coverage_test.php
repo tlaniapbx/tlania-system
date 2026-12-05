@@ -154,6 +154,10 @@ foreach ($PAGES as $page) {
             $src = file_get_contents($f);
             if (preg_match('/\.(php|module)$/', $f)) $src = strip_php_comments($src);
             foreach (tr_literals($src) as $id) $ids[$id] = substr($f, strlen($top) + 1);
+            /* una etiqueta de formulario no pega texto fijo (sin traducir) a _tr(): «Host (Ex. ...)» */
+            if (preg_match_all('/"LABEL"\s*=>[^,\n]*_tr\([^()]*\)\s*\.\s*("[^"$]*[A-Za-z][^"$]*"|\'[^\']*[A-Za-z][^\']*\')/', $src, $lm)) {
+                foreach ($lm[1] as $lit) check("$rel: form label without untranslated text $lit", FALSE, substr($f, strlen($top) + 1));
+            }
         }
         foreach ($ids as $id => $file) {
             $checked++;
