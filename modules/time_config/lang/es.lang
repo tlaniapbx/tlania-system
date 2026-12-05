@@ -35,5 +35,15 @@ $arrLangModule=array(
 "Date not valid" => "Fecha no válida",
 "System time can not be changed" => "No se puede cambiar la hora del sistema",
 "Failed to change timezone" => "No se pudo cambiar la zona horaria",
+"Date/Time" => "Fecha/Hora",
+"Unable to locate file" => "No se pudo encontrar el archivo",
+"Internal has failed" => "(interno) falló chown /etc/localtime",
+"Internal reading" => "(interno) lectura",
+"Internal aperture" => "(interno) falló la apertura (w) de /etc/localtime",
+"Internal chown" => "(interno) falló chown /var/spool/postfix/etc/localtime",
+"Internal aperture localtime" => "(interno) falló la apertura (w) de /var/spool/postfix/etc/localtime",
+"Internal chown clock" => "(interno) falló chown /etc/sysconfig/clock",
+"Internal aperture clock" => "(interno) falló la apertura (w) de /etc/sysconfig/clock",
+"has failed" => "falló",
 );
 ?>

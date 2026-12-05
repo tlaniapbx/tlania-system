@@ -40,5 +40,6 @@ $arrLangModule = array(
     "Invalid service" => "Servicio inválido",
     "Invalid process action" => "Acción de proceso inválida",
     "Process control restricted to administrators" => "Control de procesos restringida a administradores",
+    "IAXModem Service" => "Servidor IAXModem",
 );
 ?>

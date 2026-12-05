@@ -74,7 +74,7 @@ La <i>Passphrase</i> debería ser la contraseña de administrador web del sistem
 "Could not read the restore status" => "No se pudo leer el estado de la restauración",
 "The restore status could not be read: the session may have expired or the server is unavailable. Reload the page." => "No se pudo consultar el estado de la restauración: la sesión pudo haber caducado o el servidor no está disponible. Recargue la página.",
 "Backup File Location" => "Ruta de Archivo de Respaldo",
-"Select All options" => "Selecciona todas las opciones",
+"Select All options" => "Seleccionar todas las opciones",
 "Backup/Restore" => "Respaldar/Restaurar",
 "Backup List" => "Listado de Respaldos",
 "Name Backup" => "Nombre del Respaldo",
