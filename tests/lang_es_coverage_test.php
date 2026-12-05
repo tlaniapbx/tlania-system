@@ -125,8 +125,15 @@ function page_files($path, $exclude)
     return $files;
 }
 
+/* raíz del clon principal cuando la prueba corre desde un worktree (.git es un archivo «gitdir: ...») */
+$mainTop = $top;
+if (is_file("$top/.git") && preg_match('/^gitdir:\s*(.+?)\s*$/m', file_get_contents("$top/.git"), $gm)) {
+    $mainTop = dirname($gm[1], 3);
+}
+
 $fwCatalog = NULL;
 foreach (array("$top/framework/html/lang/es.lang", dirname($top).'/tlania-framework/framework/html/lang/es.lang',
+               dirname($mainTop).'/tlania-framework/framework/html/lang/es.lang',
                '/var/www/html/lang/es.lang') as $c) {
     if (is_file($c)) { $fwCatalog = $c; break; }
 }
@@ -150,6 +157,15 @@ foreach ($PAGES as $page) {
         $ids = array();
         $files = page_files($scan, $exclude);
         check("page $rel has PHP or template files", count($files) > 0);
+        /* un applet que hereda de otro (require_once dirname(__DIR__).'/System/index.php') muestra también
+           las cadenas de la clase padre, pero solo con los catálogos propios: también se revisan aquí */
+        foreach ($files as $f) {
+            if (!preg_match_all('/require(?:_once)?\s*\(?\s*dirname\(__DIR__\)\s*\.\s*\'([^\']+)\'/', file_get_contents($f), $rm)) continue;
+            foreach ($rm[1] as $req) {
+                $parent = dirname(dirname($f)).$req;
+                if (is_file($parent) && !in_array($parent, $files)) $files[] = $parent;
+            }
+        }
         foreach ($files as $f) {
             $src = file_get_contents($f);
             if (preg_match('/\.(php|module)$/', $f)) $src = strip_php_comments($src);
