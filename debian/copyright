@@ -50,6 +50,8 @@ Files: modules/backup_restore/themes/default/js/jquery1.facebox.js
        modules/backup_restore/themes/default/css/facebox.css
 Copyright: 2007, 2008 Chris Wanstrath
 License: Expat
+Comment: facebox.css deriva de facebox.css de github.com/defunkt/facebox (commit e4e7aac) con
+ rutas url() y dos reglas del origen; decisión del propietario E-1.
 
 Files: modules/backup_restore/images/b.png
        modules/backup_restore/images/bl.png
@@ -72,11 +74,11 @@ Comment: Imágenes del tema base de jQuery UI 1.8.24, idénticas byte a byte; el
  doble licencia («Dual licensed under the MIT or GPL Version 2 licenses»).
 
 Files: modules/backup_restore/themes/default/js/jquery2.javascript.js
-Copyright: 2006 Stefan Petre
-           Issabel Foundation and contributors
-License: Expat or GPL-2.0-only
-Comment: El código del complemento de Stefan Petre tiene doble licencia MIT y GPL (encabezado del
- archivo); el resto del archivo es el script original del módulo (GPL-2.0-only).
+Copyright: Issabel Foundation and contributors
+License: GPL-2.0-or-later
+Comment: La cabecera es la de «Interface Elements for jQuery» (Stefan Petre, 2006), pero el contenido
+ es código del módulo backup_restore del origen, no código de Interface. Decisión del propietario
+ E-2 (tlania-distro docs/legal/LICENSE-POLICY.md, sección 6): GPL-2.0-or-later del origen (D-A).
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy

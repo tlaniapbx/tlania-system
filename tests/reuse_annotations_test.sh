@@ -46,8 +46,6 @@ UPSTREAM = "Is" + "sabel Foundation and contributors"  # el nombre se arma para 
 TLANIA = "Evert Daniel Romero Garrido <tlaniapbx@gmail.com>"
 # archivos que siguen sin licencia decidible y el motivo
 REMAINING = {
-    "modules/backup_restore/themes/default/css/facebox.css": "tercero: facebox (Chris Wanstrath)",
-    "modules/backup_restore/themes/default/js/jquery2.javascript.js": "tercero: aviso propio «Copyright (c) 2006 Stefan Petre» sin licencia",
     "modules/dashboard/applets/News/images/RSS.png": "tercero: icono de fuentes RSS",
     "modules/dashboard/applets/News/images/twitter-icon.png": "tercero: logotipo de Twitter (marca de terceros)",
 }
@@ -112,6 +110,16 @@ extra = [f for f in marker if f not in REMAINING]
 gone = [f for f in REMAINING if f not in marker]
 check(f"only the {len(REMAINING)} listed files keep the {MARKER} placeholder ({len(marker)} found)",
       not extra and not gone, [f"unexpected: {f}" for f in extra] + [f"no longer a placeholder: {f}" for f in gone])
+
+# E-1/E-2 (LICENSE-POLICY.md, sección 6): facebox.css lleva la licencia de facebox (MIT, Chris Wanstrath); el
+# contenido de jquery2.javascript.js es código del módulo del origen y sigue D-A
+lic, cr = resolved("modules/backup_restore/themes/default/css/facebox.css")
+ok = lic == "MIT" and any("Chris Wanstrath" in c for c in cr)
+check("E-1: facebox.css is MIT held by Chris Wanstrath", ok, [] if ok else [str((lic, cr))])
+lic, cr = resolved("modules/backup_restore/themes/default/js/jquery2.javascript.js")
+ok = lic == "GPL-2.0-or-later" and UPSTREAM in cr
+check("E-2: backup_restore jquery2.javascript.js is GPL-2.0-or-later held by the upstream foundation", ok,
+      [] if ok else [str((lic, cr))])
 
 art = [f for f in untagged if re.fullmatch(r"docs/images/[^/]+\.webp", f)]
 bad = [f for f in art if resolved(f)[0] != "CC-BY-SA-4.0" or not any(TLANIA in c for c in resolved(f)[1])]

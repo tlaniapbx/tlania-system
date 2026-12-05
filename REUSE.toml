@@ -412,3 +412,27 @@ path = [
 precedence = "closest"
 SPDX-FileCopyrightText = "2012 Paul Bakaus and the jQuery UI authors (AUTHORS.txt)"
 SPDX-License-Identifier = "MIT OR GPL-2.0-only"
+
+# --- UL-058, decisión del propietario E-1 (2026-12-04), «Licencia del origen (Recomendado)»: facebox.css deriva de
+# facebox.css de github.com/defunkt/facebox, commit e4e7aac (2008-04-07), con 5 rutas url() cambiadas y 2 reglas
+# CSS agregadas por el origen; licencia de facebox («Licensed under the MIT», facebox.js). Registro: tlania-distro
+# docs/legal/LICENSE-POLICY.md, sección 6.
+[[annotations]]
+path = [
+  "modules/backup_restore/themes/default/css/facebox.css",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2007, 2008 Chris Wanstrath"
+SPDX-License-Identifier = "MIT"
+
+# --- UL-058, decisión del propietario E-2 (2026-12-04), «Licencia del origen (Recomendado)»: la cabecera de
+# jquery2.javascript.js es la de «Interface Elements for jQuery» (Stefan Petre), pero su cuerpo es código del módulo
+# backup_restore del origen; se aplica D-A (IssabelFoundation/system, master 5aba2dc, README.md:22 «GPLv2 or
+# Later») sin tocar la cabecera.
+[[annotations]]
+path = [
+  "modules/backup_restore/themes/default/js/jquery2.javascript.js",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "Issabel Foundation and contributors"
+SPDX-License-Identifier = "GPL-2.0-or-later"

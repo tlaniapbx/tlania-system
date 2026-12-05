@@ -14,7 +14,7 @@ incluido no la declara.
 | Facebox | 1.2 | MIT (cabecera) | `modules/backup_restore/themes/default/js/jquery1.facebox.js`, `modules/backup_restore/themes/default/css/facebox.css` |
 | Imágenes de facebox | 1.3 (idénticas byte a byte a las del historial de github.com/defunkt/facebox) | MIT (`LICENSE` del origen y cabecera de `facebox.js`) | `modules/backup_restore/images/{b,bl,br,tl,tr}.png`, `modules/backup_restore/images/{closelabel,loading}.gif`, `modules/dashboard/images/loading.gif`, `modules/dashboard/applets/ProcessesStatus/images/loading.gif` |
 | Imágenes del tema base de jQuery UI | 1.8.24 (idénticas byte a byte a las de `jquery-ui-1.8.24.zip`) | MIT o GPL v2 (`MIT-LICENSE.txt` y `GPL-LICENSE.txt` del paquete; «Dual licensed under the MIT or GPL Version 2 licenses») | `modules/backup_restore/images/ui-bg_glass_{55_fbf9ee,75_e6e6e6}_1x400.png` |
-| Código del complemento de Stefan Petre (en el script del módulo de respaldos) | not stated | «Dual licensed under the MIT (MIT-LICENSE.txt) and GPL (GPL-LICENSE.txt) licenses» (cabecera); versión de la GPL no indicada: NOASSERTION; el resto del archivo no tiene aviso | `modules/backup_restore/themes/default/js/jquery2.javascript.js` |
+| Script del módulo de respaldos con la cabecera de «Interface Elements for jQuery» (Stefan Petre) | not stated | `GPL-2.0-or-later` del origen (decisión E-2): la cabecera dice «Dual licensed under the MIT (MIT-LICENSE.txt) and GPL (GPL-LICENSE.txt) licenses», pero el cuerpo es código del módulo backup_restore del origen, no código de Interface | `modules/backup_restore/themes/default/js/jquery2.javascript.js` |
 
 ## Notas
 
