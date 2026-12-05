@@ -38,6 +38,13 @@ P=tlania-system
 INSTALLER=$top/setup/installer.php
 PRIV=$top/setup/usr/share/tlania/privileged
 MOD=$top/modules
+# Actualizaciones, Paquetes y Repositorios ya no existen (se actualiza con apt): menu.xml no los declara,
+# ni en comentarios, y menu_obsolete borra las filas que dejó una compilación anterior
+check "menu.xml: well-formed" 'php -r "exit(simplexml_load_file(\$argv[1]) === false ? 1 : 0);" "$top/menu.xml"'
+for id in updates packages repositories; do
+    check "menu.xml: no declaration of $id" '! grep -q "menuid=\"$id\"" "$top/menu.xml"'
+done
+check "module.conf: menu_obsolete=updates packages repositories" 'grep -qx "menu_obsolete=updates packages repositories" "$top/module.conf"'
 [ -n "${TLANIA_DEB_DIR:-}" ] || { bad "TLANIA_DEB_DIR names the directory of the built packages"; finish; }
 ver=$(dpkg-parsechangelog -l "$top/debian/changelog" -S Version 2>/dev/null)
 deb=$TLANIA_DEB_DIR/${P}_${ver}_all.deb

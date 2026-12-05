@@ -68,7 +68,7 @@ function _moduleContent(&$smarty, $module_name)
         $nics[$iface]=$nicname;
     }
 
-    $arrFormNetwork  = array("host"         => array("LABEL"                  => ""._tr('Host')." (Ex. host.example.com)",
+    $arrFormNetwork  = array("host"         => array("LABEL"                  => _tr('Host (Ex. host.example.com)'),
                                                      "REQUIRED"               => "yes",
                                                      "INPUT_TYPE"             => "TEXT",
                                                      "INPUT_EXTRA_PARAM"      => "",
