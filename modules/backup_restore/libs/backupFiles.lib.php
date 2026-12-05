@@ -106,6 +106,9 @@ function backup_restore_is_managed_name($sName)
  */
 function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
 {
+    // La extensión .tar se acepta sin distinguir mayúsculas, como en el navegador (RESPALDO.TAR):
+    // se pasa a minúsculas antes del saneamiento y la validación, que no cambian.
+    if (is_string($sClientName)) $sClientName = preg_replace('/\.tar$/iD', '.tar', $sClientName);
     $sName = backup_restore_sanitize_upload_name($sClientName);
     if ($sName === FALSE) return FALSE;
     if (backup_restore_is_managed_name($sName)) return $sName;

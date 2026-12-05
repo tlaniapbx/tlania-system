@@ -27,6 +27,9 @@
  *    Ahora el navegador acepta cualquier .tar y sus avisos salen del catálogo de idioma.
  *  - T3-03: «Eliminar» rechazaba un respaldo listado sin fecha (tlaniabackup-manual-01.tar). Ahora se
  *    elimina cualquier nombre de respaldo seguro dentro del directorio de respaldos, sin seguir enlaces.
+ *  - B2-01: el navegador aceptaba RESPALDO.TAR (extensión sin distinguir mayúsculas), pero el servidor lo
+ *    rechazaba con «Nombre de archivo de respaldo no válido». Ahora ambos aceptan .tar en cualquier
+ *    combinación de mayúsculas y el servidor lo guarda como tlaniabackup-<fecha>-up.tar.
  *
  * Ejecutar: php tests/backup_upload_delete_test.php
  * Imprime PASS/FAIL por cada comprobación y termina con 1 cuando alguna falla. El estado temporal vive en
@@ -151,9 +154,34 @@ JS
     check(strpos($run('20170627-125546-1498578946-13.0.192.9-1829244042.tgz'), 'confirm:') === 0,
         'previous behaviour: a FreePBX .tgz backup is still accepted');
     check(strpos($run('20200505214940.tar.aes256'), 'confirm:') === 0, 'T3-02: a cloud .tar.aes256 that the server accepts is no longer refused');
+    check($run('RESPALDO.TAR') === 'confirm:MSG-CONFIRM', 'B2-01: the browser accepts a .TAR upload, as the server now does');
     check($run('evil.php') === 'alert:MSG-NAME', 'T3-02: a non-backup file shows the translated name message');
     check(strpos($run('other.tgz'), 'alert:') === 0, 'previous behaviour: an unknown .tgz is still refused');
     check($run('big.tar', 3072 * 1024 * 1024 + 1) === 'alert:MSG-SIZE', 'T3-02: a file over 3 GB shows the translated size message');
+}
+
+/* ------------------------------------------------------------------------ */
+/* B2-01: el servidor acepta la extensión .tar sin distinguir mayúsculas     */
+/* ------------------------------------------------------------------------ */
+$ts = mktime(1, 2, 3, 4, 5, 2026);
+$generated = 'tlaniabackup-20260405010203-up.tar';
+check(backup_restore_upload_target_name('RESPALDO.TAR', $ts) === $generated,
+    'B2-01: an upload ending in .TAR is stored as tlaniabackup-<YmdHis>-up.tar');
+check(backup_restore_upload_target_name('respaldo.Tar', $ts) === $generated,
+    'B2-01: an upload ending in .Tar is stored as tlaniabackup-<YmdHis>-up.tar');
+check(backup_restore_upload_target_name('../../x;id.TAR', $ts) === $generated,
+    'B2-01: a hostile .TAR upload name gets the generated name');
+check(backup_restore_upload_target_name('TLANIABACKUP-20240101010101-AB.TAR', $ts) === $generated,
+    'B2-01: an upper-case dated name is stored with the generated lower-case .tar name');
+check(backup_restore_upload_target_name('my backup.tar', $ts) === $generated,
+    'previous behaviour: a plain .tar upload is still stored as tlaniabackup-<YmdHis>-up.tar');
+check(backup_restore_upload_target_name('tlaniabackup-20240101010101-ab.tar', $ts) === 'tlaniabackup-20240101010101-ab.tar',
+    'previous behaviour: a dated .tar upload keeps its name');
+check(backup_restore_upload_target_name('../../x;id.tar', $ts) === $generated,
+    'previous behaviour: a hostile .tar upload name gets the generated name');
+foreach (array('evil.php', 'evil.TAR.php', 'other.TGZ', 'x.tarx', '..', '../.TAR') as $bad) {
+    check(backup_restore_upload_target_name($bad, $ts) === FALSE,
+        "previous behaviour: a non-tar upload ($bad) is still refused");
 }
 
 rm_tree($SCRATCH);
