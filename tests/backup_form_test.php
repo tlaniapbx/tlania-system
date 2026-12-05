@@ -188,8 +188,31 @@ ok(strpos($php, '$smarty->assign("OTROS_NEW", _tr(\'Others new\'));') !== FALSE,
     'QA-024: the second group uses its own title');
 $arrLangModule = array();
 include "$BR/lang/es.lang";
-ok(($arrLangModule['Others'] ?? '') === 'Otros' && ($arrLangModule['Others new'] ?? '') === 'Agenda, conferencias y EOP',
-    'QA-024: es titles «Otros» and «Agenda, conferencias y EOP»');
+ok(($arrLangModule['Others'] ?? '') === 'Otros' && ($arrLangModule['Others new'] ?? '') === 'Agenda, conferencias y Panel del Operador',
+    'QA-024: es titles «Otros» and «Agenda, conferencias y Panel del Operador»');
+
+/* SIS-007 (QA beta1): la casilla «EOP» respalda control_panel_design.db, el diseño del Panel del Operador que
+ * Tlania instala. Se conserva el componente eop_db (respaldos y restauraciones anteriores lo usan), pero se
+ * nombra como el menú: «Panel del Operador». */
+$opts = Array_Options();
+ok(isset($opts['otros_new']['eop_db']) && $opts['otros_new']['eop_db']['desc'] === _tr('Operator Panel'),
+    'SIS-007: the eop_db component is still offered, labeled Operator Panel ('
+    .json_encode($opts['otros_new']['eop_db']['desc'] ?? NULL).')');
+ok(($arrLangModule['Operator Panel'] ?? '') === 'Panel del Operador',
+    'SIS-007: es.lang names the component «Panel del Operador», like the menu');
+ok(strpos($arrLangModule['Others new'], 'EOP') === FALSE, 'SIS-007: no group title says EOP');
+$arrLangModule = array();
+include "$BR/lang/en.lang";
+ok(($arrLangModule['Operator Panel'] ?? '') === 'Operator Panel'
+        && ($arrLangModule['Others new'] ?? '') === 'Calendar, conferences and Operator Panel',
+    'SIS-007: en.lang says Operator Panel instead of EOP');
+
+/* NEW-04 (QA beta1): los avisos de fin de respaldo y de restauración abren con «¡» */
+$arrLangModule = array();
+include "$BR/lang/es.lang";
+ok(($arrLangModule['Backup Complete!'] ?? '') === '¡Respaldo completado!'
+        && ($arrLangModule['Restore Complete!'] ?? '') === '¡Proceso de restauración completado!',
+    'NEW-04: «¡Respaldo completado!» and «¡Proceso de restauración completado!»');
 
 echo $fails ? "backup_form_test: $fails failed\n" : "backup_form_test: all passed\n";
 exit($fails ? 1 : 0);

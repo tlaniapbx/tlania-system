@@ -1,8 +1,8 @@
 function prepararBoton(s)
 {
     $("#" + s).onOffSwitch({
-        labelOn:    "On",
-        labelOff:   "Off",
+        labelOn:    $('#LBL_SWITCH_ON').val() || 'On',
+        labelOff:   $('#LBL_SWITCH_OFF').val() || 'Off',
         change: function ($input) {
             var arrAction = {
                 menu:        'betachannel',

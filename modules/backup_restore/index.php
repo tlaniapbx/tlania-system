@@ -713,7 +713,8 @@ function Array_Options($disabled="")
             "calendar_db"       =>  array("desc"=>_tr('Calendar  Database')),
             "address_db"        =>  array("desc"=>_tr('Address Book Database')),
             "conference_db"     =>  array("desc"=>_tr('Conference  Database')),
-            "eop_db"            =>  array("desc"=>_tr('EOP')),
+            /* eop_db respalda control_panel_design.db, el diseño del Panel del Operador. */
+            "eop_db"            =>  array("desc"=>_tr('Operator Panel')),
         ),
     );
     foreach (array_keys($arrBackupOptions) as $k1) {
