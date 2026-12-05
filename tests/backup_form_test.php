@@ -214,5 +214,23 @@ ok(($arrLangModule['Backup Complete!'] ?? '') === '¡Respaldo completado!'
         && ($arrLangModule['Restore Complete!'] ?? '') === '¡Proceso de restauración completado!',
     'NEW-04: «¡Respaldo completado!» and «¡Proceso de restauración completado!»');
 
+/* T3-34 (validación beta1): al hacer clic en el texto «Seleccionar todas las opciones» no se marcaba nada, porque
+ * el texto iba en un <strong> suelto, sin <label for> que lo ligue a su casilla. Ahora cada texto de «seleccionar
+ * todo» (global y por cuadro) es la etiqueta de su casilla, que conserva su manejador onClick, de modo que el clic
+ * en el texto o en la casilla hace lo mismo; las casillas individuales siguen con VerificarCheck. */
+$selectAll = array('backup_total' => array('LBL_TODOS', 'ChequearTodos\\(this\\);'));
+foreach (array('endpoint' => 'ENDPOINT', 'fax' => 'FAX', 'email' => 'EMAIL', 'asterisk' => 'ASTERISK',
+               'others' => 'OTROS', 'others_new' => 'OTROS_NEW') as $t => $var)
+    $selectAll["backup_$t"] = array("TODO_$var", "ChequearTabla\\(this, 'table_$t'\\);");
+foreach ($selectAll as $id => $info) {
+    list($var, $handler) = $info;
+    ok(preg_match('/<label for="'.$id.'">\\s*<strong>\\s*\\{\\$'.$var.'\\}<\\/strong>\\s*<\\/label>/', $tpl) === 1,
+        "T3-34: the text {\$$var} is the label of checkbox #$id, so clicking it toggles the checkbox");
+    ok(preg_match('/<INPUT type="checkbox" name="'.$id.'" id="'.$id.'" onClick="?'.$handler.'"?>/', $tpl) === 1,
+        "T3-34: checkbox #$id keeps its select-all handler");
+}
+ok(preg_match_all('/onClick="VerificarCheck\\(this, \'backup_[a-z_]+\'\\);"/', $tpl) === 6,
+    'T3-34: each individual option still calls VerificarCheck for its box');
+
 echo $fails ? "backup_form_test: $fails failed\n" : "backup_form_test: all passed\n";
 exit($fails ? 1 : 0);
