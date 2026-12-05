@@ -144,6 +144,7 @@ function dc_path($key)
 {
     static $defaults = array(
         'kea-dhcp4'     => '/usr/sbin/kea-dhcp4',
+        'setpriv'       => '/usr/bin/setpriv',
         'systemctl'     => '/usr/bin/systemctl',
         'ip'            => '/usr/sbin/ip',
         'kea_conf'      => '/etc/kea/tlania-dhcp4.conf',
@@ -522,7 +523,12 @@ function dc_write_config(array $config)
     $ok = (fwrite($fh, $json) === strlen($json)) && fflush($fh);
     fclose($fh);
     if ($ok) {
-        list($ret, $out, $err) = dc_run(array('kea-dhcp4', '-t', $tmp));
+        // `kea-dhcp4 -t` corre con el usuario y grupo dueños de /etc/kea (_kea en Debian, los mismos del
+        // servicio): el directorio es 0750 y el perfil de AppArmor de kea-dhcp4 no concede dac_override ni
+        // dac_read_search, por lo que como root kea-dhcp4 no puede abrir ningún archivo allí
+        $argv = array('setpriv', '--reuid='.fileowner($dir), '--regid='.filegroup($dir), '--clear-groups', '--',
+            dc_path('kea-dhcp4'), '-t', $tmp);
+        list($ret, $out, $err) = dc_run($argv);
         if ($ret != 0) {
             fwrite(STDERR, "ERR: kea-dhcp4 rejected the generated configuration:\n$err$out");
             $ok = FALSE;

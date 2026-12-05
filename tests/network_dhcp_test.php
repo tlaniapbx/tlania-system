@@ -90,6 +90,10 @@ foreach (array('nmcli', 'ip', 'hostnamectl', 'systemctl', 'kea-dhcp4', 'tlania-h
     file_put_contents("$bin/$c", "#!/bin/sh\nexec ".escapeshellarg(PHP_BINARY).' '.escapeshellarg("$tmp/stub.php")." \"\$0\" \"\$@\"\n");
     chmod("$bin/$c", 0755);
 }
+// setpriv registra su argv y luego ejecuta el comando que sigue a «--» (como el real)
+file_put_contents("$bin/setpriv", "#!/bin/sh\n".escapeshellarg(PHP_BINARY).' '.escapeshellarg("$tmp/stub.php")." \"\$0\" \"\$@\" || exit \$?\n".
+    "while [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\nexec \"\$@\"\n");
+chmod("$bin/setpriv", 0755);
 putenv("STUB_LOG=$tmp/calls.log");
 putenv("STUB_FIXTURES=$tmp/fixtures.json");
 
@@ -162,7 +166,7 @@ $GLOBALS['TLANIA_PRIV_PATHS'] = array(
     'nmcli' => "$bin/nmcli", 'ip' => "$bin/ip", 'hostnamectl' => "$bin/hostnamectl",
     'systemctl' => "$bin/systemctl", 'restorecon' => "$bin/restorecon",
     'hosts' => "$etc/hosts", 'postfix_main' => "$etc/main.cf",
-    'kea-dhcp4' => "$bin/kea-dhcp4", 'kea_conf' => "$etc/tlania-dhcp4.conf",
+    'kea-dhcp4' => "$bin/kea-dhcp4", 'setpriv' => "$bin/setpriv", 'kea_conf' => "$etc/tlania-dhcp4.conf",
     'kea_legacy_conf' => "$etc/kea-dhcp4.conf",
     'kea_lease_dir' => "$tmp/kea", 'network_db' => "$tmp/network.db",
     'legacy_dhcpd' => array("$etc/dhcpd.conf"), 'tlania_conf' => "$etc/tlania.conf",
@@ -508,7 +512,7 @@ if (function_exists('dc_build_kea_config')) {
     // /etc/kea/kea-dhcp4.conf es un conffile de kea-dhcp4-server; Tlania escribe su propio archivo
     // en /etc/kea (el único directorio que el perfil de AppArmor de kea le permite leer) y un
     // drop-in de systemd empaquetado apunta kea-dhcp4 a él
-    foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'kea_conf' => '/etc/kea/tlania-dhcp4.conf',
+    foreach (array('kea-dhcp4' => '/usr/sbin/kea-dhcp4', 'setpriv' => '/usr/bin/setpriv', 'kea_conf' => '/etc/kea/tlania-dhcp4.conf',
                    'kea_legacy_conf' => '/etc/kea/kea-dhcp4.conf') as $k => $v) {
         $saved = $GLOBALS['TLANIA_PRIV_PATHS'][$k];
         unset($GLOBALS['TLANIA_PRIV_PATHS'][$k]);
@@ -547,6 +551,17 @@ if (function_exists('dc_build_kea_config')) {
     check($ok === TRUE && isset($written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'])
         && $written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'] == 'phone-101', 'configure: kea-dhcp4.conf written with DB reservations');
     check($tested, 'configure: kea-dhcp4 -t run on the temporary file before replacing');
+    // T3-16: /etc/kea es 0750 de _kea y el perfil de AppArmor de kea-dhcp4 no concede dac_override ni
+    // dac_read_search, así que root no puede abrir nada allí con `kea-dhcp4 -t`; la comprobación corre con
+    // el usuario y grupo dueños del directorio (los del servicio), sin grupos suplementarios
+    $kd = dirname($kc);
+    $asOwner = FALSE;
+    foreach (calls() as $c) {
+        if (count($c) == 8 && array_slice($c, 0, 6) === array('setpriv', '--reuid='.fileowner($kd), '--regid='.filegroup($kd),
+                '--clear-groups', '--', $GLOBALS['TLANIA_PRIV_PATHS']['kea-dhcp4'])
+            && $c[6] == '-t' && strpos($c[7], $kd.'/.tlania-dhcp4.conf.') === 0) $asOwner = TRUE;
+    }
+    check($asOwner, 'configure: kea-dhcp4 -t runs through setpriv as the owner of the Kea configuration directory');
     check(file_get_contents($stock) === $stockText, 'configure: the conffile kea-dhcp4.conf of kea-dhcp4-server is left byte-identical');
     check((fileperms($kc) & 0777) == 0644, 'configure: file mode 0644 (kea-dhcp4 runs as _kea), set at creation');
     check(!called(array('systemctl', 'restart', $KEA)), 'configure: inactive service not restarted');
