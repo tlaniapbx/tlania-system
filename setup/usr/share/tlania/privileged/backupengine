@@ -4516,7 +4516,8 @@ function be_mysql_restore_account($sLevelTag, $sDb)
             'account' => $conn->quote($sUser)."@'localhost'");
         $conn->exec('CREATE USER '.$acct['account'].' IDENTIFIED BY '.$conn->quote($acct['password']));
         $conn->exec('GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES,'
-            .' CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER ON '
+            .' CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER,'
+            .' CREATE ROUTINE, ALTER ROUTINE ON '
             .be_mysql_grant_db($sDb).'.* TO '.$acct['account']);
         return $acct;
     } catch (PDOException $e) {
@@ -4545,12 +4546,93 @@ function be_mysql_restore_account_drop($sLevelTag, array $acct)
  * volcado copiara a una tabla cualquier archivo que pueda leer el usuario del cliente (p. ej. /etc/tlania.conf). */
 function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
 {
+    // Las funciones y procedimientos del volcado traen DEFINER (casi siempre root@localhost); crear
+    // una rutina a nombre de otra cuenta exige un privilegio global que la cuenta temporal no tiene.
+    // Se cargan a nombre de la cuenta temporal y después pasan a SQL SECURITY INVOKER.
+    $sLoad = be_mysql_routine_definers($sLevelTag, $sPath);
+    if (is_null($sLoad)) return -1;
     $acct = be_mysql_restore_account($sLevelTag, $sDb);
-    if (is_null($acct)) return -1;
+    if (is_null($acct)) {
+        if ($sLoad !== $sPath) @unlink($sLoad);
+        return -1;
+    }
     $retval = be_mysql_run('mysql', array('--sandbox', '--local-infile=0', '-h', 'localhost', $sDb), $output,
-        array('stdin' => $sPath, 'user' => be_sql_user(), 'sqlaccount' => $acct));
+        array('stdin' => $sLoad, 'user' => be_sql_user(), 'sqlaccount' => $acct));
+    if ($sLoad !== $sPath) @unlink($sLoad);
+    be_mysql_routines_invoker($sLevelTag, $sDb, $acct);
     be_mysql_restore_account_drop($sLevelTag, $acct);
     return $retval;
+}
+
+/* Copia del volcado $sPath con el DEFINER de cada CREATE FUNCTION/PROCEDURE cambiado a
+ * CURRENT_USER (formatos de mysqldump: «CREATE DEFINER=`u`@`h` FUNCTION» y
+ * «/*!50020 DEFINER=`u`@`h`*\/ /*!50003 PROCEDURE»). Disparadores y vistas no cambian.
+ * Devuelve $sPath si no hay nada que cambiar, la ruta de la copia (0600, la borra quien llama)
+ * o NULL si falla. */
+function be_mysql_routine_definers($sLevelTag, $sPath)
+{
+    $sQuoted = '`(?:[^`]|``)+`@`(?:[^`]|``)+`';
+    $patterns = array(
+        '/^(\s*(?:\/\*!\d+\s+)?CREATE\s+)DEFINER='.$sQuoted.'(\s+(?:FUNCTION|PROCEDURE)\b)/',
+        '/(\/\*!50020\s+)DEFINER='.$sQuoted.'(\s*\*\/\s*\/\*!50003\s+(?:FUNCTION|PROCEDURE)\b)/',
+    );
+    $in = @fopen($sPath, 'rb');
+    if ($in === FALSE) {
+        fwrite(STDERR, "ERR: $sLevelTag: cannot read $sPath\n");
+        return NULL;
+    }
+    $sTmp = tempnam(sys_get_temp_dir(), 'tlania-load-');
+    $out = ($sTmp === FALSE) ? FALSE : @fopen($sTmp, 'wb');
+    if ($out === FALSE) {
+        fclose($in);
+        if ($sTmp !== FALSE) @unlink($sTmp);
+        fwrite(STDERR, "ERR: $sLevelTag: cannot create a temporary copy of $sPath\n");
+        return NULL;
+    }
+    chmod($sTmp, 0600);
+    $iChanged = 0;
+    while (($sLine = fgets($in)) !== FALSE) {
+        if (stripos($sLine, 'DEFINER=') !== FALSE) {
+            $sLine = preg_replace($patterns, '${1}DEFINER=CURRENT_USER${2}', $sLine, -1, $n);
+            $iChanged += $n;
+        }
+        if (fwrite($out, $sLine) === FALSE) {
+            fclose($in); fclose($out); @unlink($sTmp);
+            fwrite(STDERR, "ERR: $sLevelTag: cannot write the temporary copy of $sPath\n");
+            return NULL;
+        }
+    }
+    fclose($in);
+    fclose($out);
+    if ($iChanged == 0) {
+        @unlink($sTmp);
+        return $sPath;
+    }
+    fwrite(STDERR, "INFO: $sLevelTag: $iChanged routine definitions loaded as the restore account (DEFINER=CURRENT_USER)\n");
+    return $sTmp;
+}
+
+/* Las rutinas que quedaron a nombre de la cuenta temporal pasan a SQL SECURITY INVOKER antes de
+ * borrar la cuenta: se ejecutan con los permisos de quien las llama. Las sentencias son fijas y los
+ * nombres salen de information_schema, nunca del volcado. */
+function be_mysql_routines_invoker($sLevelTag, $sDb, array $acct)
+{
+    try {
+        $conn = be_mysql_root_pdo();
+        $st = $conn->prepare('SELECT ROUTINE_TYPE, ROUTINE_NAME FROM information_schema.ROUTINES'
+            .' WHERE ROUTINE_SCHEMA = ? AND DEFINER = ?');
+        $st->execute(array($sDb, $acct['user'].'@localhost'));
+        $names = array();
+        foreach ($st->fetchAll(PDO::FETCH_NUM) as $row) {
+            $sType = ($row[0] === 'FUNCTION') ? 'FUNCTION' : 'PROCEDURE';
+            $conn->exec("ALTER $sType ".be_mysql_ident($sDb).'.'.be_mysql_ident($row[1]).' SQL SECURITY INVOKER');
+            $names[] = $row[1];
+        }
+        if (count($names) > 0)
+            fwrite(STDERR, "WARN: $sLevelTag: ".count($names)." routines of $sDb now run with SQL SECURITY INVOKER (their DEFINER was replaced): ".implode(', ', $names)."\n");
+    } catch (PDOException $e) {
+        fwrite(STDERR, "WARN: $sLevelTag: failed to set SQL SECURITY INVOKER on the routines of $sDb: ".$e->getMessage()."\n");
+    }
 }
 
 // Identificador entre comillas invertidas

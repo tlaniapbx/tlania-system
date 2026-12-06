@@ -46,6 +46,13 @@ class MiniRootPDO
     public function quote($s) { return "'".addslashes($s)."'"; }
     public function setAttribute($a, $v) { return TRUE; }
     public function exec($sql) { $this->log[] = $sql; return 0; }
+    // consultas preparadas (rutinas de la base restaurada): sin filas
+    public function prepare($sql) { return new MiniRootStmt(); }
+}
+class MiniRootStmt
+{
+    public function execute($params = NULL) { return TRUE; }
+    public function fetchAll($mode = NULL) { return array(); }
 }
 function check($bCondition, $sLabel)
 {
