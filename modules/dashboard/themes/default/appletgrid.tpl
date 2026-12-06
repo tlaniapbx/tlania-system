@@ -12,7 +12,7 @@
                 </div>
             </div>
             <div class='appletwindow_content' id='{$applet.code}'>
-                <div class='appletwindow_wait'><img src='/themes/tania3/images/tlania_logo_pattern.png' class="imageSpin"></div>
+                <div class='appletwindow_wait'><img src='/themes/tlania/images/tlania/logo/emblema.svg' class="imageSpin"></div>
                 <div class='appletwindow_fullcontent'></div>
             </div>
         </div>
@@ -30,7 +30,7 @@
                 </div>
             </div>
             <div class='appletwindow_content' id='{$applet.code}'>
-                <div class='appletwindow_wait'><img src='/themes/tania3/images/tlania_logo_pattern.png' class="imageSpin"></div>
+                <div class='appletwindow_wait'><img src='/themes/tlania/images/tlania/logo/emblema.svg' class="imageSpin"></div>
                 <div class='appletwindow_fullcontent'></div>
             </div>
         </div>
