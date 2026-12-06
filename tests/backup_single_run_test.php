@@ -82,11 +82,33 @@ mkdir($backupDir, 0700);
 file_put_contents("$SCRATCH/notadir", "x\n");
 $be = "$SCRATCH/be/backupengine";
 mkdir(dirname($be), 0700);
-copy("$PRIV/backupengine", $be);
-// el cerrojo vive en $BE_SECRET_BASE (/run en producción), aquí el directorio run del área temporal
+// systemctl simulado: is-active sale con el código de systemctl.rc (3 = inactiva); systemd-run solo registra
+$sbin = "$SCRATCH/sbin";
+mkdir($sbin, 0700);
+$sdLog = "$SCRATCH/systemd-run.log";
+file_put_contents("$sbin/systemctl", "#!/bin/bash\n[ -f '$sbin/systemctl.rc' ] && exit \$(cat '$sbin/systemctl.rc')\nexit 3\n");
+file_put_contents("$sbin/systemd-run", "#!/bin/bash\necho \"\$*\" >> '$sdLog'\nexit 0\n");
+chmod("$sbin/systemctl", 0755);
+chmod("$sbin/systemd-run", 0755);
+$code = file_get_contents("$PRIV/backupengine");
+foreach (array('/usr/bin/systemctl' => "$sbin/systemctl", '/usr/bin/systemd-run' => "$sbin/systemd-run",
+    '/run/tlania-restore.lock' => "$SCRATCH/run/tlania-restore.lock", '/run/tlania-restore.log' => "$SCRATCH/run/tlania-restore.log")
+    as $from => $to) {
+    if (strpos($code, "'$from'") === FALSE) ok(FALSE, "backupengine: expected literal '$from' to stub");
+    $code = str_replace("'$from'", var_export($to, TRUE), $code);
+}
+file_put_contents($be, $code);
+/* el cerrojo vive en $BE_SECRET_BASE (/run en producción), aquí el directorio run del área temporal.
+ * Con BE_TEST_SLOW=<archivo> el plan tiene un componente de prueba slow_test que espera a que exista
+ * <archivo> (y crea <archivo>.started al empezar): un respaldo real que se queda en curso. */
 $cli = array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stderr', '-r',
     'define("TLANIA_HELPER_NO_MAIN", TRUE); require $argv[1];'
-    .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); $GLOBALS["BE_WORK_BASE"] = $argv[3];'
+    .' function backupComponent_slowtest($t, &$c, $d) { $f = getenv("BE_TEST_SLOW"); touch("$f.started");'
+    .'   while (!file_exists($f)) usleep(50000); return TRUE; }'
+    .' if (getenv("BE_TEST_SLOW")) $GLOBALS["BACKUP_PLAN"]["test"]["slow_test"]'
+    .'   = array("desc" => "slow", "components" => array(array("type" => "slowtest")));'
+    .' $GLOBALS["BACKUP_PLAN_RESOLVED"] = TRUE;'   // sin capa de plataforma: el plan de prueba no la necesita
+    .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2], "/var/www/backup"); $GLOBALS["BE_WORK_BASE"] = $argv[3];'
     .' $GLOBALS["BE_SECRET_BASE"] = $argv[4];'
     .' exit(be_main(array_merge(array($argv[1]), array_slice($argv, 5))));',
     '--', $be, $backupDir, "$SCRATCH/notadir/work", "$SCRATCH/run");
@@ -126,6 +148,75 @@ ok($rc != 0 && strpos($err, 'FATAL: failed to open') !== FALSE && file_get_conte
         && (fileperms("$SCRATCH/victim") & 0777) === 0644,
     'a symlinked backup lock is refused and its target is left alone (err='.json_encode($err).')');
 @unlink($backupLock);
+
+/* ------------------------------------------------------------------ */
+/* 2b. Respaldo y restauración se excluyen; respaldos reales simultáneos */
+/* ------------------------------------------------------------------ */
+// un respaldo con la unidad tlania-restore activa se rechaza
+file_put_contents("$sbin/systemctl.rc", "0");
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+unlink("$sbin/systemctl.rc");
+ok($rc != 0 && strpos($err, 'ERR: a restore is running') !== FALSE && strpos($err, 'FATAL') === FALSE,
+    'a backup while the restore unit is active is refused (rc='.$rc.' err='.json_encode($err).')');
+
+// una restauración desde la GUI con el cerrojo de respaldo tomado se rechaza sin systemd-run
+touch("$backupDir/$backupName");
+touch($backupLock);
+$hLock = fopen($backupLock, 'c');
+flock($hLock, LOCK_EX);
+@unlink($sdLog);
+list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', $backupName,
+    '--tmpdir', $backupDir, '--components', 'as_db')));
+ok($rc != 0 && strpos($err, 'ERR: a backup is running') !== FALSE && !file_exists($sdLog),
+    'a restore while a backup holds the lock is refused before systemd-run (rc='.$rc.' err='.json_encode($err).')');
+// --automatic (cron) con el cerrojo tomado: rechazado, código 1
+list($rc, $out, $err) = runArgv(array_merge($cli, array('--automatic')));
+ok($rc === 1 && strpos($err, 'ERR: a backup is already running') !== FALSE,
+    '--automatic while the backup lock is held is refused with exit 1 (rc='.$rc.' err='.json_encode($err).')');
+flock($hLock, LOCK_UN);
+fclose($hLock);
+// comportamiento previo: con el cerrojo libre la restauración desde la GUI arranca
+list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', $backupName,
+    '--tmpdir', $backupDir, '--components', 'as_db')));
+ok($rc === 0 && file_exists($sdLog), 'previous behavior: with the backup lock free the restore starts (err='.json_encode($err).')');
+unlink("$backupDir/$backupName");
+
+// dos respaldos reales simultáneos: el segundo sale con 1 mientras el primero sigue y termina bien
+mkdir("$SCRATCH/work", 0700);
+$cliWork = $cli;
+$cliWork[count($cliWork) - 2] = "$SCRATCH/work";
+$slowArgs = array('--backup', '--tmpdir', $backupDir, '--components', 'slow_test');
+$startSlow = function ($flag) use ($cliWork, $slowArgs) {
+    putenv("BE_TEST_SLOW=$flag");
+    $p = proc_open(array_merge($cliWork, $slowArgs), array(0 => array('file', '/dev/null', 'r'),
+        1 => array('file', "$flag.out", 'w'), 2 => array('file', "$flag.err", 'w')), $pipes);
+    putenv('BE_TEST_SLOW');
+    for ($i = 0; $i < 200 && !file_exists("$flag.started"); $i++) usleep(50000);
+    return $p;
+};
+$flag = "$SCRATCH/slow1";
+$p1 = $startSlow($flag);
+ok(file_exists("$flag.started"), 'the first backup is running (slow component started, err='
+    .json_encode((string)@file_get_contents("$flag.err")).')');
+list($rc, $out, $err) = runArgv(array_merge($cliWork, array('--backup', '--tmpdir', $backupDir, '--components', 'as_db')));
+$st = proc_get_status($p1);
+ok($rc === 1 && strpos($err, 'ERR: a backup is already running') !== FALSE && $st['running'],
+    'a second real backup exits 1 while the first one keeps running (rc='.$rc.' err='.json_encode($err).')');
+touch($flag);
+$rc1 = proc_close($p1);
+ok($rc1 === 0 && strpos((string)file_get_contents("$flag.err"), 'already running') === FALSE,
+    'the first backup finishes normally (rc='.$rc1.' err='.json_encode((string)file_get_contents("$flag.err")).')');
+
+// kill -9 del respaldo que tiene el cerrojo: el sistema libera el cerrojo y el siguiente respaldo avanza
+$flag = "$SCRATCH/slow2";
+$p2 = $startSlow($flag);
+$st = proc_get_status($p2);
+// proc_open ejecuta el comando directamente (argv), así que pid es el del propio respaldo
+posix_kill($st['pid'], 9);
+proc_close($p2);
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok(file_exists("$flag.started") && strpos($err, 'already running') === FALSE && strpos($err, 'FATAL') !== FALSE,
+    'after kill -9 of the holder the lock is released and the next backup goes on (err='.json_encode($err).')');
 
 /* ------------------------------------------------------------------ */
 /* 3. El módulo web muestra el rechazo traducido                       */
@@ -168,6 +259,27 @@ include "$BR/lang/es.lang";
 ok(isset($arrLangModule[$busy])
         && $arrLangModule[$busy] === 'Ya hay otro respaldo en curso. Espere a que termine e inténtelo de nuevo.',
     'es.lang translates the message');
+
+// rechazos cruzados: respaldo durante una restauración y restauración durante un respaldo
+$restoreBusy = 'A restore is running. Wait for it to finish and try again.';
+file_put_contents($helper, "#!/bin/bash\necho 'ERR: a restore is running' >&2\nexit 1\n");
+$smarty = new FakeSmarty();
+process_backup($smarty, "$SCRATCH/tpl", 'backup_restore');
+$msg = isset($smarty->vars['ERROR_MSG']) ? (string)$smarty->vars['ERROR_MSG'] : '';
+ok($msg === $restoreBusy, 'the web module explains that a restore is running ('.json_encode($msg).')');
+$backupBusy = 'A backup is running. Wait for it to finish and try again.';
+file_put_contents($helper, "#!/bin/bash\necho 'ERR: a backup is running' >&2\nexit 1\n");
+touch("$backupDir/$backupName");
+$smarty = new FakeSmarty();
+$_POST = array('backup_file' => $backupName, 'as_db' => 'on');
+process_restore($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
+$msg = isset($smarty->vars['ERROR_MSG']) ? (string)$smarty->vars['ERROR_MSG'] : '';
+ok(strpos($msg, $backupBusy) !== FALSE && strpos($msg, 'restore_status') === FALSE,
+    'the web module explains that a backup is running when a restore is refused ('.json_encode($msg).')');
+ok(isset($arrLangModule[$restoreBusy]) && $arrLangModule[$restoreBusy] === 'Hay una restauración en curso. Espere a que termine e inténtelo de nuevo.'
+        && isset($arrLangModule[$backupBusy]) && $arrLangModule[$backupBusy] === 'Hay un respaldo en curso. Espere a que termine e inténtelo de nuevo.',
+    'es.lang translates both messages');
+$_POST = array('process' => 'Process', 'as_db' => 'on');
 
 // comportamiento previo: cualquier otro error muestra la salida del auxiliar
 file_put_contents($helper, "#!/bin/bash\necho 'ERR: <disk> full' >&2\nexit 1\n");

@@ -64,6 +64,8 @@ La <i>Passphrase</i> debería ser la contraseña de administrador web del sistem
 "Email Acccounts" => "Cuentas de Correo",
 "Choose an option to backup" => "Seleccione una opción para respaldar",
 "Another backup is already running. Wait for it to finish and try again." => "Ya hay otro respaldo en curso. Espere a que termine e inténtelo de nuevo.",
+"A restore is running. Wait for it to finish and try again." => "Hay una restauración en curso. Espere a que termine e inténtelo de nuevo.",
+"A backup is running. Wait for it to finish and try again." => "Hay un respaldo en curso. Espere a que termine e inténtelo de nuevo.",
 "Could not generate backup file" => "No se pudo generar archivo de respaldo",
 "Backup Complete!" => "¡Respaldo completado!",
 "Choose an option to restore" => "Seleccione una opción para restaurar",
