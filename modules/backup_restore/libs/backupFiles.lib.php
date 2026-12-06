@@ -296,6 +296,34 @@ function backup_restore_needs_migration($sVersions, $sCurrent)
     return version_compare($sVersion, $sCurrent, '!=');
 }
 
+/* Una línea de la salida del script de migración para la vista de progreso (restore.php): escapada
+ * como HTML y en rojo cuando es un error. El aviso de espera («--POR FAVOR ESPERE…--», una línea
+ * entre dobles guiones) lleva la clase wait-notice: backup_restore_migration_footer() lo quita al terminar. */
+function backup_restore_migration_line($sLine)
+{
+    $sHtml = htmlspecialchars((string)$sLine, ENT_QUOTES, 'UTF-8');
+    if (preg_match('/^--.+--\s*$/', $sHtml)) {
+        return "<div class='wait-notice'>".rtrim($sHtml)."</div>";
+    }
+    if (preg_match("/^Error/i", $sHtml)) {
+        $sHtml = '<span style="color:red;">'.$sHtml.'</span>';
+    }
+    return "$sHtml<br>";
+}
+
+/* Fin de la vista de progreso: quita el aviso de espera y detiene el indicador de la página que contiene
+ * el marco. La marca de terminado sale solo si la migración terminó bien ($bOk); si falló, el estado
+ * final es «Error!» en rojo. */
+function backup_restore_migration_footer($bOk)
+{
+    $s = $bOk ? '' : backup_restore_migration_line("Error!\n");
+    return $s."<script>(function () { var n = document.querySelectorAll('.wait-notice');"
+        ." for (var i = 0; i < n.length; i++) n[i].parentNode.removeChild(n[i]);"
+        ." window.parent.document.getElementById('loader').style.display='none';"
+        .($bOk ? " window.parent.document.getElementById('check').style.display='block';" : '')
+        ." parent.clearInterval(parent.pepe); })();</script>";
+}
+
 /**
  * Compara las versiones instaladas con las del respaldo para advertir de posibles
  * inconsistencias: id => "versión-release" (instalada) para cada paquete cuya versión

@@ -67,22 +67,18 @@ if (isset($_REQUEST['filename'])) {
             $pipes);
         if (is_resource($proc)) {
             while (($line = fgets($pipes[1])) !== FALSE) {
-                $line = htmlspecialchars($line, ENT_QUOTES, 'UTF-8');
-                if (preg_match("/^Error/i", $line)) {
-                    $line = '<span style="color:red;">'.$line.'</span>';
-                }
-                echo str_pad("$line<br>", $padSize);
+                echo str_pad(backup_restore_migration_line($line), $padSize);
                 if (ob_get_level() > 0) ob_flush();
                 flush();
             }
             fclose($pipes[1]);
-            if (proc_close($proc) != 0) echo "Error!\n";
+            $bOk = (proc_close($proc) == 0);
         } else {
-            echo "Error!\n";
+            $bOk = FALSE;
         }
-
+        // estado final dentro de la salida: quita el aviso de espera; «Error!» o la marca de terminado
+        echo backup_restore_migration_footer($bOk);
         echo "</div>";
-        echo "<script>window.parent.document.getElementById('loader').style.display='none';window.parent.document.getElementById('check').style.display='block';parent.clearInterval(parent.pepe);</script>";
 
     } else {
         echo htmlspecialchars($filename, ENT_QUOTES, 'UTF-8')." is not a file";
