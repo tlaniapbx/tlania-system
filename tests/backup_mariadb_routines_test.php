@@ -26,12 +26,18 @@
  *  - SIS-036: las funciones y procedimientos de un volcado traen DEFINER=root@localhost; la cuenta temporal
  *    de la restauración no podía crearlos («alter routine command denied»). Ahora se cargan a nombre de la
  *    cuenta temporal (DEFINER=CURRENT_USER), quedan con SQL SECURITY INVOKER y la cuenta se borra.
+ *  - SIS-037 (parte de backupengine): las vistas con DEFINER=root fallaban («SET USER»), y una vista que llama
+ *    a una función que el volcado no trae detenía la restauración. Ahora las vistas pasan a CURRENT_USER con
+ *    SQL SECURITY INVOKER, se cargan después del resto del volcado y una vista que no se puede crear es un
+ *    aviso con su nombre («WARN: … view BASE.VISTA was not created: …»); la restauración sigue.
  *
  * Requiere mariadbd, mariadb-install-db, el cliente mariadb y pdo_mysql (de lo contrario SKIP). El servidor
  * es privado (socket en un directorio temporal, sin red); setsid y runuser son stubs que ejecutan el
  * comando como el usuario actual, y mysql es un wrapper que apunta al socket privado.
  *
  * Ejecutar: php tests/backup_mariadb_routines_test.php   (termina con 1 cuando una comprobación falla)
+ * El mismo archivo, con --restore-child BASE DIRECTORIO, es el proceso hijo que restaura un volcado para que
+ * la prueba lea los avisos que el motor escribe en stderr.
  */
 error_reporting(E_ALL);
 ini_set('display_errors', 'stderr');
@@ -78,6 +84,33 @@ $DUMP = $find(array('mariadb-dump', 'mysqldump'));
 if (!($MDB && $MDI && $CLI && $DUMP && extension_loaded('pdo_mysql'))) {
     print "SKIP: mariadbd, mariadb-install-db, the mariadb client, mariadb-dump or pdo_mysql not installed\n";
     exit(0);
+}
+
+// variables del motor para el servidor privado y el directorio temporal $scratch
+function engine_globals($scratch, $root)
+{
+    $me = posix_getpwuid(posix_geteuid())['name'];
+    $GLOBALS['BE_RESTORE_USERS'] = array($me);
+    $GLOBALS['BE_SQL_USER'] = $me;
+    $GLOBALS['BE_WORK_BASE'] = "$scratch/workbase";
+    $GLOBALS['BE_SECRET_BASE'] = "$scratch/secret";
+    $GLOBALS['rootconn'] = $root;
+    $GLOBALS['sMysqlRootPass'] = '';
+}
+
+// proceso hijo: restaura la base $argv[2] desde el directorio $argv[3]; los avisos del motor quedan en stderr
+if ($argc == 4 && $argv[1] === '--restore-child') {
+    $scratch = getenv('TLANIA_TEST_SCRATCH');
+    $root = new PDO("mysql:unix_socket=$scratch/mdb/sock", 'root', '');
+    $root->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    tp_load('debian13');
+    ob_start();
+    require $ENGINE;
+    engine_globals($scratch, $root);
+    $c = array('type' => 'mysqldb', 'database' => $argv[2]);
+    $r = restoreComponent_mysqldb('test/'.$argv[2], $c, $argv[3]);
+    ob_end_clean();
+    exit($r === TRUE ? 0 : 1);
 }
 
 $SCRATCH = NULL;
@@ -145,13 +178,9 @@ tp_load('debian13');
 ob_start();
 require $ENGINE;
 ob_end_clean();
-$GLOBALS['BE_RESTORE_USERS'] = array($ME);
-$GLOBALS['BE_SQL_USER'] = $ME;
-$GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
-$GLOBALS['BE_SECRET_BASE'] = "$SCRATCH/secret";
 mkdir("$SCRATCH/secret", 0700);
-$GLOBALS['rootconn'] = $root;
-$GLOBALS['sMysqlRootPass'] = '';
+engine_globals($SCRATCH, $root);
+putenv("TLANIA_TEST_SCRATCH=$SCRATCH");
 
 $DUMPDIR = "$SCRATCH/dump";
 mkdir($DUMPDIR, 0700);
@@ -162,6 +191,17 @@ function restore_dump($db, $sql)
     file_put_contents($GLOBALS['DUMPDIR']."/$db.sql", $sql);
     $c = array('type' => 'mysqldb', 'database' => $db);
     return quiet(function () use (&$c, $db) { return restoreComponent_mysqldb("test/$db", $c, $GLOBALS['DUMPDIR']); });
+}
+// lo mismo en un proceso hijo: devuelve array(código de salida, stderr del motor)
+function restore_dump_child($db, $sql)
+{
+    $GLOBALS['root']->exec("DROP DATABASE IF EXISTS `$db`; CREATE DATABASE `$db`");
+    file_put_contents($GLOBALS['DUMPDIR']."/$db.sql", $sql);
+    $p = proc_open(array(PHP_BINARY, __FILE__, '--restore-child', $db, $GLOBALS['DUMPDIR']),
+        array(0 => array('file', '/dev/null', 'r'), 1 => array('file', '/dev/null', 'w'), 2 => array('pipe', 'w')), $pipes);
+    $err = stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    return array(proc_close($p), $err);
 }
 
 /* ==== SIS-036: funciones y procedimientos con DEFINER=root ======================================== */
@@ -190,6 +230,48 @@ check($r === TRUE && q('SELECT a FROM plain.t') === array(array(7))
     && q("SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'plain'")[0][0] == 0
     && restore_accounts_left() === 0,
     'a dump without routines restores as before');
+
+/* ==== SIS-037: vistas con DEFINER=root, vista con función del volcado y vista con función ausente ===== */
+print "# SIS-037 views with DEFINER=root\n";
+// la forma de mysqldump: marcadores de las vistas con las tablas, rutinas, vistas finales, pie y después
+// los datos (backupComponent_mysqldb escribe el esquema y luego los datos)
+$view = function ($name, $select) {
+    return "--\n-- Final view structure for view `$name`\n--\n\n/*!50001 DROP VIEW IF EXISTS `$name`*/;\n"
+        ."/*!50001 SET @saved_cs_client          = @@character_set_client */;\n"
+        ."/*!50001 CREATE ALGORITHM=UNDEFINED */\n/*!50013 DEFINER=`root`@`localhost` SQL SECURITY DEFINER */\n"
+        ."/*!50001 VIEW `$name` AS $select */;\n/*!50001 SET character_set_client      = @saved_cs_client */;\n\n";
+};
+$placeholder = function ($name) {
+    return "--\n-- Temporary table structure for view `$name`\n--\n\nDROP TABLE IF EXISTS `$name`;\n"
+        ."/*!50001 DROP VIEW IF EXISTS `$name`*/;\n/*!50001 CREATE VIEW `$name` AS SELECT\n 1 AS `f` */;\n\n";
+};
+$views = "/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;\n/*!40103 SET TIME_ZONE='+00:00' */;\n"
+    ."--\n-- Table structure for table `calls`\n--\n\nCREATE TABLE `calls` (`id` int PRIMARY KEY, `d` date);\n\n"
+    .$placeholder('v_calls').$placeholder('v_first').$placeholder('v_missing')
+    ."--\n-- Dumping routines for database 'vw'\n--\n/*!50003 SET @saved_sql_mode = @@sql_mode */ ;\nDELIMITER ;;\n"
+    ."CREATE DEFINER=`root`@`localhost` FUNCTION `FIRST_DAY`(d date) RETURNS date\n    DETERMINISTIC\n"
+    ."RETURN DATE_SUB(d, INTERVAL DAYOFMONTH(d) - 1 DAY) ;;\nDELIMITER ;\n\n"
+    ."--\n-- Current Database: `vw`\n--\n\n"
+    .$view('v_calls', 'select `calls`.`id` AS `id` from `calls`')
+    .$view('v_first', 'select `FIRST_DAY`(`calls`.`d`) AS `f` from `calls`')
+    .$view('v_missing', 'select `NO_SUCH_FN`(`calls`.`d`) AS `f` from `calls`')
+    ."/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;\n\n-- Dump completed\n"
+    ."--\n-- Dumping data for table `calls`\n--\n\nINSERT INTO `calls` (`id`, `d`) VALUES (1,'2026-12-06'),(2,'2026-11-20');\n";
+list($rc, $err) = restore_dump_child('vw', $views);
+check($rc === 0, 'SIS-037: a dump whose views have DEFINER=root and one view calls a missing function restores'
+    .($rc === 0 ? '' : ' ('.trim($err).')'));
+$vsec = q("SELECT TABLE_NAME, SECURITY_TYPE FROM information_schema.VIEWS WHERE TABLE_SCHEMA = 'vw' ORDER BY TABLE_NAME");
+check($vsec === array(array('v_calls', 'INVOKER'), array('v_first', 'INVOKER')),
+    'SIS-037: the views are created with SQL SECURITY INVOKER ('.json_encode($vsec).')');
+check(q('SELECT COUNT(*) FROM vw.v_calls')[0][0] == 2, 'SIS-037: a view with DEFINER=root answers');
+check(q('SELECT f FROM vw.v_first ORDER BY f') === array(array('2026-11-01'), array('2026-12-01')),
+    'SIS-037: a view that calls a function of the same dump is created and answers');
+check(preg_match('/^WARN: test\/vw: view vw\.v_missing was not created: .*NO_SUCH_FN/m', $err) === 1
+    && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'vw' AND TABLE_NAME = 'v_missing'")[0][0] == 0,
+    'SIS-037: a view that calls a missing function is a warning with its name, not a failed restore');
+check(q('SELECT COUNT(*) FROM vw.calls')[0][0] == 2,
+    'SIS-037: the rows after the dump footer are loaded (the footer stays outside the views)');
+check(restore_accounts_left() === 0, 'SIS-037: the temporary restore account is dropped');
 
 print $failures ? "FAILED: $failures check(s)\n" : "OK\n";
 exit($failures ? 1 : 0);
