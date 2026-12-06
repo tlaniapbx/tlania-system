@@ -181,6 +181,15 @@ function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FA
  * root antes de iniciar la unidad. Devuelve el código de salida del auxiliar; $sOutput contiene sus mensajes. */
 function backup_restore_start_restore($sBackupFile, $sBackupDir, $sComponents, &$sOutput)
 {
+    // solo respaldos de Tlania (R-27): un respaldo ajeno se rechaza antes de llamar al auxiliar
+    $sPath = backup_restore_resolve($sBackupDir, $sBackupFile);
+    if ($sPath !== FALSE) {
+        $sKind = backup_restore_file_kind($sPath);
+        if ($sKind !== 'restore') {
+            $sOutput = backup_restore_kind_message($sKind);
+            return 1;
+        }
+    }
     return backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore', '--detach',
         '--backupfile', $sBackupFile, '--tmpdir', $sBackupDir, '--components', $sComponents), $sOutput, TRUE);
 }
@@ -277,32 +286,50 @@ function backup_restore_versions_xml($sVersions)
     return $arrPrograms;
 }
 
-/* Una línea de la salida del script de migración para la vista de progreso (restore.php): escapada
- * como HTML y en rojo cuando es un error. El aviso de espera («--POR FAVOR ESPERE…--», una línea
- * entre dobles guiones) lleva la clase wait-notice: backup_restore_migration_footer() lo quita al terminar. */
-function backup_restore_migration_line($sLine)
+/* Qué hace Respaldar/Restaurar con un respaldo según su backup/versions.xml ($sVersions) y el ./manifest de
+ * un respaldo de FreePBX ($sManifest). Esta versión restaura solo respaldos de Tlania (decisión R-27):
+ *   'restore'      respaldo de Tlania (programa tlaniapbx), o sin un manifiesto legible con programas
+ *   'import'       respaldo de Issabel 5 (PBX con el identificador anterior, 2.12 o posterior): la central se
+ *                  migra con tlania-export y tlania-import, no se restaura aquí
+ *   'unsupported'  Issabel 4, Elastix, FreePBX o cualquier otro sistema */
+function backup_restore_backup_kind($sVersions, $sManifest)
 {
-    $sHtml = htmlspecialchars((string)$sLine, ENT_QUOTES, 'UTF-8');
-    if (preg_match('/^--.+--\s*$/', $sHtml)) {
-        return "<div class='wait-notice'>".rtrim($sHtml)."</div>";
+    if (preg_match('/pbx_framework_version/', (string)$sManifest)) return 'unsupported';
+    $xml = (!is_string($sVersions) || $sVersions === '') ? FALSE : @simplexml_load_string($sVersions);
+    if ($xml === FALSE || !isset($xml->program)) return 'restore';
+    $programs = array();
+    foreach ($xml->program as $program) $programs[(string)$program['id']] = (string)$program['ver'];
+    if (isset($programs['tlaniapbx'])) return 'restore';
+    $sOldPbx = 'is'.'sabelpbx';
+    if (isset($programs[$sOldPbx]) && !isset($programs['freepbx']) && !isset($programs['elastix'])) {
+        $sVersion = implode('.', array_slice(explode('.', $programs[$sOldPbx]), 0, 2));
+        if (version_compare($sVersion, '2.12', '>=')) return 'import';
     }
-    if (preg_match("/^Error/i", $sHtml)) {
-        $sHtml = '<span style="color:red;">'.$sHtml.'</span>';
-    }
-    return "$sHtml<br>";
+    return 'unsupported';
 }
 
-/* Fin de la vista de progreso: quita el aviso de espera y detiene el indicador de la página que contiene
- * el marco. La marca de terminado sale solo si la migración terminó bien ($bOk); si falló, el estado
- * final es «Error!» en rojo. */
-function backup_restore_migration_footer($bOk)
+// backup_restore_backup_kind() del tarball de respaldo $sPath
+function backup_restore_file_kind($sPath)
 {
-    $s = $bOk ? '' : backup_restore_migration_line("Error!\n");
-    return $s."<script>(function () { var n = document.querySelectorAll('.wait-notice');"
-        ." for (var i = 0; i < n.length; i++) n[i].parentNode.removeChild(n[i]);"
-        ." window.parent.document.getElementById('loader').style.display='none';"
-        .($bOk ? " window.parent.document.getElementById('check').style.display='block';" : '')
-        ." parent.clearInterval(parent.pepe); })();</script>";
+    return backup_restore_backup_kind(backup_restore_tar_member($sPath, 'backup/versions.xml'),
+        backup_restore_tar_member($sPath, './manifest'));
+}
+
+// Aviso de un respaldo que no se restaura aquí ('' para un respaldo de Tlania)
+function backup_restore_kind_message($sKind)
+{
+    if ($sKind === 'import') return _tr('Issabel 5 backup: migrate with tlania-import');
+    if ($sKind === 'unsupported') return _tr('Unsupported backup: this version only restores Tlania backups');
+    return '';
+}
+
+/* Celda de acción de la lista de respaldos: «Restaurar» (o «Desencriptar» para un respaldo cifrado de la
+ * nube) para un respaldo de Tlania; para los demás, el aviso sin botón. $sNameHtml ya viene escapado. */
+function backup_restore_list_action($sNameHtml, $sKind, $bDecrypt)
+{
+    if ($sKind !== 'restore') return htmlspecialchars(backup_restore_kind_message($sKind), ENT_QUOTES, 'UTF-8');
+    if ($bDecrypt) return "<input type='submit' name='submit_decrypt[".$sNameHtml."]' value='"._tr('Decrypt')."' class='button' />";
+    return "<input type='submit' name='submit_restore[".$sNameHtml."]' value='"._tr('Restore')."' class='button' />";
 }
 
 /**

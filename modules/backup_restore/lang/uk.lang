@@ -142,7 +142,6 @@ $arrLangModule=array(
 	"Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)" => "Будь ласка, переконайтеся, що пароль mysql є правильним в /etc/tlania.conf (mysqlrootpwd)",
 	"Page" => "Сторінка",
 	"Options Backup" => "Опції Резервної Копії",
-	"Progress" => "Прогрес",
 	"FTP server credentials not set" => "Не вказано облікові дані FTP-Сервера",
 	"records" => "записів",
 	"Backup file path can" => "Файл резервної копії не може бути порожнім",

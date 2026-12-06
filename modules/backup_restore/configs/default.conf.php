@@ -39,7 +39,7 @@ global $arrConf;
 $arrConfModule['module_name'] = 'backuplist';
 $arrConfModule['templates_dir'] = 'themes';
 $arrConfModule['dir']     = '/var/www/backup';
-// restore.php carga este archivo sin la configuración del framework
+// sin la configuración del framework ($arrConf), las bases están en /var/www/db
 $arrConfModule['dsn_conn_database'] = 'sqlite3:///'.
     ((is_array($arrConf) && isset($arrConf['tlania_dbdir'])) ? $arrConf['tlania_dbdir'] : '/var/www/db').'/FTP.db';
 

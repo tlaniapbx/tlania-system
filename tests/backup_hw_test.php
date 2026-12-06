@@ -196,12 +196,7 @@ if (is_file($BRLIB)) {
     check(!file_exists(getcwd().'/PWNED') && !file_exists("$SCRATCH/PWNED"), 'archive path was not interpreted by a shell');
     check(backup_restore_tar_member($hostileArchive, './manifest') === '', 'missing tar member yields an empty string');
 }
-foreach (array('index.php', 'restore.php') as $f) {
-    check(!has_backticks("$REPO/modules/backup_restore/$f"), "backup_restore/$f has no backtick shell operator");
-}
-$restoreSrc = file_get_contents("$REPO/modules/backup_restore/restore.php");
-check(strpos($restoreSrc, 'popen(') === FALSE && strpos($restoreSrc, 'escapeshellcmd') === FALSE,
-    'restore.php runs the migration helper without a shell');
+check(!has_backticks("$REPO/modules/backup_restore/index.php"), "backup_restore/index.php has no backtick shell operator");
 $indexSrc = file_get_contents("$REPO/modules/backup_restore/index.php");
 check(strpos($indexSrc, "\$dir_backup.\"/\".\$_FILES['upload_backup_file']['name']") === FALSE,
     'upload is not stored under the raw client file name');
