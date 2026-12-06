@@ -119,7 +119,7 @@ function _moduleContent(&$smarty, $module_name)
 		if (!is_array($listaZonas) || !in_array($sZonaNueva, $listaZonas, TRUE)) $sZonaNueva = $sZonaActual;
 
 		if (!$bValido) {
-			// TODO: internacionalizar
+			// Fecha u hora no válida: el mensaje se traduce con _tr() desde lang/es.lang.
 			$smarty->assign("mb_message", _tr('Date not valid'));
 		} else {
             /* En caso de cambiar la zona horaria, el cambio debe de hacerse

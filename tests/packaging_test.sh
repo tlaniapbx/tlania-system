@@ -152,7 +152,7 @@ EOS
 chmod 0755 "$T/bin/dpkg-statoverride"
 cat > "$T/bin/dpkg-query" <<'EOS'
 #!/bin/sh
-# only the conffile list of kea-dhcp4-server is asked for; KEA_DIST_MD5 is its shipped hash
+# solo se consulta la lista de archivos de configuración de kea-dhcp4-server; KEA_DIST_MD5 es la suma MD5 con la que se distribuye
 [ -n "$KEA_DIST_MD5" ] || exit 1
 printf ' /etc/kea/kea-dhcp4.conf %s\n' "$KEA_DIST_MD5"
 EOS

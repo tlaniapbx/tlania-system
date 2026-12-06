@@ -430,7 +430,7 @@ print "INFO ext-imap ".(function_exists('imap_open') ? 'loaded' : 'not loaded').
 $FAKEIMAP = "$TMP/fake_imap.php";
 file_put_contents($FAKEIMAP, <<<'PHPSRV'
 <?php
-// fake_imap.php MODE LOG: listens on 127.0.0.1, prints the port, serves one connection
+// fake_imap.php MODO REGISTRO: escucha en 127.0.0.1, imprime el puerto y atiende una sola conexión
 list(, $mode, $log) = $argv;
 $srv = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 $name = stream_socket_get_name($srv, FALSE);

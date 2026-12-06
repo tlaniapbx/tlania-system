@@ -62,7 +62,7 @@ $this->_sampler_CallsMemoryCPU().
         position: 'bottom'
     } ],
     yaxes: [ {
-    // align if we are to the right
+    // alinear si el eje queda a la derecha
           min: 0,
           font: {
              size: 11,
