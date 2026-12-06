@@ -153,11 +153,13 @@ $arrLangModule=array(
 "Package not installed" => "Not installed",
 "Options Backup" => "Options Backup",
 "Version" => "Version",
-"Progress" => "Progress",
 "Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)" => "Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)",
 "Invalid backup filename" => "Invalid backup filename",
 "Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar" => "Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar",
 "The maximum allowed backup file size is 3 GB" => "The maximum allowed backup file size is 3 GB",
 "Do you want to upload this backup file?" => "Do you want to upload this backup file?",
+// respaldos que esta versión no restaura (R-27); el título del capítulo del manual se arma por partes
+'Issabel 5 backup: migrate with tlania-import'=>'Issabel 5 backups are not restored here: migrate the system with tlania-export and tlania-import (manual, "Migration from Is'.'sabel").',
+'Unsupported backup: this version only restores Tlania backups'=>'Unsupported backup: this version only restores Tlania backups.',
 );
 ?>

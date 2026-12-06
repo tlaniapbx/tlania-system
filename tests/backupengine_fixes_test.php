@@ -105,6 +105,7 @@ class FakeStmt
 {
     private $rows;
     public function __construct(array $rows) { $this->rows = $rows; }
+    public function execute($params = NULL) { return TRUE; }
     public function fetchAll($mode = PDO::FETCH_ASSOC)
     {
         if ($mode == PDO::FETCH_COLUMN) return array_map(function ($r) { return reset($r); }, $this->rows);
@@ -143,6 +144,8 @@ class FakePDO
         if (stripos($sql, 'mysql.user') !== FALSE) return new FakeStmt(array(array('n' => $this->rootAnyMatches)));
         return new FakeStmt(array());
     }
+    // consultas preparadas (rutinas de la base restaurada): sin filas
+    public function prepare($sql) { return new FakeStmt(array()); }
 }
 
 /* ---- transporte IMAP falso: CREATE de un buzón en $IMAP_EXISTING responde NO,

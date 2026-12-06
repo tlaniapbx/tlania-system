@@ -18,14 +18,6 @@ License: GPL-2.0-only and GPL-3.0-or-later
  version 2 can be found in /usr/share/common-licenses/GPL-2 and version 3 in
  /usr/share/common-licenses/GPL-3.
 
-Files: setup/usr/sbin/tlania_migration.sh
-       setup/usr/sbin/tlania_migration_fpbx.sh
-Copyright: 2017 Issabel Foundation
-           2026 Evert Daniel Romero Garrido
-License: GPL-2.0-or-later
-Comment: Los encabezados de los archivos indican GPL versión 2 o cualquier versión posterior, por lo
- que estos dos archivos no quedan cubiertos por la redacción GPL-2.0-only de los demás archivos heredados.
-
 Files: modules/dashboard/themes/default/js/2_jquery.flot.js
        modules/dashboard/themes/default/js/3_jquery.flot.time.js
 Copyright: 2007-2014 IOLA and Ole Laursen
