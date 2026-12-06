@@ -200,9 +200,20 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
                     $decrypt=1;
                 }
 
-                // Versión del PBX del backup distinta de la instalada: se ofrece la migración
-                if (backup_restore_needs_migration($versions, $tlaniaPBX_current_version)) {
-                    $migrateold = 1;
+                // Obtener la versión de tlaniaPBX del backup
+                $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
+                if ($xml !== FALSE && isset($xml->program)) {
+                    $tlaniaPBX_backup_version = '';
+                    foreach ($xml->program as $program) {
+                        if ((string)$program['id'] == 'tlaniapbx') {
+                            $tlaniaPBX_backup_version = (string)$program['ver'];
+                        }
+                    }
+                    $partes = explode(".",$tlaniaPBX_backup_version);
+                    $tlaniaPBX_backup_version = implode(".",array_slice($partes,0,2));
+                    if(version_compare($tlaniaPBX_backup_version,$tlaniaPBX_current_version,'!=')) {
+                        $migrateold = 1;
+                    }
                 }
 
             }
