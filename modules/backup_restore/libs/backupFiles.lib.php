@@ -277,6 +277,25 @@ function backup_restore_versions_xml($sVersions)
     return $arrPrograms;
 }
 
+/* TRUE cuando la lista ofrece la migración en lugar de «Restaurar»: el versions.xml del respaldo
+ * ($sVersions) nombra programas y la versión mayor.menor de su PBX difiere de $sCurrent (la del PBX
+ * instalado, mayor.menor). El PBX de un respaldo de Issabel 5 tiene el identificador anterior.
+ * Un manifiesto ilegible o sin programas no pide migración. */
+function backup_restore_needs_migration($sVersions, $sCurrent)
+{
+    $xml = (!is_string($sVersions) || $sVersions === '') ? FALSE : @simplexml_load_string($sVersions);
+    if ($xml === FALSE || !isset($xml->program)) return FALSE;
+    $sVersion = '';
+    foreach ($xml->program as $program) {
+        // un respaldo de Issabel 5 trae el mismo PBX con el identificador anterior
+        if (in_array((string)$program['id'], array('tlaniapbx', 'is'.'sabelpbx'), TRUE)) {
+            $sVersion = (string)$program['ver'];
+        }
+    }
+    $sVersion = implode('.', array_slice(explode('.', $sVersion), 0, 2));
+    return version_compare($sVersion, $sCurrent, '!=');
+}
+
 /**
  * Compara las versiones instaladas con las del respaldo para advertir de posibles
  * inconsistencias: id => "versión-release" (instalada) para cada paquete cuya versión
