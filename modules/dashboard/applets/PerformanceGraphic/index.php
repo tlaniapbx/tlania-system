@@ -51,7 +51,9 @@ class Applet_PerformanceGraphic
             'message'   =>  '(no message)',
         );
         //CallsMemoryCPU
+        // SIS-040: la leyenda va en su propio contenedor, debajo de la gráfica, y no encima de las curvas
         $respuesta['html'] = "<div style='width:442px;height:240px;' id='dashboard-applet-performancegraph'></div>
+<div id='dashboard-applet-performancegraph-legend' class='legend' style='margin-top:8px;'></div>
 <script>
 $.plot('#dashboard-applet-performancegraph', ".
 $this->_sampler_CallsMemoryCPU().
@@ -96,7 +98,8 @@ $this->_sampler_CallsMemoryCPU().
        }
     ],
     legend: {
-       position: 'ne',
+       container: '#dashboard-applet-performancegraph-legend',
+       noColumns: 3,
        labelBoxBorderColor: '#ffffff'
      },
     margin: { top: 20,  left: 20, bottom: 20, right: 10 },
