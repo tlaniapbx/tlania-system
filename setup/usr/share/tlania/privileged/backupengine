@@ -1906,6 +1906,8 @@ function action_runBackup($opt)
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
 
+    be_backup_take_lock();
+
     /* Construye el backup en un directorio privado de la base de trabajo solo de root; el
      * tarball terminado se mueve al directorio de backups (propiedad de asterisk). */
     $sWorkRoot = be_private_dir(be_work_base(), 'backup');
@@ -2583,6 +2585,51 @@ function be_restore_lock()
     return '/run/tlania-restore.lock';
 }
 
+/* R-29: un solo respaldo a la vez (web, --automatic del cron o consola). Mismo mecanismo que el
+ * cerrojo de arranque de la restauración: archivo solo de root en /run ($BE_SECRET_BASE) abierto con
+ * be_open_private_file() y flock sin bloqueo. El cerrojo se conserva hasta que el proceso termina
+ * (el sistema lo libera al cerrar el descriptor, también tras error_exit()). */
+function be_backup_lock()
+{
+    global $BE_SECRET_BASE;
+
+    return $BE_SECRET_BASE.'/tlania-backup.lock';
+}
+
+/* Intenta tomar el cerrojo de respaldo sin esperar: el descriptor con el cerrojo, o FALSE si otro
+ * proceso lo tiene. Un cerrojo que no se puede abrir (enlace simbólico, otro dueño) termina con FATAL. */
+function be_backup_lock_try()
+{
+    $hLock = be_open_private_file(be_backup_lock());
+    if ($hLock === FALSE) {
+        error_exit("FATAL: failed to open ".be_backup_lock()."\n");
+    }
+    if (!flock($hLock, LOCK_EX | LOCK_NB)) {
+        fclose($hLock);
+        return FALSE;
+    }
+    return $hLock;
+}
+
+/* Respaldo y restauración se excluyen: con el cerrojo ya tomado se rechaza el respaldo si la unidad
+ * tlania-restore está activa. action_detachRestore() tiene el cerrojo de respaldo mientras arranca
+ * la unidad, así que no queda una ventana en la que ambos pasen la comprobación. */
+function be_backup_take_lock()
+{
+    global $be_backup_lock_handle;
+
+    // este mismo proceso ya tiene el cerrojo (varias acciones de respaldo en un solo proceso)
+    if (is_resource($be_backup_lock_handle)) return;
+    $hLock = be_backup_lock_try();
+    if ($hLock === FALSE) {
+        error_exit("ERR: a backup is already running\n");
+    }
+    if (be_restore_unit_active()) {
+        error_exit("ERR: a restore is running\n");
+    }
+    $be_backup_lock_handle = $hLock;
+}
+
 function be_restore_unit_active()
 {
     return be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_RESTORE_UNIT.'.service'), $output) == 0;
@@ -2625,6 +2672,11 @@ function action_detachRestore($opt)
     if (be_restore_unit_active()) {
         error_exit("ERR: a restore is already running (".BE_RESTORE_UNIT.".service)\n");
     }
+    // un respaldo en curso tiene el cerrojo de respaldo; se conserva hasta que la unidad arrancó
+    $hBackupLock = be_backup_lock_try();
+    if ($hBackupLock === FALSE) {
+        error_exit("ERR: a backup is running\n");
+    }
 
     // registro truncado y solo de root antes de arrancar la unidad (systemd lo abre en modo append)
     $sLog = be_restore_log();
@@ -2643,6 +2695,8 @@ function action_detachRestore($opt)
         '--description=Tlania restore from the web interface',
         '--property=StandardOutput=append:'.$sLog, '--property=StandardError=inherit',
         '--', '/bin/sh', '-c', '"$@"; echo "'.BE_RESTORE_EXIT_MARKER.'$?"', 'backupengine'), $child), $output);
+    flock($hBackupLock, LOCK_UN);
+    fclose($hBackupLock);
     flock($hLock, LOCK_UN);
     fclose($hLock);
     if ($ret != 0) {

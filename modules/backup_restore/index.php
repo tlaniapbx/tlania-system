@@ -521,6 +521,12 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     $output = explode("\n", rtrim($sOutput, "\n"));
     if ($retval == 0) {
         $smarty->assign('ERROR_MSG', _tr('Backup Complete!').': '.$sArchivoBackup);
+    } elseif (in_array('ERR: a backup is already running', $output, TRUE)) {
+        // R-29: backupengine rechaza un segundo respaldo mientras otro está en curso
+        $smarty->assign('ERROR_MSG', _tr('Another backup is already running. Wait for it to finish and try again.'));
+    } elseif (in_array('ERR: a restore is running', $output, TRUE)) {
+        // respaldo y restauración se excluyen: hay una restauración en curso
+        $smarty->assign('ERROR_MSG', _tr('A restore is running. Wait for it to finish and try again.'));
     } else {
         $sMensaje = _tr('Could not generate backup file').': '.$sArchivoBackup.'<br/>'.
             _tr('Output follows: ').'<br/><br/>'.
@@ -563,6 +569,9 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
                 ' data-lost-message="'.htmlspecialchars(_tr('The restore status could not be read: the session may have expired or the server is unavailable. Reload the page.'), ENT_QUOTES, 'UTF-8').'">'.
                 _tr('Restore in progress. This page shows the result when it finishes; it may take several minutes.').
                 '</div>');
+        } elseif (in_array('ERR: a backup is running', $output, TRUE)) {
+            // respaldo y restauración se excluyen: hay un respaldo en curso
+            $smarty->assign('ERROR_MSG', _tr('A backup is running. Wait for it to finish and try again.'));
         } else {
             $sMensaje = _tr('Could not restore from backup file').': '.htmlspecialchars($_POST['backup_file'], ENT_QUOTES, 'UTF-8').'<br/>'.
                 _tr('Output follows: ').'<br/><br/>'.
