@@ -252,7 +252,7 @@ $argLog = "$SCRATCH/argv.log";
 $cnfLog = "$SCRATCH/cnf.log";
 $stub = <<<'STUB'
 #!/bin/bash
-# Records argv, the defaults file content and stdin of the invocation.
+# Registra los argumentos, el contenido del archivo de opciones y la entrada estándar de la invocación.
 {
     echo "CMD $(basename "$0")"
     for a in "$@"; do printf 'ARG %s\n' "$a"; done

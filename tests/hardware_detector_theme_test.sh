@@ -2,10 +2,10 @@
 # SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Detector de Hardware: the Tlania theme is dark and its text is light, so the templates of the
-# module must not paint panels with a hard-coded light background (white, #EFEFEF): the text
-# becomes unreadable (the legend and the span panel looked empty). They use a translucent
-# background that works on the light and the dark theme, and a font size with a unit.
+# Detector de Hardware: el tema de Tlania es oscuro y su texto es claro, por lo que las plantillas del
+# módulo no deben pintar paneles con un fondo claro fijo (blanco, #EFEFEF): el texto
+# se vuelve ilegible (la leyenda y el panel del tramo se veían vacíos). Deben usar un fondo
+# translúcido que funcione en el tema claro y en el oscuro, y un tamaño de letra con unidad.
 #   bash tests/hardware_detector_theme_test.sh
 cd "$(dirname "$0")/.." || exit 2
 dir=modules/hardware_detector/themes/default
