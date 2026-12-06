@@ -90,9 +90,9 @@ check "restore point directory root:root 0700" '[ "$(stat -c "%U:%G %a" $BE)" = 
 check "restore point directory statoverride" 'dpkg-statoverride --list $BE | grep -qE "^root root 0?700 $BE\$"'
 check "genconf_parameters seeded on first install (oslec)" 'grep -qx "echo_can oslec" $GENCONF'
 
-# DHCP: dhcpconfig escribe /etc/kea/tlania-dhcp4.conf; kea-dhcp4.conf, un conffile de
+# DHCP: dhcpconfig escribe /etc/kea/kea-dhcp4.tlania; kea-dhcp4.conf, un conffile de
 # kea-dhcp4-server, permanece idéntico byte a byte y el drop-in hace que kea-dhcp4 lea el archivo de Tlania
-KEA_STOCK=/etc/kea/kea-dhcp4.conf KEA_OWN=/etc/kea/tlania-dhcp4.conf
+KEA_STOCK=/etc/kea/kea-dhcp4.conf KEA_OWN=/etc/kea/kea-dhcp4.tlania
 stockmd5() { dpkg-query -W -f='${Conffiles}\n' kea-dhcp4-server | awk -v f="$KEA_STOCK" '$1 == f { print $2 }'; }
 stockok() { [ -n "$(stockmd5)" ] && [ "$(md5sum < "$KEA_STOCK" | cut -d" " -f1)" = "$(stockmd5)" ]; }
 check "kea-dhcp4.conf is a conffile of kea-dhcp4-server, unmodified after install" 'stockok'
@@ -113,6 +113,9 @@ check "kea-dhcp4 -t accepts the effective configuration" 'kea-dhcp4 -t $KEA_OWN'
 /usr/share/tlania/privileged/dhcpconfig --start > "$T/dhcpstart.log" 2>&1; rc=$?
 check "dhcpconfig --start: kea-dhcp4-server active as _kea on Tlania's file (rc=$rc)" \
     '[ $rc = 0 ] && systemctl is-active --quiet kea-dhcp4-server && ps -o user=,args= -C kea-dhcp4 | grep -q "^_kea .*-c $KEA_OWN"'
+# T3-16: el nombre del PID sale del archivo de configuración; el perfil de AppArmor de kea-dhcp4 solo permite este
+check "kea-dhcp4 wrote /run/kea/kea-dhcp4.kea-dhcp4.pid, the PID file its AppArmor profile allows" \
+    '[ -s /run/kea/kea-dhcp4.kea-dhcp4.pid ]'
 /usr/share/tlania/privileged/dhcpconfig --stop > /dev/null 2>&1
 
 # seeded backup entry

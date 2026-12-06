@@ -7,14 +7,14 @@
 
 <h1>{$node_name}</h1>
 
-<p>La opción "Backup/Restore" del menú "Sistema" permite hacer respaldos así como también restaurar a pariir de un respaldo la configuración en Elasix. Para descargar un respaldo de la lista sólo haga click en el nombre del archivo con extensión tar.</p>
+<p>La opción "Respaldar/Restaurar" del menú "Sistema" le permite crear respaldos de la configuración y los datos de Tlania, y restaurarlos cuando lo necesite. La pantalla principal muestra el "Listado de Respaldos" con el nombre y la fecha de cada uno. Para descargar un respaldo a su computadora, haga clic en su nombre (un archivo con extensión .tar).</p>
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_backup_restore.png" border="0" />
 <p>Figura 1</p></div>
 <br />
 
 <h2>Crear un respaldo</h2>
 
-<p>Para crear un respaldo usted debe hacer click en el botón "Crear un respaldo", seleccionar todas las configuraciones que se desean respaldar y luego hacer click en el botón "Procesar".</p>
+<p>Haga clic en el botón "Crear un respaldo...", marque lo que desea respaldar (extensiones y teléfonos, fax, correo electrónico, Asterisk, bases de datos y otros) y haga clic en el botón "Procesar". La casilla "Seleccionar todas las opciones" marca todo a la vez. Las opciones marcadas como "(Contenido Pesado)", como las grabaciones y los mensajes de voz, pueden hacer que el respaldo sea muy grande. El proceso puede tardar varios minutos.</p>
 <br />
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_backup.png" border="0" />
 <p>Figura 2</p></div>
@@ -22,45 +22,28 @@
 
 <h2>Restaurar un respaldo</h2>
 
-<p>En la lista de respaldos <i>(Figura 1)</i> haga click en el botón "Restaurar" ubicado a la derecha del nombre del respaldo. Seleccione la configuración que desea restataurar y dé click en el botón "Procesar"<i>(Figura 3)</i>.</p>
+<p>En el listado de respaldos <i>(Figura 1)</i> haga clic en el botón "Restaurar" que está a la derecha del respaldo. Marque lo que desea restaurar, igual que al crear un respaldo <i>(Figura 2)</i>, y haga clic en "Procesar". Si las versiones de los programas del respaldo no coinciden con las del servidor, Tlania le muestra una advertencia antes de continuar. La restauración puede tardar varios minutos; la página muestra el resultado cuando termina.</p>
+<p>Si el respaldo proviene de otro sistema, en lugar de "Restaurar" verá un botón "Migrar desde ..." con el nombre del sistema de origen (por ejemplo, "Migrar desde FreePBX"), que convierte la configuración al formato de Tlania.</p>
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_restore.png" border="0" />
-<p>Figura 3</p></div>
-<br />
+
+<h2>Subir y eliminar respaldos</h2>
+<p>Para agregar a la lista un respaldo que tiene en su computadora, haga clic en "Subir" y elija el archivo .tar. Para eliminar respaldos, márquelos en la lista y haga clic en "Eliminar".</p>
+
+<h2>Respaldo automático</h2>
+<p>En la lista "Establecer Respaldo Automático" elija cada cuánto quiere que Tlania cree un respaldo por sí solo: "Diario", "Semanal" o "Mensual" ("Desactivado" lo apaga). El respaldo automático no incluye el contenido pesado (grabaciones y mensajes de voz). En la lista "Borrar backups más antiguos que" puede indicar que los respaldos con más de cierto número de días se borren automáticamente.</p>
 
 <h2>Respaldo FTP</h2>
 
-<p>Para usar un servidor FTP donde subir y descargar los respaldos haga click en el botón "Respaldo FTP" <i>(Figura 1)</i>. Aquí usted debe llenar los datos requeridos para estableces conexión con el servidor FTP y luego hacer click en el botón "Guardar" para aplicar los cambios.</p>
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP1.png" border="0" />
-<p>Figura 4</p></div>
-<br />
-<h3>Subiendo archivos al servidor FTP</h3>
-<p>Para subir respaldos al servidor FTP usted debe arrastrar el archivo desde la sección Local hasta la sección Servidor FTP.</p>
+<p>Para guardar sus respaldos en un servidor FTP, haga clic en el botón "Respaldo FTP" <i>(Figura 1)</i>. Llene los datos de conexión (servidor FTP, puerto, usuario, contraseña y ruta en el servidor FTP) y haga clic en "Guardar".</p>
+<h3>Subir respaldos al servidor FTP</h3>
+<p>Arrastre el archivo de respaldo desde la sección "Local" y suéltelo en la sección "Servidor FTP".</p>
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP2.png" border="0" />
-<p>Figura 5</p></div>
-<br />
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP3.png" border="0" />
-<p>Figura 6</p></div>
-<br />
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP4.png" border="0" />
-<p>Figura 7</p></div>
-<br />
-<h3>Descargando archivos del servidor FTP</h3>
-<p>Para descargar los archivos de respaldo a nuestro servidor Tlania usted debe arrastrar el archivo desde la sección Servidor FTP hasta la sección Local.</p>
+<h3>Descargar respaldos del servidor FTP</h3>
+<p>Para traer un respaldo del servidor FTP a su servidor Tlania, arrastre el archivo desde la sección "Servidor FTP" y suéltelo en la sección "Local".</p>
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP5.png" border="0" />
-<p>Figura 8</p></div>
-<br />
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP6.png" border="0" />
-<p>Figura 9</p></div>
-<br />
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_FTP7.png" border="0" />
-<p>Figura 10</p></div>
-<br />
 </body>
 </html>

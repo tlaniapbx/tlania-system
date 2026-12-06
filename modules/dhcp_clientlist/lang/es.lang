@@ -39,5 +39,11 @@ $arrLangModule=array(
 "No" => "No",
 "Active" => "Activo",
 "Error get Data" => "Error al obtener los datos",
+"New Email list" => "Nueva Lista de Correo",
+"Are you sure you wish to delete the email list." => "¿Está seguro de que desea eliminar la lista de correo?",
+"Email List Name" => "Nombre de la lista de correo",
+"Email Member" => "Miembro de correo",
+"Email List Members" => "Miembros de la lista de correo",
+"Number of Accounts" => "Número de cuentas",
 );
 ?>

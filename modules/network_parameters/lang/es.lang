@@ -1,4 +1,18 @@
 <?php
+/*
+ * Tlania PBX
+ * Open Source IP Telephony and Unified Communications
+ * https://github.com/tlaniapbx
+ * Based on Issabel 5
+ *
+ * Modified by Tlania: Spanish label with example for the Host field.
+ * Modifications Copyright (C) 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2006 Palosanto Solutions S. A.
+ * SPDX-FileCopyrightText: The Initial Developer of the Original Code is PaloSanto Solutions
+ * SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
 /* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
   Codificación: UTF-8
   +----------------------------------------------------------------------+
@@ -38,6 +52,7 @@ $arrLangModule=array(
 "Validation Error" => "Error de Validación",
 "The following fields contain errors" => "Los siguientes campos contienen errores ",
 "Host" => "Host",
+"Host (Ex. host.example.com)" => "Host (p. ej. equipo.ejemplo.com)",
 "Primary DNS" => "DNS Primario",
 "Secondary DNS" => "DNS Secundario",
 "Default Gateway" => "Puerta de Enlace",

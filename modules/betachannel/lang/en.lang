@@ -28,5 +28,7 @@ $arrLangModule=array(
 "disabled"=>"disabled",
 'Dismiss'=>'Dismiss',
 'Information'=>'Information',
-'Enable beta channel'=>'Enable beta channel'
+'Enable beta channel'=>'Enable beta channel',
+"Switch on" => "On",
+"Switch off" => "Off",
 );

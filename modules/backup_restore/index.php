@@ -284,7 +284,11 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     $oGrid->addNew("backup",_tr("Backup"));
     $oGrid->deleteList(_tr("Are you sure you wish to delete backup (s)?"),'delete_backup',_tr("Delete"));
     $oGrid->customAction("view_form_FTP",_tr("FTP Backup"), "cloud");
-    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='Upload' onchange='return confirm_upload(this)'> ");
+    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-name='".htmlspecialchars(_tr('Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-size='".htmlspecialchars(_tr('The maximum allowed backup file size is 3 GB'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-confirm='".htmlspecialchars(_tr('Do you want to upload this backup file?'), ENT_QUOTES, 'UTF-8')."'"
+        ." onchange='return confirm_upload(this)'> ");
 
     $backupIntervals = array(
         'DISABLED'  =>  _tr('DISABLED'),
@@ -369,29 +373,15 @@ function downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup
 
 function delete_backup($smarty, $module_name, $local_templates_dir, $dir_backup, &$pDB)
 {
-
-    function delete_backup_isInvalidFile($file_name) {
-        return !backup_restore_is_managed_name($file_name);
-    }
-
-    function delete_backup_doDelete($filePath) {
-        return file_exists($filePath) ? !unlink($filePath) : FALSE;
-    }
-
-    $archivos_borrar = isset($_POST['chk']) ? array_keys($_POST['chk']) : array();
-
-    if (!is_array($archivos_borrar) || count($archivos_borrar) <= 0) {
-        $smarty->assign('mb_message', _tr('There are not backup file selected'));
-    } elseif (count(array_filter(array_map('delete_backup_isInvalidFile', $archivos_borrar))) > 0) {
-        $smarty->assign('mb_message', _tr('Invalid files selected to delete'));
-    } else {
-        foreach(array_keys($archivos_borrar) as $i ) {
-            $archivos_borrar[$i] = $dir_backup.'/'.$archivos_borrar[$i];
-        }
-        if (count(array_filter(array_map('delete_backup_doDelete', $archivos_borrar))) > 0) {
-            $smarty->assign('mb_message', _tr('Error when deleting backup file'));
-        }
-    }
+    // cualquier respaldo listado con un nombre seguro se elimina, tenga o no fecha en el nombre (T3-03)
+    $archivos_borrar = (isset($_POST['chk']) && is_array($_POST['chk'])) ? array_keys($_POST['chk']) : array();
+    $messages = array(
+        'none'    => 'There are not backup file selected',
+        'invalid' => 'Invalid files selected to delete',
+        'error'   => 'Error when deleting backup file',
+    );
+    $sResult = backup_restore_delete_files($dir_backup, $archivos_borrar);
+    if (isset($messages[$sResult])) $smarty->assign('mb_message', _tr($messages[$sResult]));
     return report_backup_restore($smarty, $module_name, $local_templates_dir, $dir_backup, $pDB);
 }
 
@@ -414,7 +404,7 @@ function form_general($smarty, $local_templates_dir, $arrBackupOptions, $module_
     $smarty->assign("ENDPOINT", _tr('Endpoint'));
     $smarty->assign("ASTERISK", _tr('Asterisk'));
     $smarty->assign("OTROS", _tr('Others'));
-    $smarty->assign("OTROS_NEW", _tr('Others'));
+    $smarty->assign("OTROS_NEW", _tr('Others new'));
     /*****************/
 
     $smarty->assign("backup_fax", $arrBackupOptions['fax']);
@@ -549,7 +539,9 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
             $attributeID = $optionGeneral->getAttribute("id");
             $option = $optionGeneral->getElementsByTagName("option");
             foreach($option as $value) {
-                $arrBackupOptions[$attributeID][$value->nodeValue]["disable"] = "";
+                // Los componentes que Tlania ya no ofrece se omiten (ver Array_Options)
+                if (isset($arrBackupOptions[$attributeID][$value->nodeValue]))
+                    $arrBackupOptions[$attributeID][$value->nodeValue]["disable"] = "";
             }
         }
     }
@@ -578,6 +570,13 @@ function process_backup($smarty, $local_templates_dir, $module_name)
         $clavesBackup = array_merge($clavesBackup, array_keys($opcionBackup));
     }
     $clavesSeleccion = array_intersect($clavesBackup, array_keys($_POST));
+
+    // Sin componentes marcados no hay nada que respaldar: se avisa en lugar de
+    // ejecutar el motor de respaldo, que generaba un archivo vacío y anunciaba éxito.
+    if (count($clavesSeleccion) <= 0) {
+        $smarty->assign('ERROR_MSG', _tr('Choose an option to backup'));
+        return backup_form($smarty, $local_templates_dir, $module_name);
+    }
 
     // Ejecución del comando en sí
     $sArchivoBackup = 'tlaniabackup-'.date('YmdHis').'-'.substr(session_id(), 0, 1).substr(session_id(), -1, 1).'.tar';
@@ -693,13 +692,10 @@ function Array_Options($disabled="")
             "ep_db"             =>  array("desc"=>_tr('Database')),
             "ep_config_files"   =>  array("desc"=>_tr('Configuration Files')),
         ),
+        /* Tlania no incluye Call Center CE, Asternic, FOP2, SugarCRM, VtigerCRM ni
+         * A2Billing: sus componentes (callcenter_db, asternic_db, FOP2_settings_db,
+         * sugar_db, vtiger_db, a2billing_db) ya no se ofrecen en la interfaz. */
         "otros"         =>  array(
-            "callcenter_db"     =>  array("desc"=>_tr('Call Center CE Database')),
-            "asternic_db"       =>  array("desc"=>_tr('Asternic Call Center Stats Database')),
-            "FOP2_settings_db"  =>  array("desc"=>_tr('FOP2 User Settings')),
-            "sugar_db"          =>  array("desc"=>_tr('SugarCRM Database')),
-            "vtiger_db"         =>  array("desc"=>_tr('VtigerCRM Database')),
-            "a2billing_db"      =>  array("desc"=>_tr('A2billing Database')),
             "mysql_db"          =>  array("desc"=>_tr('Mysql Database')),
             "menus_permissions" =>  array("desc"=>_tr('Menus and Permissions'))
         ),
@@ -707,7 +703,8 @@ function Array_Options($disabled="")
             "calendar_db"       =>  array("desc"=>_tr('Calendar  Database')),
             "address_db"        =>  array("desc"=>_tr('Address Book Database')),
             "conference_db"     =>  array("desc"=>_tr('Conference  Database')),
-            "eop_db"            =>  array("desc"=>_tr('EOP')),
+            /* eop_db respalda control_panel_design.db, el diseño del Panel del Operador. */
+            "eop_db"            =>  array("desc"=>_tr('Operator Panel')),
         ),
     );
     foreach (array_keys($arrBackupOptions) as $k1) {

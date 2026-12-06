@@ -143,8 +143,8 @@ check(substr_count($indexSrc, '!backup_restore_is_engine_name($file_name)') === 
     'download uses the engine-name check; restore form and version compare use the restorable-name check');
 check(strpos($indexSrc, "backup_restore_upload_target_name(\$_FILES['upload_backup_file']['name'])") !== FALSE,
     'upload handler stores the file under the generated name');
-check(preg_match('/function delete_backup_isInvalidFile\(\$file_name\) \{\s*return !backup_restore_is_managed_name\(\$file_name\);/', $indexSrc) === 1,
-    'delete handler uses the shared managed-name validation');
+check(strpos($indexSrc, 'backup_restore_delete_files($dir_backup, $archivos_borrar)') !== FALSE,
+    'delete handler uses the shared delete helper (safe names, no symlinks; tests/backup_upload_delete_test.php)');
 check(strpos($indexSrc, '$_SERVER[\'HTTP_HOST\']."/modules/backup_restore/restore.php') === FALSE
     && strpos($indexSrc, '"/modules/backup_restore/restore.php?filename=".rawurlencode($filename)') !== FALSE,
     'migration iframe URL is relative and URL-encodes the backup name');

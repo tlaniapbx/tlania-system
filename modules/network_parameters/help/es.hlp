@@ -6,39 +6,46 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>La opción "Parámetros de Red" en Tlania permite ver y configurar los parámetros necesarios para configurar el acceso a la red en el servidor.</p>
+<p>La opción "Parámetros de Red" del menú "Sistema" → "Red" le permite ver y cambiar la configuración de red del servidor Tlania.</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_1.png" border="0" />
 <p>Figura 1</p></div>
 <br />
 
-<p>La siguiente tabla corresponde a los parámetros de red que se deben configurar en el servidor:</p>
+<p>La siguiente tabla describe los parámetros generales de red del servidor:</p>
 
 <table class="inline">
   <tr>
-    <th>Nombre</th><th>Descripción</td>
+    <th>Nombre</th><th>Descripción</th>
   </tr>
   <tr>
-    <td>Host</td><td>Nombre del servidor, por ejemplo: pbx.subdomain.com</td>
+    <td>Host</td><td>Nombre completo del servidor, por ejemplo: pbx.midominio.com</td>
   </tr>
   <tr>
-    <td>Puerta de enlace</td><td>Dirección IP del enrutador para salir a otras redes.(Default Gateway)</td>
+    <td>Puerta de Enlace</td><td>Dirección IP del router por el que el servidor sale a otras redes, por ejemplo, a Internet.</td>
   </tr>
   <tr>
-    <td>DNS Primario</td><td>Dirección IP del servidor de nombre de dominio primario.</td>
+    <td>Dispositivo de puerta de enlace</td><td>Interfaz de red por la que se llega a la puerta de enlace.</td>
   </tr>
   <tr>
-    <td>DNS Secundario</td><td>Dirección IP del servidor de nombre de dominio alternativo.</td>
+    <td>DNS Primario</td><td>Dirección IP del servidor DNS principal, que traduce nombres de dominio a direcciones IP.</td>
+  </tr>
+  <tr>
+    <td>DNS Secundario</td><td>Dirección IP del servidor DNS alterno, que se usa si el principal no responde.</td>
   </tr>
 </table>
 <br />
 
-<p>Para editar cualquiera de estos parámetros haga click en el botón "Editar Parámetros de Red".</p>
+<p>Para cambiar cualquiera de estos parámetros haga clic en el botón "Editar Parámetros de Red", haga los cambios y haga clic en "Guardar" (Figura 2). Los campos marcados con * son obligatorios.</p>
 
-<p>Aquí también se muestra una lista de todas las interfaces de red disponibles en el servidor, como lo muestra la Figura 2. A continuación los detalles de la misma:</p>
+<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_3.png" border="0" />
+<p>Figura 2</p></div>
+<br />
+
+<p>En la misma pantalla aparece la "Lista de Interfaces Ethernet", con todas las interfaces de red del servidor, como se ve en la Figura 3. La siguiente tabla describe sus columnas:</p>
 
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_2.png" border="0" />
-<p>Figura 2</p></div>
+<p>Figura 3</p></div>
 <br />
 <br />
 
@@ -47,35 +54,32 @@
    		<th>Nombre</th><th>Descripción</th>
   	</tr>  	
 	<tr>
-   		<td>Dispositivo</td><td>Nombre de la interfaz Ethernet.</td>
+   		<td>Dispositivo</td><td>Nombre de la interfaz de red, por ejemplo: eth0.</td>
   	</tr>
   	<tr>
-    		<td>Tipo</td><td>Tipo de direccionamiento IP que tiene la interfaz, que puede ser STATIC cuando la IP es fijada manualmente o DHCP cuando la IP es obtenida automáticamente mediante un servidor DHCP.</td>
+    		<td>Tipo</td><td>Cómo obtiene la interfaz su dirección IP: STATIC cuando la dirección IP se fija a mano, o DHCP cuando la entrega automáticamente un servidor DHCP.</td>
 	</tr>
 	<tr>
 		<td>IP</td><td>Dirección IP asignada a la interfaz.</td>
 	</tr>
 	<tr>
 
-		<td>Máscara</td><td>Esta es la máscara de red asignada a la interfaz.</td>
+		<td>Máscara</td><td>Máscara de red asignada a la interfaz.</td>
 	</tr>
 	<tr>
 		<td>Dirección MAC</td><td>Dirección física de la interfaz de red.</td>
 	</tr>
 	<tr>
-		<td>HW Info</td><td>Información adicional sobre la interfaz de red.</td>
+		<td>HW Info</td><td>Información adicional sobre la tarjeta de red.</td>
 
 	</tr>
 	<tr>
-		<td>Estado</td><td>Muestra si la interfaz de red está conectada o no.</td>
+		<td>Estado</td><td>Indica si la interfaz está conectada a la red ("Conectado") o no ("No Conectado").</td>
 	</tr>
 </table>
 <br />
-<p>Para modificar los parámetros Tipo, IP y Máscara, haga click en el nombre de la interfaz.</p>
+<p>Para cambiar el tipo, la dirección IP o la máscara de una interfaz, haga clic en su nombre. Se abrirá la pantalla "Editar Interfaz"; haga los cambios y haga clic en "Aplicar cambios". Tenga cuidado: si cambia la dirección IP de la interfaz con la que se conecta, deberá volver a entrar a Tlania con la dirección nueva.</p>
 
-<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_network_3.png" border="0" />
-<p>Figura 3</p></div>
-<br />
 
 </body>
 </html>

@@ -5,14 +5,12 @@
     </header>
     <body>
         <h1>{$node_name}</h1>
-	<p>Este módulo muestra una lista de clientes DHCP y direcciones IP arrendadas.</p>
+	<p>La opción "Lista de Clientes DHCP" del menú "Sistema" → "Red" muestra los equipos que recibieron una dirección IP del servidor DHCP de Tlania, con su dirección IP y su dirección MAC.</p>
         <!-- Form to add images -->
         <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_DHCP_Client_List.png" border="0" />
 	<p>Figura 1</p></div>
 	<br />
-	<p>Para consultar el tiempo de arriendo de cada dirección IP haga click en "Ver Detalles".</p>
-	<div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_DHCP_Client_List_Details.png" border="0" />
-	<p>Figura 2</p></div>
+	<p>Para consultar por cuánto tiempo se prestó cada dirección IP (fecha de inicio y fecha de fin), haga clic en "Ver Detalles".</p>
 	<br />
     </body>
 </html>

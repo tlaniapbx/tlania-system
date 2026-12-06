@@ -77,6 +77,8 @@ function viewFormBetaChannel($smarty, $module_name, $local_templates_dir, $arrCo
     $oForm = new paloForm($smarty,$arrFormBetaChannel);
 
     $smarty->assign("subtittle1", _tr("Enable beta channel"));
+    $smarty->assign("LBL_SWITCH_ON", htmlspecialchars(_tr("Switch on"), ENT_QUOTES, 'UTF-8'));
+    $smarty->assign("LBL_SWITCH_OFF", htmlspecialchars(_tr("Switch off"), ENT_QUOTES, 'UTF-8'));
     $smarty->assign("value_beta_channel", ($value_beta_channel=='enabled')?1:0);
 
     $htmlForm = $oForm->fetchForm("$local_templates_dir/form.tpl",_tr("Beta Channel"), $_POST);

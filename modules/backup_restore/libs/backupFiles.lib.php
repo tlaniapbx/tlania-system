@@ -106,6 +106,9 @@ function backup_restore_is_managed_name($sName)
  */
 function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
 {
+    // La extensión .tar se acepta sin distinguir mayúsculas, como en el navegador (RESPALDO.TAR):
+    // se pasa a minúsculas antes del saneamiento y la validación, que no cambian.
+    if (is_string($sClientName)) $sClientName = preg_replace('/\.tar$/iD', '.tar', $sClientName);
     $sName = backup_restore_sanitize_upload_name($sClientName);
     if ($sName === FALSE) return FALSE;
     if (backup_restore_is_managed_name($sName)) return $sName;
@@ -126,6 +129,29 @@ function backup_restore_resolve($sDir, $sName)
     if (is_link($sPath) || !is_file($sPath)) return FALSE;
     $sReal = realpath($sPath);
     return ($sReal !== FALSE && dirname($sReal) === $sRealDir) ? $sReal : FALSE;
+}
+
+/**
+ * Elimina los respaldos $names del directorio $sDir. Acepta cualquier nombre de respaldo seguro
+ * (backup_restore_is_valid_name), con o sin fecha, para que se pueda eliminar todo lo que lista la página.
+ * Devuelve 'none' sin selección, 'invalid' (sin borrar nada) cuando algún nombre no es seguro, 'error' cuando
+ * un archivo no se pudo eliminar o es un enlace simbólico (que no se sigue ni se borra) y 'ok' en otro caso;
+ * un nombre que ya no existe no es un error.
+ */
+function backup_restore_delete_files($sDir, array $names)
+{
+    if (count($names) <= 0) return 'none';
+    foreach ($names as $sName) {
+        if (!backup_restore_is_valid_name($sName)) return 'invalid';
+    }
+    $sResult = 'ok';
+    foreach ($names as $sName) {
+        $sPath = $sDir.'/'.$sName;
+        if (!file_exists($sPath) && !is_link($sPath)) continue;
+        $sReal = backup_restore_resolve($sDir, $sName);
+        if ($sReal === FALSE || !unlink($sReal)) $sResult = 'error';
+    }
+    return $sResult;
 }
 
 /**

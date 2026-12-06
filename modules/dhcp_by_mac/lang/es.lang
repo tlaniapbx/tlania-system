@@ -29,7 +29,7 @@ $arrLangModule=array(
 
 "Hostname" => "Nombre de host",
 "Assign IP Address" => "Asignar dirección IP",
-"View edit" => "View edit",
+"View edit" => "Ver y editar",
 
 "Are you sure you wish to delete the DHCP configuration." => "¿Está usted seguro de borrar la configuración DHCP?",
 "The name of hostname is duplicated please changes to another name" => "El nombre del host está duplicado. Por favor cambie por otro nombre.",

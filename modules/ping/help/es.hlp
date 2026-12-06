@@ -6,7 +6,10 @@
 <body>
 <h1>{$node_name}</h1>
 
-<p>La opción "Ping & Traceroute" del menú "Network" permite ejecutar estos comandos de red desde la interfaz web de Tlania.</p>
+<p>La opción "Ping y Tracepath" del menú "Sistema" → "Red" le permite comprobar desde la interfaz web de Tlania si el servidor llega a otro equipo de la red o de Internet.</p>
+<p><b>Ping:</b> escriba un nombre de host o una dirección IP en el primer campo y haga clic en "Ping". Tlania envía algunos paquetes de prueba y muestra si hubo respuesta y cuánto tardó.</p>
+<p><b>Tracepath:</b> escriba un nombre de host o una dirección IP en el segundo campo y haga clic en "Trazar". Tlania muestra la ruta que siguen los paquetes, salto por salto, hasta el destino.</p>
+<p>El resultado aparece debajo, en la sección "Resultados".</p>
 
 </body>
 </html>

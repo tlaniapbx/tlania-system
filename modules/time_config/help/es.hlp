@@ -7,8 +7,8 @@
 
 <h1>{$node_name}</h1>
 
-<p>La opción "Fecha/Hora" del menú "Preferencias"en Tlania permite configurar la hora, la fecha y la zona horaria del servidor.</p>
-<p>Para modificar esta información haga click en el botón "Aplicar Cambios".</p>
+<p>La opción "Fecha/Hora" del menú "Sistema" → "Preferencias" le permite configurar la fecha, la hora y la zona horaria del servidor Tlania.</p>
+<p>Indique la nueva fecha, la nueva hora o la nueva zona horaria y haga clic en el botón "Aplicar cambios". Tlania le pide que confirme, porque el cambio de fecha y hora puede afectar procesos importantes del sistema.</p>
 <p>Cambiar solo la zona horaria mantiene la sincronización automática de la hora (NTP). Fijar la fecha u hora a mano desactiva la sincronización NTP para que el reloj conserve el valor ingresado; ejecute <code>timedatectl set-ntp true</code> para reactivarla.</p>
 <br />
 <div class="hlp_figures"><img src="../modules/{$node_id}/images/es_hlp_preferences_date_time.png" border="0" />

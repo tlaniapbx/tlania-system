@@ -34,9 +34,9 @@ Depends: ${misc:Depends},
          tlania-config-helpers (>= 5.0.0.10),
          tlania-framework (>= 5.0.0.34)
 Recommends: cyrus-imapd,
+            libphp-simplepie,
             postfix,
             tlania-email-admin
-Suggests: libphp-simplepie
 Description: system module of the Tlania web interface
  Adds the System menu to the Tlania web interface: dashboard and its
  applets, network parameters (NetworkManager), DHCP server (Kea DHCPv4),
