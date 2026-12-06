@@ -30,6 +30,9 @@
  *    a una función que el volcado no trae detenía la restauración. Ahora las vistas pasan a CURRENT_USER con
  *    SQL SECURITY INVOKER, se cargan después del resto del volcado y una vista que no se puede crear es un
  *    aviso con su nombre («WARN: … view BASE.VISTA was not created: …»); la restauración sigue.
+ *  - SIS-038: el respaldo de Tlania volcaba el esquema sin --routines: las funciones y procedimientos propios
+ *    no se respaldaban y las vistas que dependen de ellos no se restauraban. Ahora el volcado del esquema
+ *    incluye las rutinas (el de los datos no) y la restauración las recrea con la cuenta temporal.
  *
  * Requiere mariadbd, mariadb-install-db, el cliente mariadb y pdo_mysql (de lo contrario SKIP). El servidor
  * es privado (socket en un directorio temporal, sin red); setsid y runuser son stubs que ejecutan el
@@ -164,9 +167,11 @@ $stubDir = "$SCRATCH/stubs";
 mkdir($stubDir);
 file_put_contents("$stubDir/setsid", "#!/bin/bash\n[ \"\$1\" = -w ] && shift\nexec \"\$@\"\n");
 file_put_contents("$stubDir/runuser", "#!/bin/bash\nwhile [ \$# -gt 0 ] && [ \"\$1\" != -- ]; do shift; done\nshift\nexec \"\$@\"\n");
-// --defaults-extra-file debe ser la primera opción del cliente
+// --defaults-extra-file debe ser la primera opción del cliente; mysqldump registra su argv
+$DUMPLOG = "$SCRATCH/mysqldump.argv";
 foreach (array('mysql' => $CLI, 'mysqldump' => $DUMP) as $name => $real) {
-    file_put_contents("$stubDir/$name", "#!/bin/bash\ncase \"\$1\" in --defaults-extra-file=*) f=\$1; shift; exec "
+    file_put_contents("$stubDir/$name", "#!/bin/bash\n"
+        .($name == 'mysqldump' ? "printf '%s\\n' \"\$*\" >> ".escapeshellarg($DUMPLOG)."\n" : '')."case \"\$1\" in --defaults-extra-file=*) f=\$1; shift; exec "
         .escapeshellarg($real)." \"\$f\" --socket=".escapeshellarg($SOCK)." \"\$@\";; esac\nexec "
         .escapeshellarg($real).' --socket='.escapeshellarg($SOCK)." \"\$@\"\n");
 }
@@ -272,6 +277,46 @@ check(preg_match('/^WARN: test\/vw: view vw\.v_missing was not created: .*NO_SUC
 check(q('SELECT COUNT(*) FROM vw.calls')[0][0] == 2,
     'SIS-037: the rows after the dump footer are loaded (the footer stays outside the views)');
 check(restore_accounts_left() === 0, 'SIS-037: the temporary restore account is dropped');
+
+/* ==== SIS-038: el respaldo incluye las rutinas y la restauración las recrea ============================ */
+print "# SIS-038 backup with routines\n";
+$root->exec("DROP DATABASE IF EXISTS bk; CREATE DATABASE bk");
+$root->exec("CREATE TABLE bk.calls (id int PRIMARY KEY, d date)");
+$root->exec("INSERT INTO bk.calls VALUES (1, '2026-12-06'), (2, '2026-11-20')");
+$root->exec("CREATE DEFINER=`root`@`localhost` FUNCTION bk.FIRST_DAY(d date) RETURNS date DETERMINISTIC"
+    ." RETURN DATE_SUB(d, INTERVAL DAYOFMONTH(d) - 1 DAY)");
+$root->exec("CREATE DEFINER=`root`@`localhost` VIEW bk.v_first AS SELECT bk.FIRST_DAY(d) AS f FROM bk.calls");
+$BK = "$SCRATCH/bk";
+mkdir($BK, 0700);
+@unlink($DUMPLOG);
+$GLOBALS['mysqlSchemata'] = array('bk');
+$c = array('type' => 'mysqldb', 'database' => 'bk');
+list($r, $o) = quiet(function () use (&$c, $BK) { return backupComponent_mysqldb('test/bk', $c, $BK); });
+$argv = file_exists($DUMPLOG) ? file($DUMPLOG, FILE_IGNORE_NEW_LINES) : array();
+$schemaCalls = preg_grep('/(^| )--no-data( |$)/', $argv);
+$dataCalls = preg_grep('/(^| )-t( |$)/', $argv);
+check($r === TRUE && count($schemaCalls) == 1 && count($dataCalls) == 1, 'backupComponent_mysqldb dumps the schema and the data');
+$bRoutines = (count(preg_grep('/(^| )--routines( |$)/', $schemaCalls)) == 1);
+check($bRoutines, 'SIS-038: the schema dump includes the routines (--routines)'
+    .($bRoutines ? '' : ' ('.json_encode(array_values($schemaCalls)).')'));
+check(count(preg_grep('/--routines/', $dataCalls)) == 0, 'the data dump does not repeat the routines');
+$sql = (string)@file_get_contents("$BK/bk.sql");
+check(preg_match('/FUNCTION `FIRST_DAY`/', $sql) === 1, 'SIS-038: the backup file holds the function');
+
+$root->exec('DROP DATABASE bk; CREATE DATABASE bk');
+$p = proc_open(array(PHP_BINARY, __FILE__, '--restore-child', 'bk', $BK),
+    array(0 => array('file', '/dev/null', 'r'), 1 => array('file', '/dev/null', 'w'), 2 => array('pipe', 'w')), $pipes);
+$err = stream_get_contents($pipes[2]);
+fclose($pipes[2]);
+$rc = proc_close($p);
+check($rc === 0, 'SIS-038: the backup restores'.($rc === 0 ? '' : ' ('.trim($err).')'));
+check(q("SELECT bk.FIRST_DAY('2026-12-06')")[0][0] === '2026-12-01'
+    && q("SELECT SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'bk' AND ROUTINE_NAME = 'FIRST_DAY'") === array(array('INVOKER')),
+    'SIS-038: the restore recreates the function as the restore account (SQL SECURITY INVOKER)');
+check(q('SELECT f FROM bk.v_first ORDER BY f') === array(array('2026-11-01'), array('2026-12-01')),
+    'SIS-038: the view that depends on the function is restored and answers');
+check(strpos($err, 'v_first was not created') === FALSE && restore_accounts_left() === 0,
+    'SIS-038: no view warning and the temporary restore account is dropped');
 
 print $failures ? "FAILED: $failures check(s)\n" : "OK\n";
 exit($failures ? 1 : 0);

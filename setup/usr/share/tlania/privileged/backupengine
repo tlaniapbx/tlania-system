@@ -2443,10 +2443,10 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     /* Debido a limitaciones de memoria, el esquema de la base de datos se guardará en caché en memoria
      * pero los datos en sí se escribirán en un archivo temporal. */
 
-    // Esquema
+    // Esquema, con las funciones y procedimientos de la base (las vistas que los usan dependen de ellos)
     $output = NULL;
     $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
-        $backupComponent['database'], '--no-data'), $output);
+        $backupComponent['database'], '--no-data', '--routines'), $output);
     if ($retval != 0) {
         fprintf(STDERR, "ERR: $sLevelTag: failed to dump schema for database ".$backupComponent['database']."\n");
         return FALSE;
