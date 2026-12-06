@@ -65,6 +65,7 @@ $arrLangModule=array(
 "tFTP"=>"tFTP",
 "Email Acccounts"=>"Email Acccounts",
 "Choose an option to backup"=>"Choose an option to backup",
+"Another backup is already running. Wait for it to finish and try again."=>"Another backup is already running. Wait for it to finish and try again.",
 "Could not generate backup file"=>"Could not generate backup file",
 "Backup Complete!"=>"Backup Complete!",
 "Choose an option to restore"=>"Choose an option to restore",

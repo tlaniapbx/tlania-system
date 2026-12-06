@@ -521,6 +521,9 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     $output = explode("\n", rtrim($sOutput, "\n"));
     if ($retval == 0) {
         $smarty->assign('ERROR_MSG', _tr('Backup Complete!').': '.$sArchivoBackup);
+    } elseif (in_array('ERR: a backup is already running', $output, TRUE)) {
+        // R-29: backupengine rechaza un segundo respaldo mientras otro está en curso
+        $smarty->assign('ERROR_MSG', _tr('Another backup is already running. Wait for it to finish and try again.'));
     } else {
         $sMensaje = _tr('Could not generate backup file').': '.$sArchivoBackup.'<br/>'.
             _tr('Output follows: ').'<br/><br/>'.
