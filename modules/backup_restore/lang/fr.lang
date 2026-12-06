@@ -138,7 +138,6 @@ $arrLangModule=array(
 "tlania-sugarcrm-addon" => "SugarCRM",
 "Package not installed" => "Non installé",
 "Version" => "Version",
-"Progress" => "Progress",
 "Please verify if the mysql password is the correct in /etc/tlania.conf (mysqlrootpwd)" => "Veuillez vérifier si le mot de passe mysql est valide dans /etc/tlania.conf (mysqlrootpwd)",
 );
 ?>

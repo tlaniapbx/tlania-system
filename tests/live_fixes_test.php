@@ -23,7 +23,7 @@
 /*
  * Pruebas de regresión de los fallos de la ejecución en vivo de EL10: backups subidos
  * restaurables y eliminables desde la
- * GUI, configuración de backup_restore cargada por restore.php, backup automático
+ * GUI, configuración de backup_restore cargada sin el framework, backup automático
  * desactivado sin dejar un archivo cron vacío, componentes opcionales (DAHDI,
  * faxes, tftpboot, FOP, spool IMAP) omitidos al respaldar y restaurar, y el
  * árbol de trabajo de la restauración eliminado en todas las rutas de salida.
@@ -145,13 +145,7 @@ check(strpos($indexSrc, "backup_restore_upload_target_name(\$_FILES['upload_back
     'upload handler stores the file under the generated name');
 check(strpos($indexSrc, 'backup_restore_delete_files($dir_backup, $archivos_borrar)') !== FALSE,
     'delete handler uses the shared delete helper (safe names, no symlinks; tests/backup_upload_delete_test.php)');
-check(strpos($indexSrc, '$_SERVER[\'HTTP_HOST\']."/modules/backup_restore/restore.php') === FALSE
-    && strpos($indexSrc, '"/modules/backup_restore/restore.php?filename=".rawurlencode($filename)') !== FALSE,
-    'migration iframe URL is relative and URL-encodes the backup name');
-check(strpos(file_get_contents("$BR/themes/default/migration.tpl"), "src=\"{\$frame_url|escape:'html'}\"") !== FALSE,
-    'migration iframe src attribute is quoted and HTML-escaped');
-
-// restore.php incluye la configuración sin el $arrConf del framework
+// la configuración se puede incluir sin el $arrConf del framework
 $cfgCheck = "$SCRATCH/cfgcheck.php";
 file_put_contents($cfgCheck, "<?php\nerror_reporting(E_ALL);\ninclude ".var_export("$BR/configs/default.conf.php", TRUE).";\n"
     ."echo \$arrConfModule['dsn_conn_database'];\n");

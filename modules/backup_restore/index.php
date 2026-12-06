@@ -79,9 +79,6 @@ function _moduleContent(&$smarty, $module_name)
         case 'submit_restore': //BOTON DE RESTAURAR, lleva a la ventana de seleccion para restaurar
             $content = restore_form($smarty, $local_templates_dir, $dir_backup, $module_name);
             break;
-        case 'submit_migrate': //BOTON DE MIGRACION desde Elastix o Systemas antiguos
-            $content = migrate_form($smarty, $local_templates_dir, $dir_backup, $module_name);
-            break;
         case 'submit_decrypt': //BOTON DE Decrypt
             $content = decrypt_form($smarty, $local_templates_dir, $dir_backup, $module_name);
             break;
@@ -166,56 +163,17 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
 
     $arrData = null;
 
-    $core_dir=dirname(__FILE__)."/../../admin/modules/core/module.xml";
-    $xml = is_readable($core_dir) ? @simplexml_load_file($core_dir) : FALSE;
-    $tlaniaPBX_current_version = ($xml !== FALSE) ? (string)$xml->version : '';
-    $partes = explode(".",$tlaniaPBX_current_version);
-    $tlaniaPBX_current_version = implode(".",array_slice($partes,0,2));
-
     if(is_array($nombre_archivos) && $total>0){
         foreach($nombre_archivos as $key => $nombre_archivo) {
 
-            // Control para saber si es un sistema Elastix antiguo por migrar, o un sistema Tlania nuevo por restaurar
-            $versions    = '';
-            $manifest    = '';
-            $migrate     = 0;
-            $migratefpbx = 0;
-            $migrateold  = 0;
-            $decrypt=0;
+            // Respaldo de Tlania por restaurar; los demás (Issabel 5, Issabel 4, Elastix...) solo muestran un aviso
+            $sKind = 'restore';
+            $decrypt = FALSE;
 
             $dirarchi = backup_restore_resolve($dir_backup, $nombre_archivo);
             if($dirarchi !== FALSE) {
-
-                $versions = backup_restore_tar_member($dirarchi, 'backup/versions.xml');
-                $manifest = backup_restore_tar_member($dirarchi, './manifest');
-
-                if(preg_match("/freepbx/",$versions)) {
-                    $migrate=1;
-                } elseif (preg_match("/pbx_framework_version/",$manifest)) {
-                    $migratefpbx=1;
-                } else {
-                    $migrate=0;
-                }
-                if(preg_match("/\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}.*.aes256/",$nombre_archivo)){
-                    $decrypt=1;
-                }
-
-                // Obtener la versión de tlaniaPBX del backup
-                $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
-                if ($xml !== FALSE && isset($xml->program)) {
-                    $tlaniaPBX_backup_version = '';
-                    foreach ($xml->program as $program) {
-                        if ((string)$program['id'] == 'tlaniapbx') {
-                            $tlaniaPBX_backup_version = (string)$program['ver'];
-                        }
-                    }
-                    $partes = explode(".",$tlaniaPBX_backup_version);
-                    $tlaniaPBX_backup_version = implode(".",array_slice($partes,0,2));
-                    if(version_compare($tlaniaPBX_backup_version,$tlaniaPBX_current_version,'!=')) {
-                        $migrateold = 1;
-                    }
-                }
-
+                $sKind = backup_restore_file_kind($dirarchi);
+                $decrypt = (preg_match("/\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}.*.aes256/",$nombre_archivo) === 1);
             }
             
             $nombre_html = htmlspecialchars($nombre_archivo, ENT_QUOTES, 'UTF-8');
@@ -246,17 +204,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
             }
 
             $arrTmp[2] = $fecha;
-            if($migrate==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Elastix')."' class='button' />";
-            } elseif($migratefpbx==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from FreePBX')."' class='button' />";
-            } elseif($migrateold==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Issabel 4')."' class='button' />";
-            } elseif($decrypt==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_decrypt[".$nombre_html."]' value='"._tr('Decrypt')."' class='button' />";
-            } else {
-                $arrTmp[3] = "<input type='submit' name='submit_restore[".$nombre_html."]' value='"._tr('Restore')."' class='button' />";
-            }
+            $arrTmp[3] = backup_restore_list_action($nombre_html, $sKind, $decrypt);
             $arrData[] = $arrTmp;
         }
     }
@@ -428,25 +376,6 @@ function backup_form($smarty, $local_templates_dir, $module_name)
     return form_general($smarty, $local_templates_dir, $arrBackupOptions, $module_name);
 }
 
-function migrate_form($smarty, $local_templates_dir, $path_backup, $module_name)
-{
-    $smarty->assign("module", $module_name);
-    $filename = isset($_REQUEST['filename']) ? (string)$_REQUEST['filename'] : '';
-    if(isset($_POST["submit_migrate"]) && is_array($_POST["submit_migrate"])) {
-        $arr = array_keys($_POST["submit_migrate"]);
-        $filename = (string)$arr[0];
-    }
-    if (backup_restore_resolve($path_backup, $filename) === FALSE) {
-        Header("Location: ?menu=$module_name");
-        return NULL;
-    }
-    // URL relativa del mismo origen (sin cabecera Host), nombre codificado como URL; la
-    // plantilla escapa como HTML el atributo
-    $frame_url = "/modules/backup_restore/restore.php?filename=".rawurlencode($filename);
-    $smarty->assign("frame_url", $frame_url);
-    return $smarty->fetch("$local_templates_dir/migration.tpl");
-}
-
 function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     global $arrConf;
@@ -457,9 +386,6 @@ function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
         $arr = array_keys($_POST["submit_decrypt"]);
         $filename = $arr[0];
     }
-//    $frame_url=$_SERVER['REQUEST_SCHEME']."://".$_SERVER['HTTP_HOST']."/modules/backup_restore/decrypt.php?filename=".$filename;
-//    $smarty->assign("frame_url", $frame_url);
-//    return $smarty->fetch("$local_templates_dir/migration.tpl");
     $backup_dir = $arrConf['dir'];
     $smarty->assign("BACKUP_FILE", $filename);
     $smarty->assign("PASSPHRASE", _tr("Passphrase"));
@@ -521,6 +447,12 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
     $archivo_post = basename($archivo_post);
 
     if (!backup_restore_is_restorable_name($archivo_post)) {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    // solo respaldos de Tlania (R-27): un respaldo ajeno vuelve a la lista, que muestra el aviso
+    $sReal = backup_restore_resolve($path_backup, $archivo_post);
+    if ($sReal !== FALSE && backup_restore_file_kind($sReal) !== 'restore') {
         Header("Location: ?menu=$module_name");
         return NULL;
     }
@@ -1054,7 +986,6 @@ function getAction()
     else if (isset($_POST["backup"])) return "backup";
     else if (isset($_POST["uploadbk"])) return "uploadbk";
     else if (isset($_POST["submit_restore"])) return "submit_restore";
-    else if (isset($_POST["submit_migrate"])) return "submit_migrate";
     else if (isset($_POST["submit_decrypt"])) return "submit_decrypt";
     else if (isset($_POST["dodecrypt"])) return "submit_decrypt";
     else if (isset($_POST["process"]) && $_POST["option_url"]=="backup")  return  "process_backup";

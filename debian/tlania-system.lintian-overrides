@@ -2,12 +2,7 @@
 # cada módulo vive en /var/www/html/modules y las bibliotecas compartidas en /var/www/html/libs,
 # de donde las carga el framework.
 dir-or-file-in-var-www [var/www/*]
-# Herramientas de administración heredadas de la distribución anterior y documentadas con estos nombres (README.md,
-# guías de migración): tlania_migration.sh y tlania_migration_fpbx.sh migran un respaldo de las distribuciones PBX
-# anteriores o de FreePBX; switch_wanpipe_media cambia las tarjetas Sangoma wanpipe entre T1 y E1.
-# Renombrarlas rompería los comandos documentados; las páginas de manual están pendientes (reportado).
+# Herramienta de administración heredada de la distribución anterior y documentada con este nombre:
+# switch_wanpipe_media cambia las tarjetas Sangoma wanpipe entre T1 y E1.
+# Renombrarla rompería el comando documentado; la página de manual está pendiente (reportado).
 no-manual-page [usr/sbin/switch_wanpipe_media]
-no-manual-page [usr/sbin/tlania_migration.sh]
-no-manual-page [usr/sbin/tlania_migration_fpbx.sh]
-script-with-language-extension [usr/sbin/tlania_migration.sh]
-script-with-language-extension [usr/sbin/tlania_migration_fpbx.sh]

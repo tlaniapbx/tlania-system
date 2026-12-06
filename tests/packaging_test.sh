@@ -100,6 +100,9 @@ for h in "$top"/setup/usr/sbin/*; do
     n=$(basename "$h")
     check "/usr/sbin/$n 0755" '[ "$(mode /usr/sbin/$n)" = -rwxr-xr-x ]'
 done
+# R-27: esta versión no migra desde Issabel 4, Elastix ni FreePBX; la migración de la GUI ya no se instala
+check "the old migration helper and scripts are not shipped" \
+    '! awk "{print \$3}" "$T/list" | grep -qE "^/(usr/share/tlania/privileged/migration|usr/sbin/tlania_migration(_fpbx)?\.sh|var/www/html/modules/backup_restore/(restore\.php|themes/default/migration\.tpl))$"'
 check "automatic_backup.php is not shipped (cron runs the root-owned backupengine)" '! awk "{print \$3}" "$T/list" | grep -q automatic_backup.php'
 check "/var/lib/tlania/backupengine shipped as a directory" 'has /var/lib/tlania/backupengine/'
 check "nothing under /var/www/backup or /etc/dahdi in the archive" '! awk "{print \$3}" "$T/list" | grep -qE "^/(var/www/backup|etc/dahdi)/"'
@@ -357,11 +360,5 @@ check "time_config: no strftime" '! grep -q strftime "$MOD/time_config/index.php
 check "currency: no SQL built from the request" \
     '! grep -Eq "values\('"'"'currency'"'"','"'"'\\\$curr'"'"'\)|value='"'"'\\\$curr'"'"'" "$MOD/currency/libs/paloSantoCurrency.class.php"'
 check "ping: es.lang translates Invalid host" 'grep -q "\"Invalid host\"=> \"Host inválido\"" "$MOD/ping/lang/es.lang"'
-# los scripts de migración leen mysqlrootpwd con espacios alrededor de "=" (tlania.conf editado a mano)
-for m in tlania_migration.sh tlania_migration_fpbx.sh; do
-    expr=$(grep -o "s/^\[\[:space:\]\]\*mysqlrootpwd[^']*//p" "$top/setup/usr/sbin/$m" | head -1)
-    check "$m: mysqlrootpwd read with optional spaces around =" \
-        '[ "$(printf "mysqlrootpwd = s3 cr3t\n" | sed -n "$expr")" = "s3 cr3t" ]'
-done
 check "menu.xml: well-formed" 'php -r "exit(simplexml_load_file(\$argv[1]) === false ? 1 : 0);" "$top/menu.xml"'
 finish
