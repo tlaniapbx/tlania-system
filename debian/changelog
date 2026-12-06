@@ -1,3 +1,12 @@
+tlania-system (5.0.0.49) trixie; urgency=medium
+
+  * Backup/Restore: an Issabel 5 backup is offered with Import. The backup is
+    analyzed first (tlania-import --dry-run) and imported only after a good
+    analysis, both through the new root helper tlaniaimport as the transient
+    unit tlania-import-web. Tlania backups are restored as before.
+
+ -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 06 Dec 2026 16:27:49 -0600
+
 tlania-system (5.0.0.48) trixie; urgency=medium
 
   * Include the web interface repairs found in the alpha.4 test pass (see the

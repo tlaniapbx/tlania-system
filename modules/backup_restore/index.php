@@ -91,6 +91,15 @@ function _moduleContent(&$smarty, $module_name)
         case 'restore_status':
             $content = restore_status();
             break;
+        case 'submit_import': // botón «Importar» de un respaldo de Issabel 5: primero el análisis
+            $content = import_form($smarty, $local_templates_dir, $dir_backup, $module_name);
+            break;
+        case 'process_import':
+            $content = process_import($smarty, $local_templates_dir, $dir_backup, $module_name);
+            break;
+        case 'import_status':
+            $content = import_status();
+            break;
         case 'download_file':
             $content = downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup);
             break;
@@ -609,6 +618,110 @@ function restore_status()
     return json_encode(array('state' => $status['state'], 'message' => $sMessage));
 }
 
+/* Importación de un respaldo de Issabel 5 (T16). El botón «Importar» de la lista inicia el análisis
+ * (tlania-import --dry-run, no cambia nada) y muestra su informe; la importación se ofrece solo cuando el análisis
+ * del mismo archivo terminó bien. Ambos corren desacoplados (unidad tlania-import-web); la página consulta
+ * import_status. */
+function import_page($smarty, $local_templates_dir, $module_name, $sBackupFile, $sMessage)
+{
+    $smarty->assign('title', _tr('Import Issabel 5 backup').': '.$sBackupFile);
+    $smarty->assign('BACKUP_FILE', htmlspecialchars($sBackupFile, ENT_QUOTES, 'UTF-8'));
+    $smarty->assign('IMPORT_MESSAGE', $sMessage);
+    $smarty->assign('STATUS_URL', '?menu='.rawurlencode($module_name).'&action=import_status&rawmode=yes');
+    $smarty->assign('LOST_MESSAGE', _tr('The import status could not be read: the session may have expired or the server is unavailable. Reload the page.'));
+    $smarty->assign('INTRO', _tr('The backup is analyzed first and nothing is changed until you press Import now. The import replaces the configuration, extensions, trunks, voicemail, recordings and call records of this system with those of the backup; Asterisk is stopped while it runs.'));
+    $smarty->assign('LBL_KEEP_ADMIN', _tr('Keep the admin password of this system'));
+    $smarty->assign('LBL_IMPORT_NOW', _tr('Import now'));
+    $smarty->assign('LBL_CONFIRM', _tr('Import this backup now? The configuration of this system will be replaced.'));
+    $smarty->assign('LBL_REPORT', _tr('Report'));
+    $smarty->assign('BACK', _tr('Back'));
+    $smarty->assign('module_name', htmlspecialchars($module_name, ENT_QUOTES, 'UTF-8'));
+    return $smarty->fetch("$local_templates_dir/import.tpl");
+}
+
+// mensaje de un inicio rechazado por el auxiliar o por la comprobación previa (escapado)
+function import_start_message($sOutput)
+{
+    $lines = explode("\n", rtrim((string)$sOutput, "\n"));
+    $has = function ($sPrefix) use ($lines) {
+        foreach ($lines as $s) if (strncmp($s, $sPrefix, strlen($sPrefix)) == 0) return TRUE;
+        return FALSE;
+    };
+    if ($has('ERR: an import is already')) return _tr('An import is already running');
+    if ($has('ERR: a restore is running')) return _tr('A restore is running. Wait for it to finish and try again.');
+    if ($has('ERR: a backup is running')) return _tr('A backup is running. Wait for it to finish and try again.');
+    return _tr('Could not start the import').'<br/>'.implode("<br/>\n", array_map(function ($s) {
+        return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }, $lines));
+}
+
+function import_form($smarty, $local_templates_dir, $path_backup, $module_name)
+{
+    $arr = (isset($_POST['submit_import']) && is_array($_POST['submit_import'])) ? array_keys($_POST['submit_import']) : array();
+    $sFile = count($arr) ? basename((string)$arr[0]) : '';
+    $sReal = backup_restore_is_valid_name($sFile) ? backup_restore_resolve($path_backup, $sFile) : FALSE;
+    if ($sReal === FALSE || backup_restore_file_kind($sReal) !== 'import') {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    $sOutput = '';
+    $ret = backup_restore_start_import($sFile, $path_backup, 'analyze', FALSE, $sOutput);
+    return import_page($smarty, $local_templates_dir, $module_name, $sFile,
+        ($ret == 0) ? _tr('Analysis in progress. It may take several minutes for a large backup.') : import_start_message($sOutput));
+}
+
+function process_import($smarty, $local_templates_dir, $path_backup, $module_name)
+{
+    $sFile = isset($_POST['backup_file']) ? basename((string)$_POST['backup_file']) : '';
+    $sReal = backup_restore_is_valid_name($sFile) ? backup_restore_resolve($path_backup, $sFile) : FALSE;
+    if ($sReal === FALSE || backup_restore_file_kind($sReal) !== 'import') {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    // la importación solo sigue a un análisis correcto de este mismo archivo
+    if (!backup_restore_import_ready(backup_restore_import_status(), $sFile)) {
+        return import_page($smarty, $local_templates_dir, $module_name, $sFile, _tr('Analyze the backup before importing it'));
+    }
+    $sOutput = '';
+    $ret = backup_restore_start_import($sFile, $path_backup, 'import', !empty($_POST['keep_admin_password']), $sOutput);
+    return import_page($smarty, $local_templates_dir, $module_name, $sFile,
+        ($ret == 0) ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.') : import_start_message($sOutput));
+}
+
+/* Estado JSON de la última importación para el sondeo de import.tpl: estado, modo, archivo, mensaje, informe
+ * (escapado) y ready (el análisis de ese archivo terminó bien: se ofrece «Importar ahora») */
+function import_status()
+{
+    $st = backup_restore_import_status();
+    $sMode = $st['mode'];
+    switch ($st['state']) {
+    case 'running':
+        $sMessage = ($sMode === 'import')
+            ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.')
+            : _tr('Analysis in progress. It may take several minutes for a large backup.');
+        break;
+    case 'ok':
+        $sMessage = ($sMode === 'import')
+            ? _tr('Import finished. Review the report below; the report and the restore point are in /var/lib/tlania/import.')
+            : _tr('Analysis finished: every precondition is met. Review the report below (what is imported, adapted or not imported) and then press Import now.');
+        break;
+    case 'failed':
+        $sMessage = ($sMode === 'import')
+            ? _tr('The import failed: see the report below. Press Import now again to continue from the failed step, or undo it with tlania-import --rollback.')
+            : _tr('The analysis refused the backup: see the report below. Nothing was changed.');
+        break;
+    case 'none':
+        $sMessage = _tr('No import has been started');
+        break;
+    default:
+        $sMessage = _tr('Could not read the import status');
+        break;
+    }
+    if (!headers_sent()) header('Content-Type: application/json');
+    return json_encode(array('state' => $st['state'], 'mode' => $sMode, 'file' => $st['file'], 'message' => $sMessage,
+        'output' => htmlspecialchars($st['output'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+        'ready' => backup_restore_import_ready($st, $st['file'])));
+}
+
 function Array_Options($disabled="")
 {
     $arrBackupOptions = array(
@@ -996,6 +1109,8 @@ function getAction()
     else if (isset($_POST["uploadbk"])) return "uploadbk";
     else if (isset($_POST["submit_restore"])) return "submit_restore";
     else if (isset($_POST["submit_decrypt"])) return "submit_decrypt";
+    else if (isset($_POST["submit_import"]) && is_array($_POST["submit_import"])) return "submit_import";
+    else if (isset($_POST["process_import"])) return "process_import";
     else if (isset($_POST["dodecrypt"])) return "submit_decrypt";
     else if (isset($_POST["process"]) && $_POST["option_url"]=="backup")  return  "process_backup";
     else if (isset($_POST["process"]) && $_POST["option_url"]=="restore") return  "process_restore";
@@ -1004,6 +1119,7 @@ function getAction()
     else if (isset($_POST["upload"])) return "upload";
     else if (getParameter("action")=="download_file") return "download_file";
     else if (getParameter("action")=="restore_status") return "restore_status";
+    else if (getParameter("action")=="import_status") return "import_status";
     else if (isset($_POST["ftp_backup"])) return "ftp_backup";
     else if (isset($_POST["save_new_FTP"])) return "save_new_FTP";
     else if (isset($_POST["view_form_FTP"])) return "view_form_FTP";
