@@ -2611,6 +2611,24 @@ function be_backup_lock_try()
     return $hLock;
 }
 
+/* Importación (tlania-import, desde la consola o la unidad tlania-import-web): mientras importa o revierte tiene
+ * tlania-import.lock exclusivo y el cerrojo de respaldo; un análisis (--dry-run) tiene tlania-import.lock compartido.
+ * Mismo directorio y mecanismo que el cerrojo de respaldo. TRUE si una importación o reversión está en curso o
+ * arrancando (no se puede tomar el cerrojo compartido); un análisis no cuenta. */
+function be_import_running()
+{
+    global $BE_SECRET_BASE;
+
+    $sLock = $BE_SECRET_BASE.'/tlania-import.lock';
+    $hLock = be_open_private_file($sLock);
+    if ($hLock === FALSE) {
+        error_exit("FATAL: failed to open $sLock\n");
+    }
+    $bRunning = !flock($hLock, LOCK_SH | LOCK_NB);
+    fclose($hLock);
+    return $bRunning;
+}
+
 /* Respaldo y restauración se excluyen: con el cerrojo ya tomado se rechaza el respaldo si la unidad
  * tlania-restore está activa. action_detachRestore() tiene el cerrojo de respaldo mientras arranca
  * la unidad, así que no queda una ventana en la que ambos pasen la comprobación. */
@@ -2622,10 +2640,15 @@ function be_backup_take_lock()
     if (is_resource($be_backup_lock_handle)) return;
     $hLock = be_backup_lock_try();
     if ($hLock === FALSE) {
-        error_exit("ERR: a backup is already running\n");
+        // una importación en curso también tiene el cerrojo de respaldo
+        error_exit(be_import_running() ? "ERR: an import is running\n" : "ERR: a backup is already running\n");
     }
     if (be_restore_unit_active()) {
         error_exit("ERR: a restore is running\n");
+    }
+    // una importación que arranca tiene tlania-import.lock antes que el cerrojo de respaldo
+    if (be_import_running()) {
+        error_exit("ERR: an import is running\n");
     }
     $be_backup_lock_handle = $hLock;
 }
@@ -2675,7 +2698,11 @@ function action_detachRestore($opt)
     // un respaldo en curso tiene el cerrojo de respaldo; se conserva hasta que la unidad arrancó
     $hBackupLock = be_backup_lock_try();
     if ($hBackupLock === FALSE) {
-        error_exit("ERR: a backup is running\n");
+        error_exit(be_import_running() ? "ERR: an import is running\n" : "ERR: a backup is running\n");
+    }
+    // una importación que arranca tiene tlania-import.lock antes que el cerrojo de respaldo
+    if (be_import_running()) {
+        error_exit("ERR: an import is running\n");
     }
 
     // registro truncado y solo de root antes de arrancar la unidad (systemd lo abre en modo append)

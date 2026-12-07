@@ -23,7 +23,19 @@
 <h2>Restaurar un respaldo</h2>
 
 <p>En el listado de respaldos <i>(Figura 1)</i> haga clic en el botón "Restaurar" que está a la derecha del respaldo. Marque lo que desea restaurar, igual que al crear un respaldo <i>(Figura 2)</i>, y haga clic en "Procesar". Si las versiones de los programas del respaldo no coinciden con las del servidor, Tlania le muestra una advertencia antes de continuar. La restauración puede tardar varios minutos; la página muestra el resultado cuando termina.</p>
-<p>Si el respaldo proviene de otro sistema, en lugar de "Restaurar" verá un botón "Migrar desde ..." con el nombre del sistema de origen (por ejemplo, "Migrar desde FreePBX"), que convierte la configuración al formato de Tlania.</p>
+<p>Solo se restauran respaldos de Tlania. Un respaldo de otro sistema que no se puede importar (por ejemplo, de una versión 4 o de FreePBX) se muestra sin botón, con un aviso.</p>
+
+<h2>Importar un respaldo del sistema anterior (versión 5)</h2>
+
+<p>Un respaldo del sistema anterior en su versión 5 (el archivo .tar que crea su módulo Respaldar/Restaurar) se sube con "Subir" y en la lista aparece con el botón "Importar". La importación pasa esa central a este Tlania nuevo: extensiones, troncales, rutas, buzones de voz, música en espera, grabaciones de sistema, registros de llamadas y sus bases de datos.</p>
+<ol>
+<li>Haga clic en "Importar". Primero se analiza el respaldo, sin cambiar nada: la página muestra el informe de qué se importa, qué se adapta y qué no se importa (por ejemplo, el código web y la configuración de FOP2 del sistema anterior). Con un respaldo grande el análisis tarda varios minutos.</li>
+<li>Si el análisis termina bien, aparece el botón "Importar ahora". Deje marcada la casilla "Conservar la contraseña de admin de este sistema" para seguir entrando con la contraseña actual; desmárquela para usar la del sistema anterior.</li>
+<li>Haga clic en "Importar ahora" y confirme. Asterisk se detiene y las llamadas se cortan mientras dura; con muchos registros de llamadas puede tardar bastante. La página muestra el avance y el resultado.</li>
+</ol>
+<p>La importación solo se acepta en un Tlania recién instalado (sin extensiones, troncales ni buzones propios). Si un paso falla, pulse "Importar ahora" otra vez para continuar desde ese paso. Antes de cambiar nada, la importación guarda un punto de restauración; para deshacerla, ejecute <code>tlania-import --rollback</code> como root. El registro queda en /var/log/tlania/import.log y el informe en /var/lib/tlania/import.</p>
+<p>Revise las troncales importadas antes de hacer llamadas: quedan activas como en el sistema anterior.</p>
+<p>Mientras corre una importación no se puede crear un respaldo ni restaurar otro, y no se puede iniciar otra importación (tampoco con <code>tlania-import</code> desde la consola); la página lo indica. Espere a que termine.</p>
 
 
 <h2>Subir y eliminar respaldos</h2>

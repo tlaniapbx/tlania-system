@@ -22,10 +22,10 @@
  */
 /*
  * Lista de respaldos y restauración de Sistema › Respaldar/Restaurar (modules/backup_restore), decisión R-27:
- * esta versión restaura solo respaldos de Tlania. Una central Issabel 5 se migra con tlania-export y
- * tlania-import, nunca con Respaldar/Restaurar.
+ * esta versión restaura solo respaldos de Tlania. Un respaldo de Issabel 5 no se restaura: se importa con tlania-import
+ * (T16, botón «Importar», ver tests/backup_restore_import_test.php).
  *  - Un respaldo de Tlania se ofrece con «Restaurar» (sin cambio).
- *  - Un respaldo de Issabel 5 se muestra sin botón, con el aviso de migrar con tlania-export/tlania-import.
+ *  - Un respaldo de Issabel 5 se ofrece con «Importar»; restaurarlo se rechaza con el aviso de importarlo.
  *  - Un respaldo de Issabel 4, Elastix, FreePBX u otro sistema se muestra sin botón, como no compatible.
  *  - SIS-035: los botones «Migrar desde …» y su vista de progreso (que se quedaba en «POR FAVOR ESPERE») se
  *    quitan; la acción submit_migrate ya no existe y una restauración de un respaldo ajeno se rechaza en el servidor.
@@ -86,7 +86,7 @@ $mk = function ($name, $sVersions, $sManifest = NULL) use ($SCRATCH) {
     exec('tar -C '.escapeshellarg($src).' -cf '.escapeshellarg("$SCRATCH/backup/$name").' '.implode(' ', array_map('escapeshellarg', $members)));
     return "$SCRATCH/backup/$name";
 };
-$IMPORT = 'Issabel 5 backup: migrate with tlania-import';
+$IMPORT = 'Issabel 5 backup: use Import';
 $UNSUPPORTED = 'Unsupported backup: this version only restores Tlania backups';
 $has = function_exists('backup_restore_file_kind') && function_exists('backup_restore_list_action');
 check($has, 'R-27: backup_restore_file_kind() and backup_restore_list_action() exist');
@@ -112,21 +112,22 @@ if ($has) {
     check(backup_restore_list_action('b.tar', 'restore', FALSE) === $restore, 'a Tlania backup is offered with Restore');
     check(backup_restore_list_action('b.tar', 'restore', TRUE) === "<input type='submit' name='submit_decrypt[b.tar]' value='Decrypt' class='button' />",
         'an encrypted cloud backup is offered with Decrypt');
-    check(backup_restore_list_action('b.tar', 'import', FALSE) === $IMPORT, 'R-27: an Issabel 5 backup shows the import message and no action');
+    check(backup_restore_list_action('b.tar', 'import', FALSE) === "<input type='submit' name='submit_import[b.tar]' value='Import' class='button' />",
+        'T16: an Issabel 5 backup is offered with Import (it replaces the R-27 message without action)');
     check(backup_restore_list_action('b.tar', 'unsupported', FALSE) === $UNSUPPORTED, 'R-27: a foreign backup shows the unsupported message and no action');
 
     // los avisos salen del catálogo de idioma
     $txt = array(
-        'es' => array($IMPORT => 'Los respaldos de Issabel 5 no se restauran aquí: migre la central con tlania-export y tlania-import (manual, «Migración desde Is'.'sabel»).',
+        'es' => array($IMPORT => 'Los respaldos de Issabel 5 no se restauran: impórtelos con el botón «Importar» de la lista.',
                       $UNSUPPORTED => 'Respaldo no compatible: esta versión solo restaura respaldos de Tlania.'),
-        'en' => array($IMPORT => 'Issabel 5 backups are not restored here: migrate the system with tlania-export and tlania-import (manual, "Migration from Is'.'sabel").',
+        'en' => array($IMPORT => 'Issabel 5 backups are not restored: import them with the Import button of the list.',
                       $UNSUPPORTED => 'Unsupported backup: this version only restores Tlania backups.'));
     foreach ($txt as $lang => $pairs) {
         $arrLangModule = array();
         include "$BR/lang/$lang.lang";
         foreach ($pairs as $key => $text) {
             check(isset($arrLangModule[$key]) && $arrLangModule[$key] === $text
-                && backup_restore_list_action('b.tar', $key === $IMPORT ? 'import' : 'unsupported', FALSE) === htmlspecialchars($text, ENT_QUOTES, 'UTF-8'),
+                && ($key === $IMPORT || backup_restore_list_action('b.tar', 'unsupported', FALSE) === htmlspecialchars($text, ENT_QUOTES, 'UTF-8')),
                 "R-27: lang/$lang.lang: $text");
         }
     }

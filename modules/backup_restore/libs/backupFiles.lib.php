@@ -207,6 +207,63 @@ function backup_restore_restore_status()
     return array('state' => $regs[1], 'output' => (string)substr($sOutput, strlen($regs[0])));
 }
 
+/* Importación de un respaldo de Issabel 5 (T16): el auxiliar de root tlaniaimport ejecuta tlania-import como la unidad
+ * transitoria tlania-import-web, primero el análisis ('analyze', tlania-import --dry-run, no cambia nada) y después,
+ * solo tras un análisis correcto del mismo archivo, la importación ('import'). El nombre viaja solo como argv; el
+ * auxiliar lo valida de nuevo como root. Devuelve el código de salida del auxiliar; $sOutput contiene sus mensajes. */
+function backup_restore_start_import($sBackupFile, $sBackupDir, $sMode, $bKeepAdmin, &$sOutput)
+{
+    $sOutput = '';
+    if (!in_array($sMode, array('analyze', 'import'), TRUE) || !backup_restore_is_valid_name($sBackupFile)
+        || preg_match('/\.tar$/', $sBackupFile) !== 1) {
+        $sOutput = _tr('Invalid backup filename');
+        return 1;
+    }
+    $sPath = backup_restore_resolve($sBackupDir, $sBackupFile);
+    if ($sPath === FALSE) {
+        $sOutput = _tr("File doesn't exist");
+        return 1;
+    }
+    $sKind = backup_restore_file_kind($sPath);
+    if ($sKind !== 'import') {
+        $sOutput = ($sKind === 'restore') ? _tr('This is a Tlania backup: restore it') : backup_restore_kind_message($sKind);
+        return 1;
+    }
+    $argv = array('/usr/bin/tlania-helper', 'tlaniaimport', '--start', $sMode, '--file', $sBackupFile);
+    if ($sMode === 'import' && $bKeepAdmin) $argv[] = '--keep-admin-password';
+    return backup_restore_run($argv, $sOutput, TRUE);
+}
+
+/* Estado de la última importación desde la GUI, según tlaniaimport --status: array('state' => running|ok|failed|
+ * none|unknown, 'mode' => analyze|import|'', 'file' => nombre|'', 'output' => texto del registro) */
+function backup_restore_import_status()
+{
+    $sOutput = '';
+    $ret = backup_restore_run(array('/usr/bin/tlania-helper', 'tlaniaimport', '--status'), $sOutput);
+    $regs = NULL;
+    if ($ret != 0 || !preg_match('/^STATE (running|ok|failed|none)\nMODE (analyze|import|)\nFILE ([A-Za-z0-9._-]*)\n?/',
+            (string)$sOutput, $regs)) {
+        return array('state' => 'unknown', 'mode' => '', 'file' => '', 'output' => '');
+    }
+    return array('state' => $regs[1], 'mode' => $regs[2], 'file' => $regs[3], 'output' => (string)substr($sOutput, strlen($regs[0])));
+}
+
+/* aviso de éxito: la caja de mensajes del tema con el estilo de éxito (mb_type, tlania-theme _common/index.tpl:
+ * success|info|warning|danger; sin mb_type la caja por omisión, la de los errores) */
+function backup_restore_notice_success($smarty, $sMessage)
+{
+    $smarty->assign('mb_message', $sMessage);
+    $smarty->assign('mb_type', 'success');
+}
+
+/* TRUE cuando el último análisis de $sBackupFile terminó bien (solo entonces se ofrece y se acepta la importación) o
+ * cuando su importación falló: tlania-import continúa desde el paso fallido con el mismo respaldo */
+function backup_restore_import_ready(array $status, $sBackupFile)
+{
+    if ($status['file'] === '' || $status['file'] !== $sBackupFile) return FALSE;
+    return ($status['state'] === 'ok' && $status['mode'] === 'analyze') || ($status['state'] === 'failed' && $status['mode'] === 'import');
+}
+
 // Contenido de $sMember dentro del archivo comprimido $sArchive, o '' cuando no se puede leer
 function backup_restore_tar_member($sArchive, $sMember)
 {
@@ -318,15 +375,17 @@ function backup_restore_file_kind($sPath)
 // Aviso de un respaldo que no se restaura aquí ('' para un respaldo de Tlania)
 function backup_restore_kind_message($sKind)
 {
-    if ($sKind === 'import') return _tr('Issabel 5 backup: migrate with tlania-import');
+    if ($sKind === 'import') return _tr('Issabel 5 backup: use Import');
     if ($sKind === 'unsupported') return _tr('Unsupported backup: this version only restores Tlania backups');
     return '';
 }
 
 /* Celda de acción de la lista de respaldos: «Restaurar» (o «Desencriptar» para un respaldo cifrado de la
- * nube) para un respaldo de Tlania; para los demás, el aviso sin botón. $sNameHtml ya viene escapado. */
+ * nube) para un respaldo de Tlania; «Importar» para un respaldo de Issabel 5; para los demás, el aviso sin botón.
+ * $sNameHtml ya viene escapado. */
 function backup_restore_list_action($sNameHtml, $sKind, $bDecrypt)
 {
+    if ($sKind === 'import') return "<input type='submit' name='submit_import[".$sNameHtml."]' value='"._tr('Import')."' class='button' />";
     if ($sKind !== 'restore') return htmlspecialchars(backup_restore_kind_message($sKind), ENT_QUOTES, 'UTF-8');
     if ($bDecrypt) return "<input type='submit' name='submit_decrypt[".$sNameHtml."]' value='"._tr('Decrypt')."' class='button' />";
     return "<input type='submit' name='submit_restore[".$sNameHtml."]' value='"._tr('Restore')."' class='button' />";
