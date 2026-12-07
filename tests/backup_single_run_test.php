@@ -272,7 +272,7 @@ $release($held);
  * con una importación (MODE import en tlania-import-web.info) cuenta como importación en curso; con un análisis no. */
 $webInfo = "$SCRATCH/run/tlania-import-web.info";
 touch("$sbin/tlania-import-web.service.active");
-file_put_contents($webInfo, "MODE import\nFILE issabelbackup-20240101010101-ab.tar\n");
+file_put_contents($webInfo, "MODE import\nFILE legacy-20240101010101-ab.tar\n");
 list($rc, $out, $err) = runArgv(array_merge($cli, $args));
 ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && strpos($err, 'FATAL') === FALSE,
     'a backup while the web import unit starts (no lock taken yet) is refused (rc='.$rc.' err='.json_encode($err).')');
@@ -282,12 +282,12 @@ list($rc, $out, $err) = runArgv(array_merge($cli, $restoreArgs));
 unlink("$backupDir/$backupName");
 ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && !file_exists($sdLog),
     'a restore while the web import unit starts is refused before systemd-run (rc='.$rc.' err='.json_encode($err).')');
-file_put_contents($webInfo, "MODE analyze\nFILE issabelbackup-20240101010101-ab.tar\n");
+file_put_contents($webInfo, "MODE analyze\nFILE legacy-20240101010101-ab.tar\n");
 list($rc, $out, $err) = runArgv(array_merge($cli, $args));
 ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
     'a backup during a web analysis goes on (err='.json_encode($err).')');
 unlink("$sbin/tlania-import-web.service.active");
-file_put_contents($webInfo, "MODE import\nFILE issabelbackup-20240101010101-ab.tar\n");
+file_put_contents($webInfo, "MODE import\nFILE legacy-20240101010101-ab.tar\n");
 list($rc, $out, $err) = runArgv(array_merge($cli, $args));
 ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
     'the data of a finished web import (unit inactive) does not block a backup (err='.json_encode($err).')');
