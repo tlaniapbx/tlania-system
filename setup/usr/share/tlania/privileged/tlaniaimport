@@ -31,6 +31,11 @@
  *       analyze: tlania-import --dry-run (no cambia nada); import: la importación real
  *   tlaniaimport --status
  *       "STATE running|ok|failed|none", "MODE analyze|import", "FILE NOMBRE" y luego la salida registrada
+ *   tlaniaimport --imported --file NOMBRE
+ *       "IMPORTED yes" y "FINISHED <hora UTC>" cuando la importación registrada por tlania-import
+ *       (/var/lib/tlania/import/state) es la de ese respaldo y terminó todos sus pasos; "IMPORTED no" en otro caso
+ *       (sin importación, otro respaldo o una importación que falló y se puede continuar); "IMPORTED unknown" si el
+ *       estado no se puede leer. Solo lectura.
  *
  * NOMBRE es un nombre simple de archivo .tar del directorio de respaldos (sin rutas ni enlaces simbólicos). El
  * respaldo es entrada no confiable: lo comprueba y convierte tlania-import (como root, bajo /var/tmp/tlania-import).
@@ -49,6 +54,8 @@ define('TI_WEB_EXIT_MARKER', 'TLANIA-IMPORT-EXIT rc=');
 define('TI_WEB_BACKUP_DIR', '/var/www/backup');
 define('TI_WEB_RUN', '/run');
 define('TI_WEB_NAME_REGEX', '/^[A-Za-z0-9][A-Za-z0-9._-]*\.tar$/D');
+// estado de tlania-import (TlaniaImport::STATE_DIR): JSON solo de root con export_path y el estado de cada paso
+define('TI_IMPORT_STATE_DIR', '/var/lib/tlania/import');
 // el cerrojo de respaldo (R-29) de backupengine vive en el mismo directorio
 $GLOBALS['BE_SECRET_BASE'] = TI_WEB_RUN;
 
@@ -66,7 +73,8 @@ function ti_web_unit_active($sUnit)
 function ti_web_usage()
 {
     fwrite(STDERR, "usage: tlaniaimport --start analyze|import --file NAME [--keep-admin-password]\n"
-        ."       tlaniaimport --status\n");
+        ."       tlaniaimport --status\n"
+        ."       tlaniaimport --imported --file NAME\n");
     return 2;
 }
 
@@ -214,10 +222,41 @@ function ti_web_status()
     return 0;
 }
 
+/* ¿Ya se importó el respaldo NOMBRE en este sistema? Lo dice el estado de tlania-import: su export_path es la ruta
+ * que la web le entrega (TI_WEB_BACKUP_DIR/NOMBRE) y todos sus pasos están en done (una importación que falló se
+ * puede continuar y no cuenta). La hora es la del último paso terminado. */
+function ti_web_imported($sName)
+{
+    if (!is_string($sName) || strlen($sName) > 255 || preg_match(TI_WEB_NAME_REGEX, $sName) !== 1) {
+        fwrite(STDERR, "ERR: invalid backup file name\n");
+        return 1;
+    }
+    $sState = TI_IMPORT_STATE_DIR.'/state';
+    clearstatcache(TRUE, $sState);
+    $st = @lstat($sState);
+    if ($st === FALSE) { print "IMPORTED no\n"; return 0; }
+    $s = (($st['mode'] & 0170000) == 0100000) ? json_decode((string)@file_get_contents($sState), TRUE) : NULL;
+    if (!is_array($s) || !isset($s['export_path'], $s['steps']) || !is_string($s['export_path']) || !is_array($s['steps'])) {
+        print "IMPORTED unknown\n";
+        return 0;
+    }
+    $bDone = count($s['steps']) > 0;
+    $sEnd = '';
+    foreach ($s['steps'] as $step) {
+        if (!is_array($step) || !isset($step['status']) || $step['status'] !== 'done') { $bDone = FALSE; break; }
+        if (isset($step['end']) && is_string($step['end']) && strcmp($step['end'], $sEnd) > 0) $sEnd = $step['end'];
+    }
+    if (!$bDone || rtrim($s['export_path'], '/') !== TI_WEB_BACKUP_DIR.'/'.$sName) { print "IMPORTED no\n"; return 0; }
+    print "IMPORTED yes\n";
+    if (preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/D', $sEnd)) print "FINISHED $sEnd\n";
+    return 0;
+}
+
 function ti_web_main(array $argv)
 {
     $args = array_slice($argv, 1);
     if ($args === array('--status')) return ti_web_status();
+    if (count($args) == 3 && $args[0] === '--imported' && $args[1] === '--file') return ti_web_imported($args[2]);
     $sMode = NULL; $sName = NULL; $bKeep = FALSE;
     while (count($args)) {
         $a = array_shift($args);

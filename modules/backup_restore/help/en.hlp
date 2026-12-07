@@ -38,6 +38,7 @@
 </ol>
 <p>The import is only accepted on a newly installed Tlania (no extensions, trunks or mailboxes of its own). If a step fails, press "Import now" again to continue from that step. Before changing anything the import saves a restore point; to undo it, run <code>tlania-import --rollback</code> as root. The log is /var/log/tlania/import.log and the report is in /var/lib/tlania/import.</p>
 <p>Check the imported trunks before making calls: they are active as in the old system.</p>
+<p>If the backup was already imported on this system, the analysis warns about it and shows when it was imported: importing it again replaces everything changed since then (extensions, trunks, voicemail, call records and the rest of the configuration). To do it anyway, check "Yes, import it again" before pressing "Import now"; without it nothing is started. A different backup shows no such warning.</p>
 <p>While an import runs, no backup can be created or restored and no other import can start (not even <code>tlania-import</code> from the console); the page says so. Wait for it to finish.</p>
 <br />
 

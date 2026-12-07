@@ -125,8 +125,10 @@ $guiLog = "$SCRATCH/gui-calls.log";
 $helper = "$SCRATCH/bin/tlania-helper";
 mkdir("$SCRATCH/bin", 0700);
 $statusFile = "$SCRATCH/status.out";
+// --imported: ningún respaldo importado en este sistema (la sección 8 cubre el respaldo ya importado)
 $helperBody = 'case " $* " in'."\n".
     '  *" --status "*) cat '.escapeshellarg($statusFile).' 2>/dev/null ;;'."\n".
+    '  *" --imported "*) echo "IMPORTED no" ;;'."\n".
     'esac';
 stubBin($helper, $guiLog, $helperBody);
 
@@ -191,7 +193,7 @@ ok($rc != 0 && count(calls($guiLog)) == 0, 'restoring an Issabel 5 backup is sti
 $smarty = new FakeSmarty();
 $_POST = array('submit_import' => array($i5 => 'Import'));
 $html = import_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
-$c = calls($guiLog);
+$c = array_values(array_filter(calls($guiLog), function ($x) { return in_array('--start', $x, TRUE); }));
 ok(count($c) == 1 && $c[0] === array('tlania-helper', 'tlaniaimport', '--start', 'analyze', '--file', $i5),
     'Import starts the analysis of that backup through the root helper ('.json_encode($c).')');
 ok($html === 'FETCHED:import.tpl' && isset($smarty->vars['STATUS_URL'])
@@ -441,6 +443,143 @@ foreach (array("_tr('SUCCESSFUL').\". \"._tr('EVERYDAYBACKUP')", "_tr('SUCCESSFU
 ok(!preg_match('/assign\(\s*["\']mb_message["\']\s*,\s*_tr\(\s*["\'](SUCCESSFUL|Upload successfully)/', $src),
     'no success text is assigned as a plain (default) message box');
 ok(substr_count($src, "mb_type") == 0, 'index.php sets mb_type only through backup_restore_notice_success()');
+
+/* 8. Un respaldo que ya se importó en este sistema: el análisis avisa (mb_type warning) cuándo se importó y que
+ * importarlo de nuevo reemplaza todo lo cambiado desde entonces; «Importar ahora» exige la casilla «Sí, importar de
+ * nuevo», comprobada en el servidor. Otro respaldo sigue igual. La fuente es el estado de tlania-import
+ * (/var/lib/tlania/import/state, solo de root) que lee el auxiliar: tlaniaimport --imported --file NOMBRE. */
+$importedFile = "$SCRATCH/imported.out";
+$helperBody8 = 'case " $* " in'."\n".
+    '  *" --status "*) cat '.escapeshellarg($statusFile).' 2>/dev/null ;;'."\n".
+    '  *" --imported "*) if [ "${@: -1}" = '.escapeshellarg($i5).' ]; then cat '.escapeshellarg($importedFile).'; else echo "IMPORTED no"; fi ;;'."\n".
+    'esac';
+stubBin($helper, $guiLog, $helperBody8);
+file_put_contents($importedFile, "IMPORTED yes\nFINISHED 2026-12-07T00:04:17Z\n");
+// 8.1 análisis de un respaldo ya importado: aviso de advertencia con la fecha y casilla de confirmación
+@unlink($guiLog);
+$smarty = new FakeSmarty();
+$_POST = array('submit_import' => array($i5 => 'Import'));
+import_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
+$c = calls($guiLog);
+$when = date('Y-m-d H:i', strtotime('2026-12-07T00:04:17Z'));
+$mb = isset($smarty->vars['mb_message']) ? $smarty->vars['mb_message'] : '';
+ok(isset($smarty->vars['mb_type']) && $smarty->vars['mb_type'] === 'warning'
+    && strpos($mb, 'already imported') !== FALSE && strpos($mb, $when) !== FALSE && strpos($mb, 'replaces everything changed since') !== FALSE,
+    'the analysis of an already imported backup shows a warning with the date ('.json_encode($smarty->vars).')');
+ok(!empty($smarty->vars['REIMPORT']) && isset($smarty->vars['LBL_REIMPORT']) && $smarty->vars['LBL_REIMPORT'] === 'Yes, import it again',
+    'the analysis page asks for the extra confirmation');
+ok(in_array(array('tlania-helper', 'tlaniaimport', '--imported', '--file', $i5), $c, TRUE)
+    && in_array(array('tlania-helper', 'tlaniaimport', '--start', 'analyze', '--file', $i5), $c, TRUE),
+    'the page asks the root helper whether that backup was imported and still analyzes it ('.json_encode($c).')');
+$tplSrc = file_get_contents("$BR/themes/default/import.tpl");
+ok(preg_match('/\{if \$REIMPORT\}.*name="reimport_confirm" value="yes".*\{\$LBL_REIMPORT\}.*\{\/if\}/s', $tplSrc) === 1,
+    'import.tpl shows the «Yes, import it again» checkbox when REIMPORT is set');
+// 8.2 «Importar ahora» sin la casilla: rechazado en el servidor, no se llama al auxiliar
+file_put_contents($statusFile, "STATE ok\nMODE analyze\nFILE $i5\npreconditions: all met\n");
+list($c, $sm) = $tryImport(array('process_import' => 'x', 'backup_file' => $i5, 'keep_admin_password' => 'on'));
+$mb = isset($sm->vars['mb_message']) ? $sm->vars['mb_message'] : '';
+ok(count($c) == 0 && isset($sm->vars['mb_type']) && $sm->vars['mb_type'] === 'warning' && strpos($mb, 'Yes, import it again') !== FALSE
+    && !empty($sm->vars['REIMPORT']), 'Import now of an already imported backup without the confirmation is refused ('.json_encode($c).' '.$mb.')');
+foreach (array('', 'no', 'on ') as $v) {
+    list($c) = $tryImport(array('process_import' => 'x', 'backup_file' => $i5, 'reimport_confirm' => $v));
+    ok(count($c) == 0, 'reimport_confirm='.json_encode($v).' is not a confirmation');
+}
+// 8.3 con la casilla: la importación arranca
+list($c) = $tryImport(array('process_import' => 'x', 'backup_file' => $i5, 'keep_admin_password' => 'on', 'reimport_confirm' => 'yes'));
+ok(count($c) == 1 && $c[0] === array('tlania-helper', 'tlaniaimport', '--start', 'import', '--file', $i5, '--keep-admin-password'),
+    'with «Yes, import it again» the import starts ('.json_encode($c).')');
+// 8.4 si no se puede saber (respuesta ilegible del auxiliar) se exige igualmente la confirmación
+file_put_contents($importedFile, "garbage\n");
+list($c, $sm) = $tryImport(array('process_import' => 'x', 'backup_file' => $i5));
+ok(count($c) == 0 && isset($sm->vars['mb_type']) && $sm->vars['mb_type'] === 'warning',
+    'when the helper cannot tell, Import now also needs the confirmation ('.json_encode($c).')');
+file_put_contents($importedFile, "IMPORTED no\n");
+@unlink($guiLog);
+$smarty = new FakeSmarty();
+$_POST = array('submit_import' => array($i5 => 'Import'));
+import_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
+ok(!isset($smarty->vars['mb_message']) && !isset($smarty->vars['mb_type']) && empty($smarty->vars['REIMPORT']),
+    'a backup that was not imported shows no warning ('.json_encode($smarty->vars).')');
+list($c) = $tryImport(array('process_import' => 'x', 'backup_file' => $i5));
+ok(count($c) == 1 && $c[0] === array('tlania-helper', 'tlaniaimport', '--start', 'import', '--file', $i5),
+    'a backup that was not imported starts without the extra confirmation');
+// 8.5 otro respaldo (el registrado es $i5): comportamiento de hoy
+$other = $mk('tlaniabackup-20261207000000-zz.tar', $OLD_PBX, '2.12.0');
+file_put_contents($importedFile, "IMPORTED yes\nFINISHED 2026-12-07T00:04:17Z\n");
+$smarty = new FakeSmarty();
+$_POST = array('submit_import' => array($other => 'Import'));
+import_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
+ok(!isset($smarty->vars['mb_type']) && empty($smarty->vars['REIMPORT']), 'another backup shows no warning');
+file_put_contents($statusFile, "STATE ok\nMODE analyze\nFILE $other\n");
+list($c) = $tryImport(array('process_import' => 'x', 'backup_file' => $other));
+ok(count($c) == 1 && $c[0] === array('tlania-helper', 'tlaniaimport', '--start', 'import', '--file', $other),
+    'another backup imports without the extra confirmation ('.json_encode($c).')');
+stubBin($helper, $guiLog, $helperBody);
+
+// 8.6 el auxiliar: tlaniaimport --imported lee el estado de tlania-import (solo lectura)
+$stateDir = "$SCRATCH/import-state";
+mkdir($stateDir, 0700);
+copyReplacing("$PRIV/tlaniaimport", "$hdir/tlaniaimport", array(
+    '/usr/bin/systemd-run' => $sdRun, '/usr/bin/systemctl' => $sctl, '/var/www/backup' => $backupDir, '/run' => $run,
+    '/var/lib/tlania/import' => $stateDir));
+$steps = array();
+foreach (explode(' ', 'restore-point mariadb names sqlite schema files mail dialplan firewall services verify') as $i => $st)
+    $steps[$st] = array('status' => 'done', 'start' => sprintf('2026-12-06T23:%02d:00Z', 30 + $i), 'end' => sprintf('2026-12-06T23:%02d:30Z', 30 + $i));
+$steps['verify']['end'] = '2026-12-07T00:04:17Z';
+$writeState = function ($path, $steps) use ($stateDir) {
+    file_put_contents("$stateDir/state", json_encode(array('export_sha256' => str_repeat('a', 64), 'export_path' => $path,
+        'created_utc' => '2026-12-06T23:30:27Z', 'steps' => $steps, 'flags' => array())));
+};
+list($rc, $out, $err) = $h(array('--imported', '--file', $i5));
+ok($rc == 0 && $out === "IMPORTED no\n" && $noPhp($err), '--imported without a recorded import: no ('.json_encode($out).$err.')');
+$writeState("$backupDir/$i5", $steps);
+list($rc, $out, $err) = $h(array('--imported', '--file', $i5));
+ok($rc == 0 && $out === "IMPORTED yes\nFINISHED 2026-12-07T00:04:17Z\n" && $noPhp($err),
+    '--imported for the finished import of that backup: yes and when it finished ('.json_encode($out).$err.')');
+list($rc, $out) = $h(array('--imported', '--file', $other));
+ok($rc == 0 && $out === "IMPORTED no\n", '--imported for another backup: no ('.json_encode($out).')');
+$failed = $steps;
+$failed['schema']['status'] = 'failed';
+$failed['files']['status'] = 'pending';
+$writeState("$backupDir/$i5", $failed);
+list($rc, $out) = $h(array('--imported', '--file', $i5));
+ok($rc == 0 && $out === "IMPORTED no\n", '--imported for a failed (resumable) import: no ('.json_encode($out).')');
+file_put_contents("$stateDir/state", "{not json");
+list($rc, $out) = $h(array('--imported', '--file', $i5));
+ok($rc == 0 && $out === "IMPORTED unknown\n", '--imported with an unreadable state: unknown ('.json_encode($out).')');
+unlink("$stateDir/state");
+$writeState("$backupDir/$i5", $steps);
+rename("$stateDir/state", "$SCRATCH/state.real");
+symlink("$SCRATCH/state.real", "$stateDir/state");
+list($rc, $out) = $h(array('--imported', '--file', $i5));
+ok($rc == 0 && $out === "IMPORTED unknown\n", '--imported does not follow a symbolic link as the state ('.json_encode($out).')');
+unlink("$stateDir/state");
+foreach (array(array('--imported', '--file', '../x.tar'), array('--imported'), array('--imported', '--file', $i5, '--keep-admin-password')) as $a) {
+    @unlink($hLog);
+    list($rc, $out) = $h($a);
+    ok($rc != 0 && strpos($out, 'IMPORTED') === FALSE && count(calls($hLog)) == 0, 'tlaniaimport refuses '.implode(' ', $a));
+}
+
+/* 9. textos y ayuda de la reimportación */
+$arrLangModule = array();
+include "$BR/lang/es.lang";
+ok(isset($arrLangModule['Yes, import it again']) && $arrLangModule['Yes, import it again'] === 'Sí, importar de nuevo',
+    'es.lang: Yes, import it again => Sí, importar de nuevo');
+$keys = array();
+foreach (array("$BR/index.php", "$BR/libs/backupFiles.lib.php", "$BR/themes/default/import.tpl") as $f) {
+    preg_match_all("/_tr\\('((?:[^'\\\\]|\\\\.)*)'\\)/", file_get_contents($f), $m);
+    $keys = array_merge($keys, $m[1]);
+}
+$missing = array();
+foreach (array('en', 'es') as $lang) {
+    $arrLangModule = array();
+    include "$BR/lang/$lang.lang";
+    foreach (array_unique($keys) as $k) if (stripos($k, 'again') !== FALSE && !isset($arrLangModule[stripslashes($k)])) $missing[] = "$lang: $k";
+}
+ok(count($missing) == 0, 'every re-import text is in en.lang and es.lang ('.implode('; ', $missing).')');
+$arrLangModule = array();
+ok(strpos(file_get_contents("$BR/help/es.hlp"), 'Sí, importar de nuevo') !== FALSE
+    && strpos(file_get_contents("$BR/help/en.hlp"), 'Yes, import it again') !== FALSE, 'the help explains the re-import confirmation');
 
 echo ($fails ? "FAILED: $fails check(s)\n" : "OK\n");
 exit($fails ? 1 : 0);

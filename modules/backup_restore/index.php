@@ -641,6 +641,7 @@ function import_page($smarty, $local_templates_dir, $module_name, $sBackupFile, 
     $smarty->assign('LBL_KEEP_ADMIN', _tr('Keep the admin password of this system'));
     $smarty->assign('LBL_IMPORT_NOW', _tr('Import now'));
     $smarty->assign('LBL_CONFIRM', _tr('Import this backup now? The configuration of this system will be replaced.'));
+    $smarty->assign('LBL_REIMPORT', _tr('Yes, import it again'));
     $smarty->assign('LBL_REPORT', _tr('Report'));
     $smarty->assign('BACK', _tr('Back'));
     $smarty->assign('module_name', htmlspecialchars($module_name, ENT_QUOTES, 'UTF-8'));
@@ -662,6 +663,24 @@ function import_start_message($sOutput)
         return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }, $lines));
 }
 
+/* Un respaldo que ya se importó en este sistema (o del que no se puede saber): aviso de advertencia con la hora de la
+ * importación y REIMPORT para que import.tpl pida la casilla «Sí, importar de nuevo». Devuelve TRUE cuando importar
+ * exige esa confirmación. $sPrefix va delante del aviso (el motivo de un inicio rechazado). */
+function import_reimport_notice($smarty, $sBackupFile, $sPrefix = '')
+{
+    $rec = backup_restore_import_recorded($sBackupFile);
+    if ($rec['state'] === 'no') return FALSE;
+    if ($rec['state'] === 'yes') {
+        $sWhen = ($rec['finished'] !== '') ? date('Y-m-d H:i', strtotime($rec['finished'])) : '?';
+        $sMessage = sprintf(_tr('This backup was already imported on this system (finished %s). Importing it again replaces everything changed since then: extensions, trunks, voicemail, call records and the rest of the configuration.'), $sWhen);
+    } else {
+        $sMessage = _tr('Could not check whether this backup was already imported on this system. If it was, importing it again replaces everything changed since then.');
+    }
+    backup_restore_notice_warning($smarty, ($sPrefix !== '' ? $sPrefix.' ' : '').$sMessage);
+    $smarty->assign('REIMPORT', TRUE);
+    return TRUE;
+}
+
 function import_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     $arr = (isset($_POST['submit_import']) && is_array($_POST['submit_import'])) ? array_keys($_POST['submit_import']) : array();
@@ -671,6 +690,7 @@ function import_form($smarty, $local_templates_dir, $path_backup, $module_name)
         Header("Location: ?menu=$module_name");
         return NULL;
     }
+    import_reimport_notice($smarty, $sFile);
     $sOutput = '';
     $ret = backup_restore_start_import($sFile, $path_backup, 'analyze', FALSE, $sOutput);
     return import_page($smarty, $local_templates_dir, $module_name, $sFile,
@@ -689,6 +709,12 @@ function process_import($smarty, $local_templates_dir, $path_backup, $module_nam
     // la importación solo sigue a un análisis correcto de este mismo archivo
     if (!backup_restore_import_ready(backup_restore_import_status(), $sFile)) {
         return import_page($smarty, $local_templates_dir, $module_name, $sFile, _tr('Analyze the backup before importing it'));
+    }
+    // un respaldo ya importado solo se importa otra vez con la casilla «Sí, importar de nuevo» (comprobada aquí)
+    $bConfirmed = isset($_POST['reimport_confirm']) && $_POST['reimport_confirm'] === 'yes';
+    if (!$bConfirmed && import_reimport_notice($smarty, $sFile,
+            _tr('Nothing was started: check Yes, import it again to import this backup once more.'))) {
+        return import_page($smarty, $local_templates_dir, $module_name, $sFile, _tr('Analysis finished: every precondition is met. Review the report below (what is imported, adapted or not imported) and then press Import now.'));
     }
     $sOutput = '';
     $ret = backup_restore_start_import($sFile, $path_backup, 'import', !empty($_POST['keep_admin_password']), $sOutput);
