@@ -279,14 +279,15 @@ ok(count($c) == 0, 'a Tlania backup is never imported');
 $hLog = "$SCRATCH/h-calls.log";
 $sdRun = "$SCRATCH/bin/systemd-run";
 $sctl = "$SCRATCH/bin/systemctl";
-stubBin($sdRun, $hLog, '');
+// con sdrun.fail systemd-run no arranca la unidad (sale con error, como cuando systemd la rechaza)
+stubBin($sdRun, $hLog, '[ -f '.escapeshellarg("$SCRATCH/sdrun.fail").' ] && { echo "Failed to start transient service unit: Unit tlania-import-web.service already exists." >&2; exit 1; }');
 // systemctl is-active <unidad>: activa cuando existe el archivo <unidad>.active
 stubBin($sctl, $hLog, 'u=${@: -1}; [ -f '.escapeshellarg("$SCRATCH/run").'"/$u.active" ] && exit 0; exit 3');
 $run = "$SCRATCH/run";
 mkdir($run, 0700);
 $hdir = "$SCRATCH/priv";
 mkdir($hdir, 0700);
-copy("$PRIV/backupengine", "$hdir/backupengine");
+copyReplacing("$PRIV/backupengine", "$hdir/backupengine", array('/usr/bin/systemctl' => $sctl));
 copyReplacing("$PRIV/tlaniaimport", "$hdir/tlaniaimport", array(
     '/usr/bin/systemd-run' => $sdRun, '/usr/bin/systemctl' => $sctl, '/var/www/backup' => $backupDir, '/run' => $run));
 $noPhp = function ($s) {
@@ -360,6 +361,28 @@ $sd = array_filter(calls($hLog), function ($x) { return $x[0] == 'systemd-run'; 
 ok($rc == 0 && count($sd) == 1, 'tlaniaimport --start analyze runs while a console analysis (--dry-run) runs ('.$err.')');
 flock($hl, LOCK_UN);
 fclose($hl);
+/* un inicio que systemd-run no arranca no ejecutó nada: --status sigue mostrando la ejecución anterior (aquí el
+ * análisis correcto, que permite reintentar «Importar ahora») y no una importación fallida con el informe vacío */
+file_put_contents("$run/tlania-import-web.info", "MODE analyze\nFILE $i5\n");
+file_put_contents("$run/tlania-import-web.log", "analysis report\nTLANIA-IMPORT-EXIT rc=0\n");
+touch("$SCRATCH/sdrun.fail");
+list($rc, $out, $err) = $h(array('--start', 'import', '--file', $i5));
+unlink("$SCRATCH/sdrun.fail");
+ok($rc != 0 && strpos($err, 'ERR: failed to start tlania-import-web.service') !== FALSE && strpos($err, 'already exists') !== FALSE,
+    'a start that systemd-run refuses fails and reports why ('.json_encode($err).')');
+list($rc, $out) = $h(array('--status'));
+ok($out === "STATE ok\nMODE analyze\nFILE $i5\nanalysis report\n",
+    '--status after a refused start shows the previous run, not a failed import ('.json_encode($out).')');
+ok((fileperms("$run/tlania-import-web.log") & 0777) == 0600 && (fileperms("$run/tlania-import-web.info") & 0777) == 0600,
+    'the restored log and run data stay private (0600)');
+// sin ejecución anterior: tras un inicio no arrancado no queda estado (none)
+unlink("$run/tlania-import-web.info");
+unlink("$run/tlania-import-web.log");
+touch("$SCRATCH/sdrun.fail");
+list($rc) = $h(array('--start', 'analyze', '--file', $i5));
+unlink("$SCRATCH/sdrun.fail");
+list($rc2, $out) = $h(array('--status'));
+ok($rc != 0 && strpos($out, "STATE none\n") === 0, '--status after a refused first start is none ('.json_encode($out).')');
 // estado
 file_put_contents("$run/tlania-import-web.info", "MODE analyze\nFILE $i5\n");
 file_put_contents("$run/tlania-import-web.log", "note: x\nTLANIA-IMPORT-EXIT rc=0\n");
