@@ -212,6 +212,12 @@ import_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
 $msg = isset($smarty->vars['IMPORT_MESSAGE']) ? $smarty->vars['IMPORT_MESSAGE'] : '';
 ok(strpos($msg, 'An import is already running') !== FALSE && strpos($msg, '<b>') === FALSE,
     'a refused start shows the reason, escaped ('.$msg.')');
+// sin sondeo: el estado de la ejecución anterior (por ejemplo una importación terminada) no reemplaza el motivo
+ok(isset($smarty->vars['STATUS_URL']) && $smarty->vars['STATUS_URL'] === '',
+    'a refused start does not poll the status of the previous run (STATUS_URL '.json_encode(isset($smarty->vars['STATUS_URL']) ? $smarty->vars['STATUS_URL'] : NULL).')');
+$tplSrc = file_get_contents("$BR/themes/default/import.tpl");
+ok(preg_match("/if \\(!box \\|\\| !box.getAttribute\\('data-status-url'\\)\\) return;/", $tplSrc) === 1,
+    'import.tpl does not poll without a status URL');
 stubBin($helper, $guiLog, $helperBody);
 
 /* 3. import_status */

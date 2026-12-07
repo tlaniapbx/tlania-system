@@ -628,12 +628,14 @@ function restore_status()
  * (tlania-import --dry-run, no cambia nada) y muestra su informe; la importación se ofrece solo cuando el análisis
  * del mismo archivo terminó bien. Ambos corren desacoplados (unidad tlania-import-web); la página consulta
  * import_status. */
-function import_page($smarty, $local_templates_dir, $module_name, $sBackupFile, $sMessage)
+/* $bPoll FALSE cuando no se inició nada (inicio rechazado): la página no consulta el estado, que sería el de la
+ * ejecución anterior y reemplazaría el motivo del rechazo */
+function import_page($smarty, $local_templates_dir, $module_name, $sBackupFile, $sMessage, $bPoll = TRUE)
 {
     $smarty->assign('title', _tr('Import Issabel 5 backup').': '.$sBackupFile);
     $smarty->assign('BACKUP_FILE', htmlspecialchars($sBackupFile, ENT_QUOTES, 'UTF-8'));
     $smarty->assign('IMPORT_MESSAGE', $sMessage);
-    $smarty->assign('STATUS_URL', '?menu='.rawurlencode($module_name).'&action=import_status&rawmode=yes');
+    $smarty->assign('STATUS_URL', $bPoll ? '?menu='.rawurlencode($module_name).'&action=import_status&rawmode=yes' : '');
     $smarty->assign('LOST_MESSAGE', _tr('The import status could not be read: the session may have expired or the server is unavailable. Reload the page.'));
     $smarty->assign('INTRO', _tr('The backup is analyzed first and nothing is changed until you press Import now. The import replaces the configuration, extensions, trunks, voicemail, recordings and call records of this system with those of the backup; Asterisk is stopped while it runs.'));
     $smarty->assign('LBL_KEEP_ADMIN', _tr('Keep the admin password of this system'));
@@ -672,7 +674,8 @@ function import_form($smarty, $local_templates_dir, $path_backup, $module_name)
     $sOutput = '';
     $ret = backup_restore_start_import($sFile, $path_backup, 'analyze', FALSE, $sOutput);
     return import_page($smarty, $local_templates_dir, $module_name, $sFile,
-        ($ret == 0) ? _tr('Analysis in progress. It may take several minutes for a large backup.') : import_start_message($sOutput));
+        ($ret == 0) ? _tr('Analysis in progress. It may take several minutes for a large backup.') : import_start_message($sOutput),
+        $ret == 0);
 }
 
 function process_import($smarty, $local_templates_dir, $path_backup, $module_name)
@@ -690,7 +693,8 @@ function process_import($smarty, $local_templates_dir, $path_backup, $module_nam
     $sOutput = '';
     $ret = backup_restore_start_import($sFile, $path_backup, 'import', !empty($_POST['keep_admin_password']), $sOutput);
     return import_page($smarty, $local_templates_dir, $module_name, $sFile,
-        ($ret == 0) ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.') : import_start_message($sOutput));
+        ($ret == 0) ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.') : import_start_message($sOutput),
+        $ret == 0);
 }
 
 /* Estado JSON de la última importación para el sondeo de import.tpl: estado, modo, archivo, mensaje, informe

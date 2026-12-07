@@ -19,7 +19,8 @@ function importStatusFailed()
 function pollImportStatus()
 {
     var box = document.getElementById('import_status');
-    if (!box) return;
+    // sin URL de estado (inicio rechazado) no hay nada que consultar: se conserva el motivo
+    if (!box || !box.getAttribute('data-status-url')) return;
     var xhr = new XMLHttpRequest();
     xhr.open('GET', box.getAttribute('data-status-url'), true);
     xhr.onload = function () {
