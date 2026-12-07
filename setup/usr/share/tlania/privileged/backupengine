@@ -2626,7 +2626,30 @@ function be_import_running()
     }
     $bRunning = !flock($hLock, LOCK_SH | LOCK_NB);
     fclose($hLock);
-    return $bRunning;
+    return $bRunning || be_import_web_starting();
+}
+
+/* La importación desde la interfaz web (tlaniaimport) conserva el cerrojo de respaldo hasta que systemd-run arrancó la
+ * unidad tlania-import-web y lo suelta antes de que tlania-import tome los suyos. En esa ventana la unidad ya está
+ * activa: con una importación (MODE import en su archivo de datos, escrito antes de arrancarla) cuenta como
+ * importación en curso; con un análisis no, igual que su cerrojo compartido. */
+define('BE_IMPORT_WEB_UNIT', 'tlania-import-web');
+
+function be_import_web_info()
+{
+    global $BE_SECRET_BASE;
+
+    return $BE_SECRET_BASE.'/'.BE_IMPORT_WEB_UNIT.'.info';
+}
+
+function be_import_web_starting()
+{
+    $output = NULL;
+    if (be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_IMPORT_WEB_UNIT.'.service'), $output) != 0) return FALSE;
+    $sInfo = be_import_web_info();
+    clearstatcache(TRUE, $sInfo);
+    if (!is_file($sInfo) || is_link($sInfo)) return FALSE;
+    return preg_match('/^MODE import$/m', (string)@file_get_contents($sInfo, FALSE, NULL, 0, 4096)) === 1;
 }
 
 /* Respaldo y restauración se excluyen: con el cerrojo ya tomado se rechaza el respaldo si la unidad

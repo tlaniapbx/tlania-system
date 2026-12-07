@@ -86,7 +86,9 @@ mkdir(dirname($be), 0700);
 $sbin = "$SCRATCH/sbin";
 mkdir($sbin, 0700);
 $sdLog = "$SCRATCH/systemd-run.log";
-file_put_contents("$sbin/systemctl", "#!/bin/bash\n[ -f '$sbin/systemctl.rc' ] && exit \$(cat '$sbin/systemctl.rc')\nexit 3\n");
+// con <unidad>.active solo esa unidad está activa
+file_put_contents("$sbin/systemctl", "#!/bin/bash\n[ -f '$sbin/systemctl.rc' ] && exit \$(cat '$sbin/systemctl.rc')\n"
+    ."[ -f '$sbin/'\"\${@: -1}\".active ] && exit 0\nexit 3\n");
 file_put_contents("$sbin/systemd-run", "#!/bin/bash\necho \"\$*\" >> '$sdLog'\nexit 0\n");
 chmod("$sbin/systemctl", 0755);
 chmod("$sbin/systemd-run", 0755);
@@ -265,6 +267,31 @@ list($rc, $out, $err) = runArgv(array_merge($cli, $args));
 ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
     'a backup during an analysis (--dry-run) goes on (err='.json_encode($err).')');
 $release($held);
+/* la ventana de arranque de la importación web: tlaniaimport suelta el cerrojo de respaldo en cuanto systemd-run
+ * arrancó la unidad tlania-import-web, antes de que tlania-import tome sus cerrojos. Mientras esa unidad está activa
+ * con una importación (MODE import en tlania-import-web.info) cuenta como importación en curso; con un análisis no. */
+$webInfo = "$SCRATCH/run/tlania-import-web.info";
+touch("$sbin/tlania-import-web.service.active");
+file_put_contents($webInfo, "MODE import\nFILE issabelbackup-20240101010101-ab.tar\n");
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && strpos($err, 'FATAL') === FALSE,
+    'a backup while the web import unit starts (no lock taken yet) is refused (rc='.$rc.' err='.json_encode($err).')');
+@unlink($sdLog);
+touch("$backupDir/$backupName");
+list($rc, $out, $err) = runArgv(array_merge($cli, $restoreArgs));
+unlink("$backupDir/$backupName");
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && !file_exists($sdLog),
+    'a restore while the web import unit starts is refused before systemd-run (rc='.$rc.' err='.json_encode($err).')');
+file_put_contents($webInfo, "MODE analyze\nFILE issabelbackup-20240101010101-ab.tar\n");
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
+    'a backup during a web analysis goes on (err='.json_encode($err).')');
+unlink("$sbin/tlania-import-web.service.active");
+file_put_contents($webInfo, "MODE import\nFILE issabelbackup-20240101010101-ab.tar\n");
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
+    'the data of a finished web import (unit inactive) does not block a backup (err='.json_encode($err).')');
+unlink($webInfo);
 // comportamiento previo: sin importación la restauración desde la GUI arranca
 @unlink($sdLog);
 touch("$backupDir/$backupName");
