@@ -79,6 +79,9 @@ if (document.readyState == 'loading') {
             <td align="left">
                 <div id="import_confirm">
                     <label><input type="checkbox" name="keep_admin_password" value="on" checked="checked"> {$LBL_KEEP_ADMIN}</label><br/><br/>
+                    {if $REIMPORT}
+                    <label><input type="checkbox" name="reimport_confirm" value="yes"> <strong>{$LBL_REIMPORT}</strong></label><br/><br/>
+                    {/if}
                     <input class="button" type="submit" name="process_import" value="{$LBL_IMPORT_NOW}"
                         onclick="return confirm(this.getAttribute('data-confirm'));" data-confirm="{$LBL_CONFIRM|escape:'html'}">
                 </div>

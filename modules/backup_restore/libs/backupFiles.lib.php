@@ -248,6 +248,28 @@ function backup_restore_import_status()
     return array('state' => $regs[1], 'mode' => $regs[2], 'file' => $regs[3], 'output' => (string)substr($sOutput, strlen($regs[0])));
 }
 
+/* ¿Ya se importó $sBackupFile en este sistema?, según tlaniaimport --imported (el estado de tlania-import, solo de
+ * root): array('state' => yes|no|unknown, 'finished' => hora UTC ISO 8601 o ''). Una respuesta ilegible es unknown. */
+function backup_restore_import_recorded($sBackupFile)
+{
+    $sOutput = '';
+    if (!backup_restore_is_valid_name($sBackupFile)) return array('state' => 'unknown', 'finished' => '');
+    $ret = backup_restore_run(array('/usr/bin/tlania-helper', 'tlaniaimport', '--imported', '--file', $sBackupFile), $sOutput);
+    $regs = NULL;
+    if ($ret != 0 || !preg_match('/^IMPORTED (yes|no|unknown)\n(?:FINISHED ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n)?$/D',
+            (string)$sOutput, $regs)) {
+        return array('state' => 'unknown', 'finished' => '');
+    }
+    return array('state' => $regs[1], 'finished' => isset($regs[2]) ? $regs[2] : '');
+}
+
+/* aviso de advertencia: la caja de mensajes del tema con el estilo de advertencia (mb_type warning) */
+function backup_restore_notice_warning($smarty, $sMessage)
+{
+    $smarty->assign('mb_message', $sMessage);
+    $smarty->assign('mb_type', 'warning');
+}
+
 /* aviso de éxito: la caja de mensajes del tema con el estilo de éxito (mb_type, tlania-theme _common/index.tpl:
  * success|info|warning|danger; sin mb_type la caja por omisión, la de los errores) */
 function backup_restore_notice_success($smarty, $sMessage)
