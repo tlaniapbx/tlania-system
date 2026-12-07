@@ -34,7 +34,8 @@
  *
  * NOMBRE es un nombre simple de archivo .tar del directorio de respaldos (sin rutas ni enlaces simbólicos). El
  * respaldo es entrada no confiable: lo comprueba y convierte tlania-import (como root, bajo /var/tmp/tlania-import).
- * No se inicia mientras corre otra importación, una restauración o un respaldo.
+ * No se inicia mientras corre otra importación (la web o tlania-import desde la consola), una restauración o un
+ * respaldo.
  */
 
 define('TLANIA_HELPER_NO_MAIN', TRUE);
@@ -103,6 +104,11 @@ function ti_web_start($sMode, $sName, $bKeepAdmin)
     }
     if (ti_web_unit_active(TI_WEB_UNIT)) {
         fwrite(STDERR, "ERR: an import is already running\n");
+        return 1;
+    }
+    // tlania-import desde la consola: una importación o reversión tiene tlania-import.lock exclusivo
+    if (be_import_running()) {
+        fwrite(STDERR, "ERR: an import is already running (tlania-import)\n");
         return 1;
     }
     if (ti_web_unit_active('tlania-restore')) {

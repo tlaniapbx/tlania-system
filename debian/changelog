@@ -4,6 +4,9 @@ tlania-system (5.0.0.49) trixie; urgency=medium
     analyzed first (tlania-import --dry-run) and imported only after a good
     analysis, both through the new root helper tlaniaimport as the transient
     unit tlania-import-web. Tlania backups are restored as before.
+  * Backup/Restore: backups and restores are refused while an import runs
+    ("an import is running"), and the web import does not start while
+    tlania-import runs from the console. Success notices use the success box.
 
  -- Evert Daniel Romero Garrido <tlaniapbx@gmail.com>  Sun, 06 Dec 2026 16:27:49 -0600
 

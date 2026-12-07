@@ -287,11 +287,11 @@ function automatic_backup($smarty, $module_name, $local_templates_dir, $dir_back
     else
         $pFTPBackup->insertStatus($id,$time);
         if ($id == 2 && $time != "DISABLED") {
-            $smarty->assign("mb_message", _tr('SUCCESSFUL').". "._tr('EVERYDAYBACKUP')." ".$time." "._tr('WILLBEDELETED'));
+            backup_restore_notice_success($smarty, _tr('SUCCESSFUL').". "._tr('EVERYDAYBACKUP')." ".$time." "._tr('WILLBEDELETED'));
         } elseif ( $id == 1) {
-            $smarty->assign("mb_message", _tr('SUCCESSFUL').". "._tr('NOHEAVYCONTENT'));
+            backup_restore_notice_success($smarty, _tr('SUCCESSFUL').". "._tr('NOHEAVYCONTENT'));
         } else { 
-           $smarty->assign("mb_message", _tr('SUCCESSFUL'));
+           backup_restore_notice_success($smarty, _tr('SUCCESSFUL'));
         }
     $pFTPBackup->createCronFile($id,$time);
 
@@ -536,6 +536,9 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     } elseif (in_array('ERR: a restore is running', $output, TRUE)) {
         // respaldo y restauración se excluyen: hay una restauración en curso
         $smarty->assign('ERROR_MSG', _tr('A restore is running. Wait for it to finish and try again.'));
+    } elseif (in_array('ERR: an import is running', $output, TRUE)) {
+        // la importación de un respaldo de Issabel 5 excluye respaldos y restauraciones
+        $smarty->assign('ERROR_MSG', _tr('An import is running. Wait for it to finish and try again.'));
     } else {
         $sMensaje = _tr('Could not generate backup file').': '.$sArchivoBackup.'<br/>'.
             _tr('Output follows: ').'<br/><br/>'.
@@ -581,6 +584,9 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
         } elseif (in_array('ERR: a backup is running', $output, TRUE)) {
             // respaldo y restauración se excluyen: hay un respaldo en curso
             $smarty->assign('ERROR_MSG', _tr('A backup is running. Wait for it to finish and try again.'));
+        } elseif (in_array('ERR: an import is running', $output, TRUE)) {
+            // la importación de un respaldo de Issabel 5 excluye respaldos y restauraciones
+            $smarty->assign('ERROR_MSG', _tr('An import is running. Wait for it to finish and try again.'));
         } else {
             $sMensaje = _tr('Could not restore from backup file').': '.htmlspecialchars($_POST['backup_file'], ENT_QUOTES, 'UTF-8').'<br/>'.
                 _tr('Output follows: ').'<br/><br/>'.
@@ -1167,7 +1173,7 @@ function upload_backup_file($smarty, $dir_backup) {
             return;
         }
 
-        $smarty->assign("mb_message",_tr("Upload successfully"));
+        backup_restore_notice_success($smarty, _tr("Upload successfully"));
 
     } else {
 

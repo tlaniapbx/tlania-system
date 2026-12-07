@@ -35,6 +35,7 @@
 </ol>
 <p>La importación solo se acepta en un Tlania recién instalado (sin extensiones, troncales ni buzones propios). Si un paso falla, pulse "Importar ahora" otra vez para continuar desde ese paso. Antes de cambiar nada, la importación guarda un punto de restauración; para deshacerla, ejecute <code>tlania-import --rollback</code> como root. El registro queda en /var/log/tlania/import.log y el informe en /var/lib/tlania/import.</p>
 <p>Revise las troncales importadas antes de hacer llamadas: quedan activas como en el sistema anterior.</p>
+<p>Mientras corre una importación no se puede crear un respaldo ni restaurar otro, y no se puede iniciar otra importación (tampoco con <code>tlania-import</code> desde la consola); la página lo indica. Espere a que termine.</p>
 
 
 <h2>Subir y eliminar respaldos</h2>

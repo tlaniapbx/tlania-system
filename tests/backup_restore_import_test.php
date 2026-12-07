@@ -335,6 +335,25 @@ $sd = array_filter(calls($hLog), function ($x) { return $x[0] == 'systemd-run'; 
 ok($rc != 0 && count($sd) == 0 && strpos($err, 'a backup is running') !== FALSE, 'tlaniaimport does not start while a backup is running');
 flock($hl, LOCK_UN);
 fclose($hl);
+// una importación desde la consola (tlania-import.lock exclusivo): ni análisis ni importación desde la web
+$hl = fopen("$run/tlania-import.lock", 'c');
+flock($hl, LOCK_EX);
+foreach (array('analyze', 'import') as $mode) {
+    @unlink($hLog);
+    list($rc, $out, $err) = $h(array('--start', $mode, '--file', $i5));
+    $sd = array_filter(calls($hLog), function ($x) { return $x[0] == 'systemd-run'; });
+    ok($rc != 0 && count($sd) == 0 && strpos($err, 'ERR: an import is already running') !== FALSE,
+        "tlaniaimport --start $mode does not start while tlania-import runs from the console ($err)");
+}
+flock($hl, LOCK_UN);
+// un análisis desde la consola (compartido): el análisis web puede correr a la vez
+flock($hl, LOCK_SH);
+@unlink($hLog);
+list($rc, $out, $err) = $h(array('--start', 'analyze', '--file', $i5));
+$sd = array_filter(calls($hLog), function ($x) { return $x[0] == 'systemd-run'; });
+ok($rc == 0 && count($sd) == 1, 'tlaniaimport --start analyze runs while a console analysis (--dry-run) runs ('.$err.')');
+flock($hl, LOCK_UN);
+fclose($hl);
 // estado
 file_put_contents("$run/tlania-import-web.info", "MODE analyze\nFILE $i5\n");
 file_put_contents("$run/tlania-import-web.log", "note: x\nTLANIA-IMPORT-EXIT rc=0\n");
@@ -380,6 +399,19 @@ $arrLangModule = array();
 $hlp = file_get_contents("$BR/help/es.hlp");
 ok(strpos($hlp, 'Importar') !== FALSE && strpos($hlp, 'migrate with tlania-import') === FALSE && strpos($hlp, 'tlania-export y tlania-import') === FALSE,
     'help/es.hlp explains the Import button');
+
+/* 7. los avisos de éxito del módulo usan la caja de éxito del tema (mb_type 'success', tlania-theme _common/index.tpl);
+ * los de error siguen sin mb_type (la caja por omisión) */
+$smarty = new FakeSmarty();
+backup_restore_notice_success($smarty, 'Upload successfully');
+ok($smarty->vars === array('mb_message' => 'Upload successfully', 'mb_type' => 'success'),
+    'a success notice assigns mb_message and mb_type success ('.json_encode($smarty->vars).')');
+$src = file_get_contents("$BR/index.php");
+foreach (array("_tr('SUCCESSFUL').\". \"._tr('EVERYDAYBACKUP')", "_tr('SUCCESSFUL').\". \"._tr('NOHEAVYCONTENT')", "_tr('SUCCESSFUL')", '_tr("Upload successfully")') as $m)
+    ok(strpos($src, "backup_restore_notice_success(\$smarty, $m") !== FALSE, "index.php shows $m as a success notice");
+ok(!preg_match('/assign\(\s*["\']mb_message["\']\s*,\s*_tr\(\s*["\'](SUCCESSFUL|Upload successfully)/', $src),
+    'no success text is assigned as a plain (default) message box');
+ok(substr_count($src, "mb_type") == 0, 'index.php sets mb_type only through backup_restore_notice_success()');
 
 echo ($fails ? "FAILED: $fails check(s)\n" : "OK\n");
 exit($fails ? 1 : 0);

@@ -219,6 +219,60 @@ ok(file_exists("$flag.started") && strpos($err, 'already running') === FALSE && 
     'after kill -9 of the holder the lock is released and the next backup goes on (err='.json_encode($err).')');
 
 /* ------------------------------------------------------------------ */
+/* 2c. Respaldo, restauración e importación se excluyen                */
+/* ------------------------------------------------------------------ */
+/* tlania-import (consola o unidad tlania-import-web) tiene tlania-import.lock exclusivo y el cerrojo de respaldo
+ * mientras importa o revierte; un análisis (--dry-run) tiene tlania-import.lock compartido y nada más. */
+$importLock = "$SCRATCH/run/tlania-import.lock";
+$holdImport = function ($iMode, $bBackupToo) use ($importLock, $backupLock) {
+    $h = array(fopen($importLock, 'c'));
+    flock($h[0], $iMode);
+    if ($bBackupToo) { $h[] = fopen($backupLock, 'c'); flock($h[1], LOCK_EX); }
+    return $h;
+};
+$release = function (array $h) { foreach ($h as $x) { flock($x, LOCK_UN); fclose($x); } };
+$restoreArgs = array('--restore', '--detach', '--backupfile', $backupName, '--tmpdir', $backupDir, '--components', 'as_db');
+// una importación en curso (los dos cerrojos)
+$held = $holdImport(LOCK_EX, TRUE);
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && strpos($err, 'FATAL') === FALSE,
+    'a backup while an import runs is refused with a clear message (rc='.$rc.' err='.json_encode($err).')');
+list($rc, $out, $err) = runArgv(array_merge($cli, array('--automatic')));
+ok($rc === 1 && strpos($err, 'ERR: an import is running') !== FALSE,
+    '--automatic while an import runs is refused with exit 1 (rc='.$rc.' err='.json_encode($err).')');
+@unlink($sdLog);
+touch("$backupDir/$backupName");
+list($rc, $out, $err) = runArgv(array_merge($cli, $restoreArgs));
+unlink("$backupDir/$backupName");
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && !file_exists($sdLog),
+    'a restore while an import runs is refused before systemd-run (rc='.$rc.' err='.json_encode($err).')');
+$release($held);
+// el arranque de una importación: tlania-import.lock exclusivo antes de tomar el cerrojo de respaldo
+$held = $holdImport(LOCK_EX, FALSE);
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE,
+    'a backup while an import is starting (import lock only) is refused (err='.json_encode($err).')');
+@unlink($sdLog);
+touch("$backupDir/$backupName");
+list($rc, $out, $err) = runArgv(array_merge($cli, $restoreArgs));
+unlink("$backupDir/$backupName");
+ok($rc != 0 && strpos($err, 'ERR: an import is running') !== FALSE && !file_exists($sdLog),
+    'a restore while an import is starting is refused before systemd-run (err='.json_encode($err).')');
+$release($held);
+// un análisis no cambia nada: el respaldo sigue (falla después por la causa simulada)
+$held = $holdImport(LOCK_SH, FALSE);
+list($rc, $out, $err) = runArgv(array_merge($cli, $args));
+ok(strpos($err, 'import') === FALSE && strpos($err, 'FATAL') !== FALSE,
+    'a backup during an analysis (--dry-run) goes on (err='.json_encode($err).')');
+$release($held);
+// comportamiento previo: sin importación la restauración desde la GUI arranca
+@unlink($sdLog);
+touch("$backupDir/$backupName");
+list($rc, $out, $err) = runArgv(array_merge($cli, $restoreArgs));
+unlink("$backupDir/$backupName");
+ok($rc === 0 && file_exists($sdLog), 'previous behavior: with no import the restore starts (err='.json_encode($err).')');
+
+/* ------------------------------------------------------------------ */
 /* 3. El módulo web muestra el rechazo traducido                       */
 /* ------------------------------------------------------------------ */
 $helper = "$SCRATCH/bin/tlania-helper";
@@ -279,6 +333,24 @@ ok(strpos($msg, $backupBusy) !== FALSE && strpos($msg, 'restore_status') === FAL
 ok(isset($arrLangModule[$restoreBusy]) && $arrLangModule[$restoreBusy] === 'Hay una restauración en curso. Espere a que termine e inténtelo de nuevo.'
         && isset($arrLangModule[$backupBusy]) && $arrLangModule[$backupBusy] === 'Hay un respaldo en curso. Espere a que termine e inténtelo de nuevo.',
     'es.lang translates both messages');
+$_POST = array('process' => 'Process', 'as_db' => 'on');
+
+// respaldo o restauración durante una importación
+$importBusy = 'An import is running. Wait for it to finish and try again.';
+file_put_contents($helper, "#!/bin/bash\necho 'ERR: an import is running' >&2\nexit 1\n");
+$smarty = new FakeSmarty();
+process_backup($smarty, "$SCRATCH/tpl", 'backup_restore');
+$msg = isset($smarty->vars['ERROR_MSG']) ? (string)$smarty->vars['ERROR_MSG'] : '';
+ok($msg === $importBusy, 'the web module explains that an import is running when a backup is refused ('.json_encode($msg).')');
+touch("$backupDir/$backupName");
+$smarty = new FakeSmarty();
+$_POST = array('backup_file' => $backupName, 'as_db' => 'on');
+process_restore($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
+$msg = isset($smarty->vars['ERROR_MSG']) ? (string)$smarty->vars['ERROR_MSG'] : '';
+ok(strpos($msg, $importBusy) !== FALSE && strpos($msg, 'restore_status') === FALSE,
+    'the web module explains that an import is running when a restore is refused ('.json_encode($msg).')');
+ok(isset($arrLangModule[$importBusy]) && $arrLangModule[$importBusy] === 'Hay una importación en curso. Espere a que termine e inténtelo de nuevo.',
+    'es.lang translates the import message');
 $_POST = array('process' => 'Process', 'as_db' => 'on');
 
 // comportamiento previo: cualquier otro error muestra la salida del auxiliar

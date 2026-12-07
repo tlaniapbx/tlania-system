@@ -248,6 +248,14 @@ function backup_restore_import_status()
     return array('state' => $regs[1], 'mode' => $regs[2], 'file' => $regs[3], 'output' => (string)substr($sOutput, strlen($regs[0])));
 }
 
+/* aviso de éxito: la caja de mensajes del tema con el estilo de éxito (mb_type, tlania-theme _common/index.tpl:
+ * success|info|warning|danger; sin mb_type la caja por omisión, la de los errores) */
+function backup_restore_notice_success($smarty, $sMessage)
+{
+    $smarty->assign('mb_message', $sMessage);
+    $smarty->assign('mb_type', 'success');
+}
+
 /* TRUE cuando el último análisis de $sBackupFile terminó bien (solo entonces se ofrece y se acepta la importación) o
  * cuando su importación falló: tlania-import continúa desde el paso fallido con el mismo respaldo */
 function backup_restore_import_ready(array $status, $sBackupFile)
