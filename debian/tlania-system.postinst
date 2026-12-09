@@ -38,12 +38,13 @@ case "$1" in
 
         if [ -z "$2" ]; then
             # primera instalación: DAHDI es opcional; cuando dahdi-tools está instalado y aún no tiene
-            # genconf_parameters, se selecciona oslec como cancelador de eco predeterminado. Un archivo
-            # (o enlace) existente pertenece al administrador o a dahdi-tools y se conserva.
+            # genconf_parameters, se selecciona oslec como cancelador de eco predeterminado y la zona de
+            # tonos de México (lc_country mx: loadzone/defaultzone de system.conf; dahdi_genconf usa us si
+            # falta, PBA-007). Un archivo (o enlace) existente pertenece al administrador o a dahdi-tools y se conserva.
             if [ -d /etc/dahdi ] && [ ! -L /etc/dahdi ] && \
                [ ! -e /etc/dahdi/genconf_parameters ] && [ ! -L /etc/dahdi/genconf_parameters ]; then
                 printf '%s\n' "echo_can oslec" "bri_sig_style bri" \
-                    "context_lines from-pstn" "context_phones default" > /etc/dahdi/genconf_parameters
+                    "context_lines from-pstn" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
             fi
         fi
 
