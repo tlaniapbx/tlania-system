@@ -179,13 +179,16 @@ run() { # <root> <script> <args...>
     local r=$1 s=$2; shift 2
     PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride KEA_DIST_MD5=${KEA_DIST_MD5:-} sh "$r/$s" "$@" 2>"$r/$s.err"
 }
-seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
+seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx")
+# semilla de las versiones anteriores, sin lc_country (PBA-007)
+seed_old=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
 # primera instalación con /etc/dahdi presente: se escribe la semilla, se agrega el override 0700
 r=$(mkroot first); mkdir -p "$r/etc/dahdi"; chmod 0755 "$r/var/lib/tlania/backupengine"
 run "$r" postinst configure ""; rc=$?
 check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
 check "first install: genconf_parameters seeded (oslec)" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
+check "first install: genconf_parameters sets the Mexican tone zone (lc_country mx, PBA-007)" 'grep -qx "lc_country mx" "$r/etc/dahdi/genconf_parameters"'
 check "first install: statoverride root root 0700 on the restore point directory" \
     'grep -qx "root root 0700 $r/var/lib/tlania/backupengine" "$r/statoverride" && [ "$(stat -c %a "$r/var/lib/tlania/backupengine")" = 700 ]'
 check "first install: statoverride asterisk asterisk 0750 on /var/www/backup (GUI uploads and deletes)" \
@@ -318,6 +321,8 @@ check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/g
 check "purge: both statoverrides removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
 check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'
 check "purge: purge request written" '[ -f "$r/var/lib/tlania/modules/$P.purge" ]'
+r=$(purge_case oldseed "$seed_old" 0 | tail -1)
+check "purge: the unchanged seed of earlier versions is deleted too" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 r=$(purge_case changed "echo_can mg2" 1 | tail -1)
 check "purge: a changed genconf_parameters is kept" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "echo_can mg2" ]'
 check "purge: restore points kept, and said" '[ -d "$r/var/lib/tlania/backupengine/rp1" ] && grep -q "restore points kept in" "$r/postrm.err"'

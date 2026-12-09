@@ -89,6 +89,7 @@ check "privileged helpers root:root 0755" \
 check "restore point directory root:root 0700" '[ "$(stat -c "%U:%G %a" $BE)" = "root:root 700" ]'
 check "restore point directory statoverride" 'dpkg-statoverride --list $BE | grep -qE "^root root 0?700 $BE\$"'
 check "genconf_parameters seeded on first install (oslec)" 'grep -qx "echo_can oslec" $GENCONF'
+check "genconf_parameters seeded with the Mexican tone zone (lc_country mx)" 'grep -qx "lc_country mx" $GENCONF'
 
 # DHCP: dhcpconfig escribe /etc/kea/kea-dhcp4.tlania; kea-dhcp4.conf, un conffile de
 # kea-dhcp4-server, permanece idéntico byte a byte y el drop-in hace que kea-dhcp4 lea el archivo de Tlania
@@ -163,7 +164,7 @@ check "reinstall: the pass logs update for $P, never install" \
 check "reinstall: menus back, backup row intact" '[ "$(menus)" = 4 ] && [ "$(autob)" = 1 ]'
 
 # --- purga (genconf_parameters vuelve a la semilla: se elimina) ---
-printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" > $GENCONF
+printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx" > $GENCONF
 dpkg --purge $P > "$T/purge.log" 2>&1; rc=$?
 check "purge succeeds (rc=$rc)" '[ $rc = 0 ]'
 for n in $MODDBS; do
