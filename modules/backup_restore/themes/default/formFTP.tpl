@@ -11,71 +11,30 @@
 </table>
 
 <div id="table_center" class="tabFormFTP">
-    <div class="letra12">
-        <b><br/>&nbsp;&nbsp;{$TITLE}</b>
-    </div>
-    <div id="content">
-        <div class="divs">
-            <table style="font-size: 26px;" width="75%" >
-                <tr class="letra12">
-                    <td align="left"><b>{$local.LABEL}: </b></td>
-                    <td align="center"><b>{$server_ftp.LABEL}: </b></td>
-                </tr>
-            </table>
+    <p class="ftp-hint letra12"><b>{$TITLE}</b></p>
+    <div id="home" class="ftp-layout">
+        <div id="lef" class="ftp-list">
+            <b>{$local.LABEL}:</b>
+            <ul id="sortable1" class='droptrue'>
+            {foreach from=$local_files item=file}
+            <li class='ui-state-default' id='inn_{$file}'><b class='item'>{$file}</b></li>
+            {/foreach}
+            </ul>
         </div>
-        <div id="home">
-            <div id="lef">
-                <ul id="sortable1" class='droptrue'>
-                {* {$LOCAL_LI} *}
-                {foreach from=$local_files item=file}
-                <li class='ui-state-default' id='inn_{$file}'><b class='item'>{$file}</b></li>
-                {/foreach}
-                </ul>
-            </div>
-            <div id="med">
-            </div>
-            <div id="cen">
-                <ul id="sortable2" class='droptrue2'>
-                {* {$REMOTE_LI} *}
-                {foreach from=$remote_files item=file}
-                <li class='ui-state-default' id='out_{$file}'><b class='item'>{$file}</b></li>
-                {/foreach}
-                </ul>
-            </div>
-            <div id="rig">
-                <table style="font-size: 16px;" width="25%" >
-                    <tr class="letra12">
-                        <td align="left"><b>{$server.LABEL}: <span  class="required">*</span></b></td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left">{$server.INPUT}</td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left"><b>{$port.LABEL}: <span  class="required">*</span></b></td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left">{$port.INPUT}</td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left"><b>{$user.LABEL}: <span  class="required">*</span></b></td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left">{$user.INPUT}</td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left"><b>{$password.LABEL}: <span  class="required">*</span></b></td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left">{$password.INPUT}</td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left"><b>{$pathServer.LABEL}: <span  class="required">*</span></b></td>
-                    </tr>
-                    <tr class="letra12">
-                        <td align="left">{$pathServer.INPUT}</td>
-                    </tr>
-                </table>
-            </div>
+        <div id="cen" class="ftp-list">
+            <b>{$server_ftp.LABEL}:</b>
+            <ul id="sortable2" class='droptrue2'>
+            {foreach from=$remote_files item=file}
+            <li class='ui-state-default' id='out_{$file}'><b class='item'>{$file}</b></li>
+            {/foreach}
+            </ul>
+        </div>
+        <div id="rig" class="ftp-credentials letra12">
+            <label><b>{$server.LABEL}: <span class="required">*</span></b>{$server.INPUT}</label>
+            <label><b>{$port.LABEL}: <span class="required">*</span></b>{$port.INPUT}</label>
+            <label><b>{$user.LABEL}: <span class="required">*</span></b>{$user.INPUT}</label>
+            <label><b>{$password.LABEL}: <span class="required">*</span></b>{$password.INPUT}</label>
+            <label><b>{$pathServer.LABEL}: <span class="required">*</span></b>{$pathServer.INPUT}</label>
         </div>
     </div>
 </div>

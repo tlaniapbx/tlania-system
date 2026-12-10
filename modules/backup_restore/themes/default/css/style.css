@@ -3,83 +3,43 @@
     margin:0 auto;
 }
 
+/* A-10: Respaldo FTP. Las dos listas y el formulario de credenciales van en una cuadrícula que pasa a una
+   columna en pantallas angostas; las listas usan los colores del tema en lugar de una barra gris fija. */
+.ftp-hint { margin: 8px 0 12px; }
+.ftp-layout {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 16px;
+    align-items: start;
+}
+.ftp-list > b { display: block; margin-bottom: 6px; }
+.ftp-credentials { display: flex; flex-direction: column; gap: 10px; }
+.ftp-credentials label { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+.ftp-credentials input { box-sizing: border-box; width: 100%; }
+
 #sortable1, #sortable2 {
     list-style-type: none;
+    box-sizing: border-box;
     margin: 0;
-    float: left;
-    margin-right: 10px;
-    background: #656565;
-    padding: 2px;
-    width: 316px;
-    -webkit-border-radius: 5px;
-    -moz-border-radius: 5px;
-    border-radius: 5px;
+    padding: 6px;
+    min-height: 120px;
+    background: var(--tl-subtle, #f4f4f4);
+    border: 1px dashed var(--tl-outline, #ccc);
+    border-radius: var(--tl-radius, 8px);
 }
 
 #sortable1 li, #sortable2 li {
-    margin: 2px;
-    padding: 5px;
-    font-size: 1.2em;
-    width: 300px;
-    -webkit-border-radius: 10px;
-    -moz-border-radius: 10px;
-    border-radius: 10px;
-}
-
-#content{
-    margin: 2px 2px 2px 2px;
-    padding: 5px 5px 5px 5px;
-    width:99%;
-    height:90%;
-}
-
-#buttons{
-    position:relative;
-    top:10px;
-    left:180px;
-    width:200px;
-    clear: both;
+    margin: 4px 0;
+    padding: 6px 10px;
+    overflow-wrap: anywhere;
+    background: var(--tl-surface, #fff);
+    border: 1px solid var(--tl-outline, #ccc);
+    border-radius: var(--tl-radius-sm, 6px);
+    color: var(--tl-text, #222);
 }
 
 .item{
-    font-size: 0.6em;
-}
-
-.divs{
-    margin: 2px 2px 2px 2px;
-    padding: 5px 5px 5px 5px;
-}
-
-#lef{
-    margin: 2px 2px 2px 2px;
-    padding: 5px 5px 5px 5px;
-    width:35%;
-    height:95%;
-    float:left;
-}
-
-#med{
-    padding: 5px 5px 5px 5px;
-    margin: 2px 2px 2px 2px;
-    width:8%;
-    height:95%;
-    float:left;
-}
-
-#cen{
-    padding: 5px 5px 5px 5px;
-    margin: 2px 2px 2px 2px;
-    width:35%;
-    height:95%;
-    float:left;
-}
-
-#rig{
-    margin: 2px 2px 2px 2px;
-    padding: 5px 5px 5px 5px;
-    width:16%;
-    height:95%;
-    float:left;
+    font-size: 0.9em;
 }
 
 .tabForm2{
@@ -93,16 +53,11 @@
     background-position: top;
 }
 li.ui-state-default{
-    line-height:5px;
     cursor:move;
 }
 .tabFormFTP {
-    border-color: #999;
-    color: #AAA;
-    border-top: 1px solid #AAA;
-    border-bottom: 1px solid #AAA;
-    background-repeat: repeat-x;
-    background-position: top;
+    border-top: 1px solid var(--tl-outline, #ccc);
+    padding-top: 4px;
 }
 
 /* Arreglo temporal para droppable que no recibe elemento en lista vacía de
@@ -145,6 +100,12 @@ altura 0 (Elastix bug #1526) */
     display: inline-flex;
     align-items: center;
     gap: 6px;
+}
+/* A-18: jquery-filestyle oculta el campo de archivo con position: absolute y clip, pero conserva su ancho
+   natural (unos 300 px) y a 390 px salía del borde derecho y daba barra horizontal a toda la página. */
+.neo-table-header-row input[type=file].jfilestyle {
+    width: 1px;
+    height: 1px;
 }
 .neo-table-header-row .jfilestyle {
     display: inline-flex;
