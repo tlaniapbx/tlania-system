@@ -1286,20 +1286,21 @@ function be_restore_stage()
 }
 
 /* Política de modos: nunca setuid/setgid/sticky ni escritura para otros. Un archivo conserva los
- * demás bits del respaldo (phpagi.conf 0640, voicemail.conf 0660: un secreto nunca queda legible
- * por más usuarios de los que tenía, T6-07) y su propietario siempre puede leerlo y escribirlo.
- * Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los modos
- * que crea su propietario: archivos 0600 y directorios 0700. */
+ * demás bits del respaldo tal cual (phpagi.conf 0640, voicemail.conf 0660, version 0460: nunca
+ * queda con más permisos de los que tenía, T6-07). Un directorio también conserva los suyos
+ * (backup y keys 0770); solo su propietario recibe siempre rwx, que el restaurador necesita para
+ * crear su contenido. Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los
+ * modos que crea su propietario: archivos 0600 y directorios 0700. */
 function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0600;
-    return 0600 | ($iArchiveMode & 0175);
+    return $iArchiveMode & 0775;
 }
 
 function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0700;
-    return 0755 | ($iArchiveMode & 020);
+    return 0700 | ($iArchiveMode & 0075);
 }
 
 /**
@@ -4119,11 +4120,21 @@ function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 /* El sasldb2 restaurado contiene la entrada de administrador de Cyrus del ORIGEN, por lo que el
  * cyrususerpwd del destino (/etc/tlania.conf) ya no inicia sesión. Se restablece solo la entrada de administrador a partir de la
  * contraseña del destino, como hace tlania-admin-passwords (saslpasswd2 -c cyrus -u example.com,
- * contraseña por stdin); las entradas SASL de los propios usuarios restauradas se conservan. */
+ * contraseña por stdin); las entradas SASL de los propios usuarios restauradas se conservan.
+ * Cada ejecución de saslpasswd2 (-c o -d) escribe en el diario tres líneas «error deleting entry
+ * from sasldb: BDB0073 DB_NOTFOUND» (Cyrus SASL borra los secretos de mecanismo que no existen,
+ * T6-08): cuando el sasldb2 restaurado ya acepta la contraseña del destino (respaldo del mismo
+ * sistema), un LOGIN IMAP lo comprueba y la entrada no se vuelve a fijar. */
 function be_email_reset_admin_sasl($sLevelTag)
 {
     $cfg = email_cyrus_config();
     if (is_null($cfg)) return TRUE;     // nada que restablecer; be_email_imap_login lo reporta
+    be_email_fix_sasldb();              // Cyrus debe poder leer el sasldb2 restaurado
+    $cyr = new cyradm($cfg, email_transport_for('imap_transport_factory'));
+    if ($cyr->imap_login()) {
+        $cyr->imap_logout();
+        return TRUE;
+    }
     return be_email_sasl_set($sLevelTag, $cfg['ADMIN'], $cfg['PASS'], FALSE);
 }
 
