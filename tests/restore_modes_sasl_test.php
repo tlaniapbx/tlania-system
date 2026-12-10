@@ -25,7 +25,8 @@
  *
  * T6-07: un respaldo y su restauración con el código real (backupComponent_dir y
  * restoreComponent_dir) conservan el modo de cada archivo de /etc/asterisk: phpagi.conf y los
- * demás archivos con secretos siguen 0640/0660 en lugar de quedar legibles por todos; los bits
+ * demás archivos con secretos siguen 0640/0660 en lugar de quedar legibles por todos, version
+ * sigue 0460 y los directorios backup y keys siguen 0770 (VT6: pasaban a 0660 y 0775); los bits
  * setuid/setgid y la escritura para otros se siguen quitando.
  * T6-08: sin base sasldb2 no hay nada que borrar y saslpasswd2 no se ejecuta; con la base, solo se
  * borran las entradas que existen (saslpasswd2 -d de una entrada ausente escribe un error
@@ -136,6 +137,17 @@ foreach ($modes as $sName => $iMode) {
     file_put_contents("$ETC/$sName", "; $sName\n");
     chmod("$ETC/$sName", $iMode);
 }
+// paquete de Tlania: version 0460 y los directorios backup y keys 0770 (VT6, T6-07)
+file_put_contents("$ETC/version", "5.0\n");
+chmod("$ETC/version", 0460);
+$dirModes = array('backup' => 0770, 'keys' => 0770, 'open' => 0755, 'private' => 0700,
+    'wide' => 0777, 'sgid' => 02770);
+foreach ($dirModes as $sName => $iMode) {
+    mkdir("$ETC/$sName");
+    file_put_contents("$ETC/$sName/file.conf", "x\n");
+    chmod("$ETC/$sName/file.conf", 0640);
+    chmod("$ETC/$sName", $iMode);
+}
 file_put_contents("$ETC/world.conf", "w\n");
 chmod("$ETC/world.conf", 0666);
 file_put_contents("$ETC/suid.sh", "#!/bin/sh\n");
@@ -153,6 +165,15 @@ check($r === TRUE, 'T6-07: the restore succeeds');
 foreach ($modes as $sName => $iMode) {
     check(is_file("$ETC/$sName") && mode_of("$ETC/$sName") === $iMode,
         sprintf('T6-07: %s keeps mode %04o from the archive (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
+}
+check(is_file("$ETC/version") && mode_of("$ETC/version") === 0460,
+    sprintf('T6-07: version keeps mode 0460 from the archive, no write bit added for its owner (got %04o)', @mode_of("$ETC/version")));
+$dirExpect = array('backup' => 0770, 'keys' => 0770, 'open' => 0755, 'private' => 0700,
+    'wide' => 0775, 'sgid' => 0770);
+foreach ($dirExpect as $sName => $iMode) {
+    check(is_dir("$ETC/$sName") && mode_of("$ETC/$sName") === $iMode
+        && is_file("$ETC/$sName/file.conf") && mode_of("$ETC/$sName/file.conf") === 0640,
+        sprintf('T6-07: directory %s restored with mode %04o and its content (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
 }
 check(mode_of("$ETC/phpagi.conf") & 0007 ? FALSE : TRUE, 'T6-07: the AMI secret in phpagi.conf is not readable by others');
 check(mode_of("$ETC/world.conf") === 0664, 'previous behaviour: the world-write bit is still dropped (0666 -> 0664)');

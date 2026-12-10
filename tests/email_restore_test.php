@@ -741,6 +741,27 @@ foreach (array('with accounts' => array(array(1, 'nopw@example.com', '', 100)), 
     if ($acc) check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE && strpos($imap, 'user/nopw@example.com') !== FALSE,
         "FX-108 ($sCase): the admin IMAP login works and the mailbox is created");
 }
+/* T6-08: cada saslpasswd2 (-c o -d) escribe en el diario «error deleting entry from sasldb:
+ * BDB0073 DB_NOTFOUND» por cada secreto de mecanismo ausente que borra (3 líneas por ejecución con
+ * Cyrus SASL 2.1.28). Cuando el sasldb2 restaurado ya acepta el cyrususerpwd del destino (respaldo
+ * del mismo sistema), la entrada de administrador no se vuelve a fijar: ningún saslpasswd2. */
+$GLOBALS['IMAP_LOGIN_GATE'] = function () { return TRUE; };
+foreach (array('with accounts' => array(array(1, 'nopw@example.com', '', 100)), 'without accounts' => array()) as $sCase => $acc) {
+    make_email_db("$SCRATCH/email.db", array(1 => 'example.com'), $acc, array());
+    chmod("$SCRATCH/email.db", 0640);
+    reset_logs();
+    $dummy = array();
+    ob_start();
+    $r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+    ob_end_clean();
+    $imap = implode("\n", $IMAP_LOG);
+    check($r === TRUE, "T6-08 ($sCase): restore succeeds when the restored sasldb2 already accepts the target admin password");
+    check(read_log($LOGS['saslpasswd2']) === '',
+        "T6-08 ($sCase): no saslpasswd2 is run (no DB_NOTFOUND lines in the journal)");
+    check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE,
+        "T6-08 ($sCase): the target admin password is checked with an IMAP login");
+    if ($acc) check(strpos($imap, 'user/nopw@example.com') !== FALSE, "T6-08 ($sCase): the mailbox is still created");
+}
 unset($GLOBALS['IMAP_LOGIN_GATE']);
 
 if ($failures == 0) {
