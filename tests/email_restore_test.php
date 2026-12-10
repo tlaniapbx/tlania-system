@@ -186,7 +186,9 @@ foreach (array('reconstruct', 'systemctl') as $c) {
 file_put_contents("$stubDir/cyr_quota", "#!/bin/bash\n{ printf 'ARGV'; printf ' [%s]' \"\$@\"; printf '\\n'; }"
     ." >> \"$SCRATCH/cyr_quota.log\"\nm=\$(cat \"$SCRATCH/cyr_quota.fail\" 2>/dev/null)\n"
     ."[ \"\$m\" = all ] && exit 1\n[ \"\$m\" = global ] && [ \$# -le 1 ] && exit 1\nexit 0\n");
-foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'reconstruct', 'cyr_quota', 'cyr_expire', 'systemctl') as $c)
+// sasldblistusers2 -f DB: imprime DB.list (las entradas existentes)
+file_put_contents("$stubDir/sasldblistusers2", "#!/bin/bash\n[ \"\$1\" = -f ] && cat \"\$2.list\" 2>/dev/null\nexit 0\n");
+foreach (array('runuser', 'setsid', 'postconf', 'saslpasswd2', 'sasldblistusers2', 'reconstruct', 'cyr_quota', 'cyr_expire', 'systemctl') as $c)
     chmod("$stubDir/$c", 0755);
 putenv('PATH='.$stubDir.':'.getenv('PATH'));
 
@@ -243,6 +245,7 @@ check($bShared, 'no other component is restored as a private tree');
 
 $GLOBALS['BE_EMAIL_TOOLS'] = array(
     'postconf' => "$stubDir/postconf", 'saslpasswd2' => "$stubDir/saslpasswd2",
+    'sasldblistusers2' => "$stubDir/sasldblistusers2",
     'reconstruct' => "$stubDir/reconstruct", 'cyr_quota' => "$stubDir/cyr_quota",
     'cyr_expire' => "$stubDir/cyr_expire",
     'systemctl' => "$stubDir/systemctl",
@@ -425,7 +428,30 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y"
         array('alice@example.com', '-x'),
         array('alice@example.com', "al\nice@example.com"),
     ));
+// T6-08: sin sasldb2 no hay entradas SASL que borrar: saslpasswd2 -d no se ejecuta
+@unlink("$SCRATCH/sasldb2");
+reset_logs();
+file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
+$GLOBALS['BE_RESTORE_SELECTION'] = array('em_db', 'em_mailbox');
+$r = prerestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
+check(!preg_match('/^ARGV \[-d\]/m', read_log($LOGS['saslpasswd2'])),
+    'T6-08: without sasldb2 no saslpasswd2 -d is run (no DB_NOTFOUND in the journal)');
+check(strpos(implode("\n", $IMAP_LOG), 'DELETE "user/alice@example.com"') !== FALSE,
+    'T6-08: without sasldb2 the mailboxes are still deleted');
+make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y", 3 => 'other.net'), array(
+        array(1, 'alice@example.com', 'pw', 100),
+        array(3, '-rf@other.net', 'pw', 100),
+        array(2, "z@bad.com\nx=y", 'pw', 100),
+    ), array(
+        array('alice@example.com', 'alice@example.com'),
+        array('alice@example.com', '-x'),
+        array('alice@example.com', "al\nice@example.com"),
+        array('alice@example.com', 'gone@example.com'),
+    ));
 $before = hash_file('sha256', "$SCRATCH/email.db");
+// con sasldb2 solo se borran las entradas que existen (gone@example.com no está en la base)
+file_put_contents("$SCRATCH/sasldb2", "SASLDB\n");
+file_put_contents("$SCRATCH/sasldb2.list", "alice@example.com: userPassword\ncyrus@example.com: userPassword\n");
 reset_logs();
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
 // em_db restaurada junto con em_mailbox (em_db sola conserva los buzones: backupengine_fixes_test)
@@ -436,6 +462,7 @@ $sasl = read_log($LOGS['saslpasswd2']);
 $imap = implode("\n", $IMAP_LOG);
 check(strpos($imap, 'DELETE "user/alice@example.com"') !== FALSE, 'current account mailbox deleted through cyradm');
 check(strpos($sasl, 'ARGV [-d] [--] [alice@example.com]') !== FALSE, 'current SASL user deleted (argv)');
+check(strpos($sasl, 'gone@example.com') === FALSE, 'T6-08: an alias without a sasldb2 entry is not deleted (no DB_NOTFOUND)');
 check(strpos($sasl, '[-x]') === FALSE && strpos($sasl, "al\nice") === FALSE && strpos($sasl, '-rf') === FALSE,
     'hostile aliases/usernames never reach saslpasswd2 -d');
 check(strpos($imap, '-rf') === FALSE && strpos($imap, 'bad.com') === FALSE, 'hostile names never reach IMAP DELETE');

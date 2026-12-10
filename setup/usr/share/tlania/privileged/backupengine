@@ -1285,13 +1285,15 @@ function be_restore_stage()
     return be_private_dir($BE_RESTORE_ROOT, 'stage');
 }
 
-/* Política de modos: nunca setuid/setgid/sticky; solo bits de escritura de grupo y de ejecución.
+/* Política de modos: nunca setuid/setgid/sticky ni escritura para otros. Un archivo conserva los
+ * demás bits del respaldo (phpagi.conf 0640, voicemail.conf 0660: un secreto nunca queda legible
+ * por más usuarios de los que tenía, T6-07) y su propietario siempre puede leerlo y escribirlo.
  * Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los modos
  * que crea su propietario: archivos 0600 y directorios 0700. */
 function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0600;
-    return 0644 | ($iArchiveMode & 020) | (($iArchiveMode & 0111) ? 0111 : 0);
+    return 0600 | ($iArchiveMode & 0175);
 }
 
 function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
@@ -3949,6 +3951,7 @@ function be_email_tool($sTool)
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
+        'sasldblistusers2'  =>  '/usr/sbin/sasldblistusers2',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
     static $platform = array('reconstruct' => 'bin.reconstruct', 'cyr_quota' => 'bin.cyr_quota',
@@ -4078,6 +4081,26 @@ function be_email_fix_sasldb()
     if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
 }
 
+/* Entradas de sasldb2 (nombre => TRUE): array() cuando la base no existe, NULL cuando no se pudo
+ * listar. saslpasswd2 -d de una entrada ausente escribe «BDB0073 DB_NOTFOUND» en el diario (T6-08). */
+function be_email_sasl_entries()
+{
+    $sDb = be_email_cfg('sasldb');
+    clearstatcache();
+    if (!file_exists($sDb) && !is_link($sDb)) return array();
+    if (!is_executable(be_email_tool('sasldblistusers2'))) return NULL;
+    $output = NULL;
+    if (be_run(array(be_email_tool('sasldblistusers2'), '-f', $sDb), $output, array('stderr' => '/dev/null')) != 0)
+        return NULL;
+    $entries = array();
+    foreach ($output as $sLine) {
+        // "usuario@reino: userPassword"
+        $i = strrpos($sLine, ': ');
+        if ($i !== FALSE) $entries[substr($sLine, 0, $i)] = TRUE;
+    }
+    return $entries;
+}
+
 // saslpasswd2 -p -c [-u realm] -- NAME, contraseña por stdin
 function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 {
@@ -4161,6 +4184,9 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $cyr = be_email_imap_login($sLevelTag);
     if ($cyr === FALSE) return FALSE;
 
+    // solo se borran las entradas SASL que existen (NULL: no se pudo listar, se borran todas)
+    $saslEntries = be_email_sasl_entries();
+
     $removedDomains = array();
     foreach ($domains as $d) {
         list($sDomain, $accounts) = $d;
@@ -4191,6 +4217,7 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                     $bSuccess = FALSE;
                     continue;
                 }
+                if (is_array($saslEntries) && !isset($saslEntries[$sAlias])) continue;
                 $output = NULL;
                 if (be_run(array(be_email_tool('saslpasswd2'), '-d', '--', $sAlias), $output) != 0) {
                     fwrite(STDERR, "ERR: $sLevelTag: failed to delete SASL user $sAlias for username $sUser\n");
