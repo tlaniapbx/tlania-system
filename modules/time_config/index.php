@@ -65,9 +65,7 @@ function _moduleContent(&$smarty, $module_name)
     $smarty->assign("INDEX_ACTUALIZAR",_tr("Apply changes"));
     $smarty->assign("TIME_MSG_1", _tr("The change of date and time can concern important  system processes.").'  '._tr("Are you sure you wish to continue?"));
 
-    $arrForm = array(
-    );
-    $oForm = new paloForm($smarty, $arrForm);
+    $oForm = new paloForm($smarty, time_config_form_fields());
 
 	// Zonas horarias ofrecidas: columna 3 de /usr/share/zoneinfo/zone.tab. El
 	// helper privilegiado dateconfig valida la elección de nuevo y la aplica
@@ -170,11 +168,27 @@ function _moduleContent(&$smarty, $module_name)
     $smarty->assign("CURRENT_DATETIME", time_config_js_datetime(time()));
     $smarty->assign('LISTA_ZONAS', $listaZonas);
     $smarty->assign('ZONA_ACTUAL', $sZonaActual);
-    // Abreviatura del mes en inglés, como esperan translateDate() y el datepicker
-    $smarty->assign("CURRENT_DATE", date('d M Y'));
     $smarty->assign("icon","modules/$module_name/images/system_preferences_datetime.png");
-	$sContenido .= $oForm->fetchForm("$local_templates_dir/time.tpl", _tr('Date and Time Configuration'), $_POST);
+    // El campo envía la abreviatura del mes en inglés, como espera translateDate()
+	$sContenido .= $oForm->fetchForm("$local_templates_dir/time.tpl", _tr('Date and Time Configuration'),
+        array_merge($_POST, array('date' => date('d M Y'))));
 	return $sContenido;
+}
+
+/* A-14: «Nueva Fecha» es el campo DATE de paloForm, como en Vacaciones: muestra el mes
+ * en el idioma activo («09 dic 2026») y envía la abreviatura en inglés («09 Dec 2026»). */
+function time_config_form_fields()
+{
+    return array(
+        'date' => array(
+            'LABEL'                  => _tr('New Date'),
+            'REQUIRED'               => 'no',
+            'INPUT_TYPE'             => 'DATE',
+            'INPUT_EXTRA_PARAM'      => array('FORMAT' => '%d %b %Y'),
+            'VALIDATION_TYPE'        => 'text',
+            'VALIDATION_EXTRA_PARAM' => '',
+        ),
+    );
 }
 
 /* Columna 3 (TZ) de zone.tab más UTC, ordenada; NULL cuando el archivo no se puede

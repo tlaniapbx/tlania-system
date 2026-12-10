@@ -1,12 +1,8 @@
 $(document).ready(function() {
-    $("#datepicker").datepicker({
-        changeMonth: true,
-        changeYear: true,
-        dateFormat:'dd M yy'
-    });
+    // El calendario de «Nueva Fecha» lo crea el campo DATE de paloForm (A-14)
     // Solo un cambio de fecha u hora ajusta el reloj (y desactiva NTP); un
     // cambio solo de zona horaria mantiene la sincronización NTP.
-    $("#datepicker, select[name^='ServerDate_']").on('change', function() {
+    $("input[name='date'], select[name^='ServerDate_']").on('change', function() {
         $('#configurar_hora').val('1');
     });
     setInterval(function() {

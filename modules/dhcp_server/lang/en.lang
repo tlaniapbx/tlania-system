@@ -44,6 +44,7 @@ $arrLangModule=array(
 "Information DHCP" => "Information",
 "The Service dhcpd can't stop" => "The Service dhcpd can't stop",
 "The Service dhcpd can't start" => "The Service dhcpd can't start",
+"The DHCP service was started" => "The DHCP service was started",
 "The start IP is outside the LAN network" => "The start IP is outside the LAN network",
 "The final IP is outside the LAN network" => "The final IP is outside the LAN network",
 "IP Range is invalid for available devices" => "IP Range is invalid for available devices",

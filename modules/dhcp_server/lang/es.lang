@@ -41,6 +41,7 @@ $arrLangModule=array(
 "Information DHCP" => "Información",
 "The Service dhcpd can't stop" => "No se puede parar el Servicio DHCP",
 "The Service dhcpd can't start" => "No se puede iniciar el Servicio DHCP",
+"The DHCP service was started" => "El servicio DHCP se inició",
 "The start IP is outside the LAN network" => "El inicio de la IP está fuera del área de trabajo de la red LAN",
 "The final IP is outside the LAN network" => "El final de la IP está fuera del área de trabajo de la red LAN",
 "IP Range is invalid for available devices" => "Rango de IP es inválido para el dispositivo disponible",

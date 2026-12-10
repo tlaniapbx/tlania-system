@@ -949,7 +949,7 @@ function comparePackageVersions($versionList_current, $versionList_torestore)
 }
 
 /************************  FUNCIONES PARA FTP BACKUP ***********************************/
-function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
+function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB, $bShowListError = TRUE)
 {
     global $arrConf;
 
@@ -991,7 +991,7 @@ function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
     // Listado de archivos local y remoto
     $smarty->assign('local_files', $pFTPBackup->obtainFiles($arrConf['dir']));
     $smarty->assign('remote_files', $pFTPBackup->listarArchivosTarFTP());
-    if ($pFTPBackup->errMsg != '') $smarty->assign('mb_message', $pFTPBackup->errMsg);
+    if ($bShowListError && $pFTPBackup->errMsg != '') $smarty->assign('mb_message', $pFTPBackup->errMsg);
 
     $oForm = new paloForm($smarty, createFieldForm());
     $htmlForm = $oForm->fetchForm("$local_templates_dir/formFTP.tpl", _tr('FTP Backup'), $ftpcred);
@@ -1007,11 +1007,17 @@ function saveNewFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
         // Validación básica, no vacío y VALIDATION_TYPE
         $smarty->assign("mb_title", _tr('Validation Error'));
         $arrErrores = $oForm->arrErroresValidacion;
+        // A-10: un renglón por campo, con el motivo del error
         $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br/>";
         if (is_array($arrErrores) && count($arrErrores) > 0) {
-            $strErrorMsg .= implode(', ', array_keys($arrErrores));
+            foreach ($arrErrores as $sCampo => $arrError) {
+                $strErrorMsg .= "<b>".htmlspecialchars($sCampo, ENT_QUOTES, 'UTF-8')."</b>: "
+                    .htmlspecialchars($arrError['mensaje'], ENT_QUOTES, 'UTF-8')."<br/>";
+            }
         }
         $smarty->assign("mb_message", $strErrorMsg);
+        // el aviso de credenciales sin configurar no reemplaza los errores de validación
+        return viewFormFTPBackup($smarty, $module_name, $local_templates_dir, $pDB, FALSE);
     } else {
         $server = getParameter("server");
         $port = getParameter("port");
@@ -1080,7 +1086,7 @@ function createFieldForm()
     $arrFields = array(
         "server"   => array(
             "LABEL"                  => _tr("Server FTP"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1088,7 +1094,7 @@ function createFieldForm()
             ),
         "port"   => array(
             "LABEL"                  => _tr("Port"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1096,7 +1102,7 @@ function createFieldForm()
             ),
         "user"   => array(
             "LABEL"                  => _tr("User"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1104,7 +1110,7 @@ function createFieldForm()
             ),
         "password"   => array(
             "LABEL"                  => _tr("Password"),
-            "REQUIRED"               => "si",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "PASSWORD",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1128,7 +1134,7 @@ function createFieldForm()
             ),
         "pathServer"   => array(
             "LABEL"                  => _tr("Path Server FTP"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
