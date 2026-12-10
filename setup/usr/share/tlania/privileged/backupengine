@@ -1285,13 +1285,15 @@ function be_restore_stage()
     return be_private_dir($BE_RESTORE_ROOT, 'stage');
 }
 
-/* Política de modos: nunca setuid/setgid/sticky; solo bits de escritura de grupo y de ejecución.
+/* Política de modos: nunca setuid/setgid/sticky ni escritura para otros. Un archivo conserva los
+ * demás bits del respaldo (phpagi.conf 0640, voicemail.conf 0660: un secreto nunca queda legible
+ * por más usuarios de los que tenía, T6-07) y su propietario siempre puede leerlo y escribirlo.
  * Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los modos
  * que crea su propietario: archivos 0600 y directorios 0700. */
 function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0600;
-    return 0644 | ($iArchiveMode & 020) | (($iArchiveMode & 0111) ? 0111 : 0);
+    return 0600 | ($iArchiveMode & 0175);
 }
 
 function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
@@ -1374,24 +1376,37 @@ function be_install_open($sBase, $sMode, $bFallback, array &$lines, $bPrivate = 
     return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback, 'private' => $bPrivate);
 }
 
-// Elimina el contenido de $sDir sin seguir enlaces simbólicos ni cruzar montajes
+/* Elimina el contenido de $sDir sin seguir enlaces simbólicos ni cruzar montajes. Los enlaces
+ * simbólicos se conservan: los de /etc/asterisk apuntan al árbol de módulos de TlaniaPBX
+ * (pjsip.conf, extensions.conf...) y la extracción del respaldo no los repone (T6-14).
+ * Devuelve TRUE cuando $sDir quedó vacío. */
 function be_install_empty($sDir, $iDev, array &$lines)
 {
     $list = @scandir($sDir);
-    if ($list === FALSE) return;
+    if ($list === FALSE) return FALSE;
+    $bEmpty = TRUE;
     foreach ($list as $sEntry) {
         if ($sEntry == '.' || $sEntry == '..') continue;
         $sPath = $sDir.'/'.$sEntry;
         $st = @lstat($sPath);
         if ($st === FALSE) continue;
-        if (($st['mode'] & 0170000) == 0040000) {
-            if ($st['dev'] != $iDev) continue;
-            be_install_empty($sPath, $iDev, $lines);
-            if (!@rmdir($sPath)) $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+        $iType = $st['mode'] & 0170000;
+        if ($iType == 0120000) {
+            $bEmpty = FALSE;
+        } elseif ($iType == 0040000) {
+            if ($st['dev'] != $iDev) { $bEmpty = FALSE; continue; }
+            if (!be_install_empty($sPath, $iDev, $lines)) {
+                $bEmpty = FALSE;
+            } elseif (!@rmdir($sPath)) {
+                $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+                $bEmpty = FALSE;
+            }
         } elseif (!@unlink($sPath)) {
             $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+            $bEmpty = FALSE;
         }
     }
+    return $bEmpty;
 }
 
 // Crea la cadena de directorios $sRel bajo $sBase; FALSE ante un no directorio o un enlace simbólico
@@ -1451,6 +1466,11 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
     }
     if ($st !== FALSE && $ctx['mode'] == 'keep') {
         return array("SKIP $sQ kept existing file", be_install_drain($in, $iSize));
+    }
+    // reemplazo: un enlace simbólico conservado por be_install_empty nunca se cambia por la copia
+    // desreferenciada que traen respaldos antiguos (T6-14)
+    if ($st !== FALSE && $ctx['mode'] == 'replace' && ($st['mode'] & 0170000) == 0120000) {
+        return array("SKIP $sQ kept existing symbolic link", be_install_drain($in, $iSize));
     }
 
     // Archivo temporal junto al destino (O_EXCL: nunca sigue un enlace simbólico)
@@ -3762,74 +3782,8 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
         if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
 
-    // Restaurar la contraseña de /etc/tlania.conf en cada ubicación conocida.
-    // La siguiente lista se toma de tlania-admin-passwords.
-    $passwords = load_keys();
-    if (!isset($passwords['amiadminpwd'])) {
-        fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
-        $passwords['amiadminpwd'] = NULL;
-    }
-    if (!is_null($passwords['amiadminpwd'])) foreach (array(
-                array(
-                    '/etc/asterisk/res_mysql.conf',
-                    '^dbpass\s*=\s*',
-                    'dbpass = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/res_config_mysql.conf',
-                    '^dbpass\s*=\s*',
-                    'dbpass = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/cbmysql.conf',
-                    '^password=',
-                    'password='.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/cdr_mysql.conf',
-                    '^password\s*=\s*',
-                    'password = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/extensions_additional.conf',
-                    '^AMPDBPASS =',
-                    'AMPDBPASS ='.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/manager.conf',
-                    array(
-                        'custom', 'change_ami_password'
-                    ),
-                    'secret = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/extensions_additional.conf',
-                    '^AMPMGRPASS =',
-                    'AMPMGRPASS ='.$passwords['amiadminpwd'],
-                ),
-        ) as $fileinfo) {
-        if (file_exists($fileinfo[0])) {
-            $s = be_user_read('asterisk', $fileinfo[0]);
-            if ($s === FALSE) continue;
-            $content = be_split_lines($s);
-            if (is_array($fileinfo[1])) {
-                switch ($fileinfo[1][0]) {
-                case 'custom':
-                    if (function_exists($fileinfo[1][1]))
-                        $fileinfo[1][1]($content, $passwords['amiadminpwd']);
-                    break;
-                }
-            } else {
-                for ($i = 0; $i < count($content); $i++) {
-                    if (preg_match("/".$fileinfo[1]."/", rtrim($content[$i], "\r\n"))) {
-                        $content[$i] = $fileinfo[2]."\n";
-                        break;
-                    }
-                }
-            }
-            be_asterisk_write($fileinfo[0], $content);
-        }
-    }
+    // Contraseñas de la base de datos y del AMI en cada ubicación conocida de /etc/asterisk
+    be_restore_config_passwords($sLevelTag, '/etc/asterisk', load_keys());
 
     // Verificar si voicemail.conf tiene formato nuevo con includes o viejo todo en uno
     $s = is_file('/etc/asterisk/voicemail.conf') ? be_user_read('asterisk', '/etc/asterisk/voicemail.conf') : FALSE;
@@ -3867,6 +3821,66 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
 
 
     return $bNames;
+}
+
+/* Contraseña de asteriskuser en MariaDB: AMPDBPASS de /etc/amportal.conf, la que usan TlaniaPBX y
+ * amportal para conectarse (ese archivo no forma parte del respaldo, así que es la del sistema
+ * destino). Solo cuando amportal.conf no la define se usa amiadminpwd de tlania.conf, como en los
+ * sistemas heredados, donde ambas coinciden (T6-15). NULL cuando no hay ninguna. */
+function be_asterisk_db_password(array $passwords)
+{
+    $sPath = isset($GLOBALS['BE_AMPORTAL_PATH']) ? $GLOBALS['BE_AMPORTAL_PATH'] : '/etc/amportal.conf';
+    if (is_file($sPath) && is_readable($sPath)) foreach (file($sPath) ?: array() as $s) {
+        $regs = NULL;
+        if (preg_match('/^\s*AMPDBPASS\s*=\s*(.*?)\s*$/D', rtrim($s, "\r\n"), $regs) && $regs[1] !== '')
+            return $regs[1];
+    }
+    return isset($passwords['amiadminpwd']) ? $passwords['amiadminpwd'] : NULL;
+}
+
+/* Reescribe las contraseñas de los archivos restaurados de $sEtcDir (lista tomada de
+ * tlania-admin-passwords): las de la base de datos con be_asterisk_db_password() y las del AMI con
+ * amiadminpwd de tlania.conf. Los archivos se leen y escriben como asterisk. */
+function be_restore_config_passwords($sLevelTag, $sEtcDir, array $passwords)
+{
+    if (!isset($passwords['amiadminpwd'])) {
+        fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
+        return;
+    }
+    $sAmiPass = $passwords['amiadminpwd'];
+    $sDbPass = be_asterisk_db_password($passwords);
+    foreach (array(
+                array('res_mysql.conf', '^dbpass\s*=\s*', 'dbpass = '.$sDbPass),
+                array('res_config_mysql.conf', '^dbpass\s*=\s*', 'dbpass = '.$sDbPass),
+                array('cbmysql.conf', '^password=', 'password='.$sDbPass),
+                array('cdr_mysql.conf', '^password\s*=\s*', 'password = '.$sDbPass),
+                array('extensions_additional.conf', '^AMPDBPASS =', 'AMPDBPASS ='.$sDbPass),
+                array('manager.conf', array('custom', 'change_ami_password'), 'secret = '.$sAmiPass),
+                array('extensions_additional.conf', '^AMPMGRPASS =', 'AMPMGRPASS ='.$sAmiPass),
+        ) as $fileinfo) {
+        $sFile = $sEtcDir.'/'.$fileinfo[0];
+        if (file_exists($sFile)) {
+            $s = be_user_read('asterisk', $sFile);
+            if ($s === FALSE) continue;
+            $content = be_split_lines($s);
+            if (is_array($fileinfo[1])) {
+                switch ($fileinfo[1][0]) {
+                case 'custom':
+                    if (function_exists($fileinfo[1][1]))
+                        $fileinfo[1][1]($content, $sAmiPass);
+                    break;
+                }
+            } else {
+                for ($i = 0; $i < count($content); $i++) {
+                    if (preg_match("/".$fileinfo[1]."/", rtrim($content[$i], "\r\n"))) {
+                        $content[$i] = $fileinfo[2]."\n";
+                        break;
+                    }
+                }
+            }
+            be_asterisk_write($sFile, $content);
+        }
+    }
 }
 
 function change_ami_password(&$content, $sNewPassword)
@@ -3937,6 +3951,7 @@ function be_email_tool($sTool)
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
+        'sasldblistusers2'  =>  '/usr/sbin/sasldblistusers2',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
     static $platform = array('reconstruct' => 'bin.reconstruct', 'cyr_quota' => 'bin.cyr_quota',
@@ -4066,6 +4081,26 @@ function be_email_fix_sasldb()
     if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
 }
 
+/* Entradas de sasldb2 (nombre => TRUE): array() cuando la base no existe, NULL cuando no se pudo
+ * listar. saslpasswd2 -d de una entrada ausente escribe «BDB0073 DB_NOTFOUND» en el diario (T6-08). */
+function be_email_sasl_entries()
+{
+    $sDb = be_email_cfg('sasldb');
+    clearstatcache();
+    if (!file_exists($sDb) && !is_link($sDb)) return array();
+    if (!is_executable(be_email_tool('sasldblistusers2'))) return NULL;
+    $output = NULL;
+    if (be_run(array(be_email_tool('sasldblistusers2'), '-f', $sDb), $output, array('stderr' => '/dev/null')) != 0)
+        return NULL;
+    $entries = array();
+    foreach ($output as $sLine) {
+        // "usuario@reino: userPassword"
+        $i = strrpos($sLine, ': ');
+        if ($i !== FALSE) $entries[substr($sLine, 0, $i)] = TRUE;
+    }
+    return $entries;
+}
+
 // saslpasswd2 -p -c [-u realm] -- NAME, contraseña por stdin
 function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 {
@@ -4149,6 +4184,9 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $cyr = be_email_imap_login($sLevelTag);
     if ($cyr === FALSE) return FALSE;
 
+    // solo se borran las entradas SASL que existen (NULL: no se pudo listar, se borran todas)
+    $saslEntries = be_email_sasl_entries();
+
     $removedDomains = array();
     foreach ($domains as $d) {
         list($sDomain, $accounts) = $d;
@@ -4179,6 +4217,7 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                     $bSuccess = FALSE;
                     continue;
                 }
+                if (is_array($saslEntries) && !isset($saslEntries[$sAlias])) continue;
                 $output = NULL;
                 if (be_run(array(be_email_tool('saslpasswd2'), '-d', '--', $sAlias), $output) != 0) {
                     fwrite(STDERR, "ERR: $sLevelTag: failed to delete SASL user $sAlias for username $sUser\n");
@@ -5089,7 +5128,7 @@ function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
  * creado por versiones anteriores de este helper (establecían una contraseña para root
  * sin host, lo que crea automáticamente root@'%') y se elimina; uno con otra contraseña fue
  * creado por un administrador y se conserva. La contraseña de asteriskuser vuelve
- * a la de tlania.conf sin crear nunca la cuenta. */
+ * a AMPDBPASS de /etc/amportal.conf (be_asterisk_db_password) sin crear nunca la cuenta. */
 function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $rootconn;
@@ -5106,12 +5145,13 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
         $sth = NULL;
 
-        $passwords = load_keys();
-        if (isset($passwords['amiadminpwd'])) {
+        // la cuenta vuelve a la contraseña de /etc/amportal.conf, no a la del AMI (T6-15)
+        $sDbPass = be_asterisk_db_password(load_keys());
+        if (!is_null($sDbPass)) {
             $conn->exec("ALTER USER IF EXISTS 'asteriskuser'@'localhost' IDENTIFIED BY "
-                .$conn->quote($passwords['amiadminpwd']));
+                .$conn->quote($sDbPass));
         } else {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to find amiadminpwd in tlania.conf\n");
+            fwrite(STDERR, "ERR: $sLevelTag: failed to find AMPDBPASS in /etc/amportal.conf or amiadminpwd in tlania.conf\n");
             $bSuccess = FALSE;
         }
     } catch (PDOException $e) {
