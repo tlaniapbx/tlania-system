@@ -179,7 +179,9 @@ run() { # <root> <script> <args...>
     local r=$1 s=$2; shift 2
     PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride KEA_DIST_MD5=${KEA_DIST_MD5:-} sh "$r/$s" "$@" 2>"$r/$s.err"
 }
-seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx")
+seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-analog" "context_phones default" "lc_country mx")
+# semilla anterior: las líneas FXO entraban por from-pstn y el DID por canal no tenía efecto (DAHDI-03)
+seed_pstn=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx")
 # semilla de las versiones anteriores, sin lc_country (PBA-007)
 seed_old=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
@@ -211,6 +213,19 @@ run "$r" postinst configure ""
 check "first install: a dangling genconf_parameters link is not followed" '[ ! -e "$r/victim/x" ]'
 r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.29
 check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
+check "first install: FXO lines enter through from-analog, where the per-channel DID lives (DAHDI-03)" 'printf "%s\n" "$seed" | grep -qx "context_lines from-analog"'
+r=$(mkroot upseed); mkdir -p "$r/etc/dahdi"; printf '%s\n' "$seed_pstn" > "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure 5.0.0.49
+check "upgrade: the unchanged from-pstn seed becomes the from-analog seed" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
+r=$(mkroot upedit); mkdir -p "$r/etc/dahdi"; printf '%s\n' "$seed_pstn" "echo_can mg2" > "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure 5.0.0.49
+check "upgrade: an edited genconf_parameters keeps its context" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$(printf "%s\n" "$seed_pstn" "echo_can mg2")" ]'
+r=$(mkroot upold); mkdir -p "$r/etc/dahdi"; printf '%s\n' "$seed_old" > "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure 5.0.0.49
+check "upgrade: the seed without lc_country is left as it is" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed_old" ]'
+r=$(mkroot uplink); mkdir -p "$r/etc/dahdi" "$r/victim"; printf '%s\n' "$seed_pstn" > "$r/victim/x"; ln -s "$r/victim/x" "$r/etc/dahdi/genconf_parameters"
+run "$r" postinst configure 5.0.0.49
+check "upgrade: a linked genconf_parameters is not rewritten" '[ "$(cat "$r/victim/x")" = "$seed_pstn" ]'
 
 # Kea: kea-dhcp4.conf es un conffile de kea-dhcp4-server; un drop-in (no un conffile) apunta
 # kea-dhcp4 al archivo propio de Tlania /etc/kea/kea-dhcp4.tlania (kea nombra su PID según ese nombre, y el
@@ -321,6 +336,8 @@ check "purge: unchanged genconf_parameters seed deleted" '[ ! -e "$r/etc/dahdi/g
 check "purge: both statoverrides removed, empty restore point directory removed" '[ ! -s "$r/statoverride" ] && [ ! -e "$r/var/lib/tlania/backupengine" ]'
 check "purge: backups in /var/www/backup kept, and said" '[ -f "$r/var/www/backup/back.tar" ] && grep -q "backups kept in" "$r/postrm.err"'
 check "purge: purge request written" '[ -f "$r/var/lib/tlania/modules/$P.purge" ]'
+r=$(purge_case pstnseed "$seed_pstn" 0 | tail -1)
+check "purge: the unchanged from-pstn seed is deleted too" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 r=$(purge_case oldseed "$seed_old" 0 | tail -1)
 check "purge: the unchanged seed of earlier versions is deleted too" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
 r=$(purge_case changed "echo_can mg2" 1 | tail -1)

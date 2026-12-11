@@ -164,7 +164,7 @@ check "reinstall: the pass logs update for $P, never install" \
 check "reinstall: menus back, backup row intact" '[ "$(menus)" = 4 ] && [ "$(autob)" = 1 ]'
 
 # --- purga (genconf_parameters vuelve a la semilla: se elimina) ---
-printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx" > $GENCONF
+printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-analog" "context_phones default" "lc_country mx" > $GENCONF
 dpkg --purge $P > "$T/purge.log" 2>&1; rc=$?
 check "purge succeeds (rc=$rc)" '[ $rc = 0 ]'
 for n in $MODDBS; do

@@ -24,10 +24,12 @@ case "$1" in
         # generado por dhcpconfig (kea-dhcp4.conf de kea-dhcp4-server nunca se toca); tlania-dhcp4.conf es el
         # nombre de versiones anteriores
         rm -f /etc/kea/kea-dhcp4.tlania /etc/kea/tlania-dhcp4.conf
-        # la semilla de la primera instalación (la actual, con lc_country mx, o la de versiones anteriores),
+        # la semilla de la primera instalación (la actual, con from-analog, o las de versiones anteriores),
         # se elimina solo mientras nadie la haya cambiado
         if [ -f "$GENCONF" ] && [ ! -L "$GENCONF" ] && \
-           { printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
+           { printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-analog" \
+               "context_phones default" "lc_country mx" | cmp -s - "$GENCONF" || \
+             printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
                "context_phones default" "lc_country mx" | cmp -s - "$GENCONF" || \
              printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
                "context_phones default" | cmp -s - "$GENCONF"; }; then
