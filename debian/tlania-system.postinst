@@ -44,7 +44,18 @@ case "$1" in
             if [ -d /etc/dahdi ] && [ ! -L /etc/dahdi ] && \
                [ ! -e /etc/dahdi/genconf_parameters ] && [ ! -L /etc/dahdi/genconf_parameters ]; then
                 printf '%s\n' "echo_can oslec" "bri_sig_style bri" \
-                    "context_lines from-pstn" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
+                    "context_lines from-analog" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
+            fi
+        else
+            # actualización: la semilla anterior enviaba las líneas FXO a from-pstn, donde el DID por canal
+            # de la PBX no tiene efecto (DAHDI-03); from-analog lo consulta y, si el canal no tiene DID,
+            # termina en from-pstn. Solo se cambia mientras el archivo siga siendo esa semilla sin cambios;
+            # un archivo editado (o un enlace) pertenece al administrador y se conserva.
+            if [ -f /etc/dahdi/genconf_parameters ] && [ ! -L /etc/dahdi/genconf_parameters ] && \
+               printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
+                   "context_phones default" "lc_country mx" | cmp -s - /etc/dahdi/genconf_parameters; then
+                printf '%s\n' "echo_can oslec" "bri_sig_style bri" \
+                    "context_lines from-analog" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
             fi
         fi
 
