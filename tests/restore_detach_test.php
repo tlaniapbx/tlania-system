@@ -245,8 +245,9 @@ copyReplacing("$PRIV/backupengine", $be, array(
 ));
 $cli = array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stderr', '-r',
     'define("TLANIA_HELPER_NO_MAIN", TRUE); require $argv[1];'
-    .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); exit(be_main(array_merge(array($argv[1]), array_slice($argv, 3))));',
-    '--', $be, $backupDir);
+    .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); $GLOBALS["BE_SECRET_BASE"] = $argv[3];'
+    .' exit(be_main(array_merge(array($argv[1]), array_slice($argv, 4))));',
+    '--', $be, $backupDir, "$SCRATCH/run");   // el cerrojo de respaldo (R-29) vive en $BE_SECRET_BASE
 // PEAR Console_Getopt genera por sí mismo una advertencia de obsolescencia strlen(null) en algunas compilaciones de PHP 8.5: no es nuestra
 $noPhp = function ($s) {
     foreach (explode("\n", $s) as $l)

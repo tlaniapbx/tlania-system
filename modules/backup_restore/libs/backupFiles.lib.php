@@ -106,6 +106,9 @@ function backup_restore_is_managed_name($sName)
  */
 function backup_restore_upload_target_name($sClientName, $iTimestamp = NULL)
 {
+    // La extensión .tar se acepta sin distinguir mayúsculas, como en el navegador (RESPALDO.TAR):
+    // se pasa a minúsculas antes del saneamiento y la validación, que no cambian.
+    if (is_string($sClientName)) $sClientName = preg_replace('/\.tar$/iD', '.tar', $sClientName);
     $sName = backup_restore_sanitize_upload_name($sClientName);
     if ($sName === FALSE) return FALSE;
     if (backup_restore_is_managed_name($sName)) return $sName;
@@ -126,6 +129,29 @@ function backup_restore_resolve($sDir, $sName)
     if (is_link($sPath) || !is_file($sPath)) return FALSE;
     $sReal = realpath($sPath);
     return ($sReal !== FALSE && dirname($sReal) === $sRealDir) ? $sReal : FALSE;
+}
+
+/**
+ * Elimina los respaldos $names del directorio $sDir. Acepta cualquier nombre de respaldo seguro
+ * (backup_restore_is_valid_name), con o sin fecha, para que se pueda eliminar todo lo que lista la página.
+ * Devuelve 'none' sin selección, 'invalid' (sin borrar nada) cuando algún nombre no es seguro, 'error' cuando
+ * un archivo no se pudo eliminar o es un enlace simbólico (que no se sigue ni se borra) y 'ok' en otro caso;
+ * un nombre que ya no existe no es un error.
+ */
+function backup_restore_delete_files($sDir, array $names)
+{
+    if (count($names) <= 0) return 'none';
+    foreach ($names as $sName) {
+        if (!backup_restore_is_valid_name($sName)) return 'invalid';
+    }
+    $sResult = 'ok';
+    foreach ($names as $sName) {
+        $sPath = $sDir.'/'.$sName;
+        if (!file_exists($sPath) && !is_link($sPath)) continue;
+        $sReal = backup_restore_resolve($sDir, $sName);
+        if ($sReal === FALSE || !unlink($sReal)) $sResult = 'error';
+    }
+    return $sResult;
 }
 
 /**
@@ -155,6 +181,15 @@ function backup_restore_run(array $command, &$sOutput = NULL, $bMergeStderr = FA
  * root antes de iniciar la unidad. Devuelve el código de salida del auxiliar; $sOutput contiene sus mensajes. */
 function backup_restore_start_restore($sBackupFile, $sBackupDir, $sComponents, &$sOutput)
 {
+    // solo respaldos de Tlania (R-27): un respaldo ajeno se rechaza antes de llamar al auxiliar
+    $sPath = backup_restore_resolve($sBackupDir, $sBackupFile);
+    if ($sPath !== FALSE) {
+        $sKind = backup_restore_file_kind($sPath);
+        if ($sKind !== 'restore') {
+            $sOutput = backup_restore_kind_message($sKind);
+            return 1;
+        }
+    }
     return backup_restore_run(array('/usr/bin/tlania-helper', 'backupengine', '--restore', '--detach',
         '--backupfile', $sBackupFile, '--tmpdir', $sBackupDir, '--components', $sComponents), $sOutput, TRUE);
 }
@@ -170,6 +205,85 @@ function backup_restore_restore_status()
         return array('state' => 'unknown', 'output' => '');
     }
     return array('state' => $regs[1], 'output' => (string)substr($sOutput, strlen($regs[0])));
+}
+
+/* Importación de un respaldo de Issabel 5 (T16): el auxiliar de root tlaniaimport ejecuta tlania-import como la unidad
+ * transitoria tlania-import-web, primero el análisis ('analyze', tlania-import --dry-run, no cambia nada) y después,
+ * solo tras un análisis correcto del mismo archivo, la importación ('import'). El nombre viaja solo como argv; el
+ * auxiliar lo valida de nuevo como root. Devuelve el código de salida del auxiliar; $sOutput contiene sus mensajes. */
+function backup_restore_start_import($sBackupFile, $sBackupDir, $sMode, $bKeepAdmin, &$sOutput)
+{
+    $sOutput = '';
+    if (!in_array($sMode, array('analyze', 'import'), TRUE) || !backup_restore_is_valid_name($sBackupFile)
+        || preg_match('/\.tar$/', $sBackupFile) !== 1) {
+        $sOutput = _tr('Invalid backup filename');
+        return 1;
+    }
+    $sPath = backup_restore_resolve($sBackupDir, $sBackupFile);
+    if ($sPath === FALSE) {
+        $sOutput = _tr("File doesn't exist");
+        return 1;
+    }
+    $sKind = backup_restore_file_kind($sPath);
+    if ($sKind !== 'import') {
+        $sOutput = ($sKind === 'restore') ? _tr('This is a Tlania backup: restore it') : backup_restore_kind_message($sKind);
+        return 1;
+    }
+    $argv = array('/usr/bin/tlania-helper', 'tlaniaimport', '--start', $sMode, '--file', $sBackupFile);
+    if ($sMode === 'import' && $bKeepAdmin) $argv[] = '--keep-admin-password';
+    return backup_restore_run($argv, $sOutput, TRUE);
+}
+
+/* Estado de la última importación desde la GUI, según tlaniaimport --status: array('state' => running|ok|failed|
+ * none|unknown, 'mode' => analyze|import|'', 'file' => nombre|'', 'output' => texto del registro) */
+function backup_restore_import_status()
+{
+    $sOutput = '';
+    $ret = backup_restore_run(array('/usr/bin/tlania-helper', 'tlaniaimport', '--status'), $sOutput);
+    $regs = NULL;
+    if ($ret != 0 || !preg_match('/^STATE (running|ok|failed|none)\nMODE (analyze|import|)\nFILE ([A-Za-z0-9._-]*)\n?/',
+            (string)$sOutput, $regs)) {
+        return array('state' => 'unknown', 'mode' => '', 'file' => '', 'output' => '');
+    }
+    return array('state' => $regs[1], 'mode' => $regs[2], 'file' => $regs[3], 'output' => (string)substr($sOutput, strlen($regs[0])));
+}
+
+/* ¿Ya se importó $sBackupFile en este sistema?, según tlaniaimport --imported (el estado de tlania-import, solo de
+ * root): array('state' => yes|no|unknown, 'finished' => hora UTC ISO 8601 o ''). Una respuesta ilegible es unknown. */
+function backup_restore_import_recorded($sBackupFile)
+{
+    $sOutput = '';
+    if (!backup_restore_is_valid_name($sBackupFile)) return array('state' => 'unknown', 'finished' => '');
+    $ret = backup_restore_run(array('/usr/bin/tlania-helper', 'tlaniaimport', '--imported', '--file', $sBackupFile), $sOutput);
+    $regs = NULL;
+    if ($ret != 0 || !preg_match('/^IMPORTED (yes|no|unknown)\n(?:FINISHED ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\n)?$/D',
+            (string)$sOutput, $regs)) {
+        return array('state' => 'unknown', 'finished' => '');
+    }
+    return array('state' => $regs[1], 'finished' => isset($regs[2]) ? $regs[2] : '');
+}
+
+/* aviso de advertencia: la caja de mensajes del tema con el estilo de advertencia (mb_type warning) */
+function backup_restore_notice_warning($smarty, $sMessage)
+{
+    $smarty->assign('mb_message', $sMessage);
+    $smarty->assign('mb_type', 'warning');
+}
+
+/* aviso de éxito: la caja de mensajes del tema con el estilo de éxito (mb_type, tlania-theme _common/index.tpl:
+ * success|info|warning|danger; sin mb_type la caja por omisión, la de los errores) */
+function backup_restore_notice_success($smarty, $sMessage)
+{
+    $smarty->assign('mb_message', $sMessage);
+    $smarty->assign('mb_type', 'success');
+}
+
+/* TRUE cuando el último análisis de $sBackupFile terminó bien (solo entonces se ofrece y se acepta la importación) o
+ * cuando su importación falló: tlania-import continúa desde el paso fallido con el mismo respaldo */
+function backup_restore_import_ready(array $status, $sBackupFile)
+{
+    if ($status['file'] === '' || $status['file'] !== $sBackupFile) return FALSE;
+    return ($status['state'] === 'ok' && $status['mode'] === 'analyze') || ($status['state'] === 'failed' && $status['mode'] === 'import');
 }
 
 // Contenido de $sMember dentro del archivo comprimido $sArchive, o '' cuando no se puede leer
@@ -249,6 +363,54 @@ function backup_restore_versions_xml($sVersions)
             'release' => $optionGeneral->getAttribute('rel'));
     }
     return $arrPrograms;
+}
+
+/* Qué hace Respaldar/Restaurar con un respaldo según su backup/versions.xml ($sVersions) y el ./manifest de
+ * un respaldo de FreePBX ($sManifest). Esta versión restaura solo respaldos de Tlania (decisión R-27):
+ *   'restore'      respaldo de Tlania (programa tlaniapbx), o sin un manifiesto legible con programas
+ *   'import'       respaldo de Issabel 5 (PBX con el identificador anterior, 2.12 o posterior): la central se
+ *                  migra con tlania-export y tlania-import, no se restaura aquí
+ *   'unsupported'  Issabel 4, Elastix, FreePBX o cualquier otro sistema */
+function backup_restore_backup_kind($sVersions, $sManifest)
+{
+    if (preg_match('/pbx_framework_version/', (string)$sManifest)) return 'unsupported';
+    $xml = (!is_string($sVersions) || $sVersions === '') ? FALSE : @simplexml_load_string($sVersions);
+    if ($xml === FALSE || !isset($xml->program)) return 'restore';
+    $programs = array();
+    foreach ($xml->program as $program) $programs[(string)$program['id']] = (string)$program['ver'];
+    if (isset($programs['tlaniapbx'])) return 'restore';
+    $sOldPbx = 'is'.'sabelpbx';
+    if (isset($programs[$sOldPbx]) && !isset($programs['freepbx']) && !isset($programs['elastix'])) {
+        $sVersion = implode('.', array_slice(explode('.', $programs[$sOldPbx]), 0, 2));
+        if (version_compare($sVersion, '2.12', '>=')) return 'import';
+    }
+    return 'unsupported';
+}
+
+// backup_restore_backup_kind() del tarball de respaldo $sPath
+function backup_restore_file_kind($sPath)
+{
+    return backup_restore_backup_kind(backup_restore_tar_member($sPath, 'backup/versions.xml'),
+        backup_restore_tar_member($sPath, './manifest'));
+}
+
+// Aviso de un respaldo que no se restaura aquí ('' para un respaldo de Tlania)
+function backup_restore_kind_message($sKind)
+{
+    if ($sKind === 'import') return _tr('Issabel 5 backup: use Import');
+    if ($sKind === 'unsupported') return _tr('Unsupported backup: this version only restores Tlania backups');
+    return '';
+}
+
+/* Celda de acción de la lista de respaldos: «Restaurar» (o «Desencriptar» para un respaldo cifrado de la
+ * nube) para un respaldo de Tlania; «Importar» para un respaldo de Issabel 5; para los demás, el aviso sin botón.
+ * $sNameHtml ya viene escapado. */
+function backup_restore_list_action($sNameHtml, $sKind, $bDecrypt)
+{
+    if ($sKind === 'import') return "<input type='submit' name='submit_import[".$sNameHtml."]' value='"._tr('Import')."' class='button' />";
+    if ($sKind !== 'restore') return htmlspecialchars(backup_restore_kind_message($sKind), ENT_QUOTES, 'UTF-8');
+    if ($bDecrypt) return "<input type='submit' name='submit_decrypt[".$sNameHtml."]' value='"._tr('Decrypt')."' class='button' />";
+    return "<input type='submit' name='submit_restore[".$sNameHtml."]' value='"._tr('Restore')."' class='button' />";
 }
 
 /**

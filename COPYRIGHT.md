@@ -44,7 +44,8 @@ Detalles, versiones y licencias: `THIRD_PARTY.md`.
 - JustGage 1.1.0 (Bojan Djuricic, 2012-2015), MIT.
 - jQuery Filestyle 1.5.1 (Markus Vinicius da Silva Lima, 2015), MIT.
 - Facebox 1.2 (Chris Wanstrath, 2007-2008), MIT.
-- `jquery2.javascript.js` incrusta código de un complemento de Stefan Petre (2006) con doble licencia «MIT ... and GPL» sin versión de la GPL; el archivo es NOASSERTION.
+- `jquery2.javascript.js` (backup_restore) lleva la cabecera de un complemento de Stefan Petre (2006), pero su contenido es código del módulo del origen: `GPL-2.0-or-later` del origen (decisión E-2).
+- `facebox.css` (backup_restore) deriva de facebox.css de github.com/defunkt/facebox (commit e4e7aac): MIT (decisión E-1).
 
 ## Archivos sin licencia determinada
 

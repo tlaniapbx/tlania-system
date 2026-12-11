@@ -100,7 +100,7 @@ var module_name = "backup_restore";
                 </div> \
                 <div class="footer"> \
                   <a href="#" class="close"> \
-                    <img src="/modules/"+module_name+"/images/closelabel.gif" title="close" class="close_image" /> \
+                    <img src="/modules/"+module_name+"/images/closelabel.gif" title="Cerrar" class="close_image" /> \
                   </a> \
                 </div> \
               </td> \

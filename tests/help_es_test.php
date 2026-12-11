@@ -30,7 +30,14 @@
  *   - que no es un esbozo: tiene al menos la mitad de las palabras del texto de en.hlp;
  *   - que cada imagen que cita existe en images/ del módulo y no es una captura en inglés (hlp_*);
  *   - que cada imagen que cita es una captura de Tlania: REUSE.toml la atribuye a Tlania
- *     (tlaniapbx@gmail.com) y no a los autores de las capturas heredadas.
+ *     (tlaniapbx@gmail.com) y no a los autores de las capturas heredadas;
+ *   - que el texto trata al usuario de «usted», sin tuteo ni voseo (help_informal_form()): ni
+ *     pronombres y verbos de «tú»/«vos» (tu, tus, contigo, vos, puedes, debes, tienes, quieres,
+ *     deseas, necesitas, haz, asegúrate, podés, elegí, seleccioná, ingresá…) ni imperativos de
+ *     «tú» al inicio de una oración o de un texto entre comillas (Selecciona, Ingresa, Escribe,
+ *     Presiona, Pulsa, Elige, Introduce, Verifica, Comprueba, Revisa, Intenta, Usa, Agrega, Añade,
+ *     Cambia, Guarda, Configura, Consulta, Vuelve, Espera, Recuerda, Contacta, Haz, Marca, Abre,
+ *     Sube, Descarga, Elimina, Borra, Llena, Completa, Arrastra, Suelta).
  *
  * Uso: php tests/help_es_test.php   (termina con 1 ante cualquier FAIL)
  */
@@ -78,6 +85,23 @@ function reuse_holders($file)
 }
 $HOLDERS = reuse_holders($top.'/REUSE.toml');
 
+/* Primera forma de tuteo o voseo del texto, o NULL. Los imperativos solo cuentan al inicio de una
+   oración o tras una comilla de apertura (p. ej. la casilla "Selecciona todas las opciones"), para
+   no confundirlos con la tercera persona ("la casilla marca todo"). */
+function help_informal_form($text)
+{
+    $w = '(?<![\p{L}\p{N}_])';
+    $e = '(?![\p{L}\p{N}_])';
+    $words = 'vos|tenés|podés|querés|sabés|debés|hacé|elegí|seleccioná|ingresá|presioná|escribí|verificá|'
+           . 'asegurate|asegúrate|haz|puedes|debes|tienes|quieres|deseas|necesitas|tú|tu|tus|contigo';
+    if (preg_match("/$w($words)$e/iu", $text, $m)) return $m[1];
+    $imper = 'Selecciona|Ingresa|Escribe|Presiona|Pulsa|Elige|Introduce|Verifica|Comprueba|Revisa|Intenta|'
+           . 'Usa|Agrega|Añade|Cambia|Guarda|Configura|Consulta|Vuelve|Espera|Recuerda|Contacta|Haz|'
+           . 'Marca|Abre|Sube|Descarga|Elimina|Borra|Llena|Completa|Arrastra|Suelta';
+    if (preg_match("/(?:^|[.!?¡¿:]\s+|[\"«“(]\s*)($imper)$e/u", $text, $m)) return $m[1];
+    return NULL;
+}
+
 $dirs = glob($top.'/{modules/*,*}/help', GLOB_BRACE | GLOB_ONLYDIR);
 check('the repository has help directories', count($dirs) > 0);
 
@@ -98,6 +122,9 @@ foreach ($dirs as $dir) {
     }
     check("$rel/es.hlp has no English help phrases nor previous brand names", count($found) == 0,
         implode(', ', $found));
+
+    $form = help_informal_form(trim($text));
+    check("$rel/es.hlp addresses the user as «usted»", $form === NULL, "informal form «{$form}»");
 
     if (is_file("$dir/en.hlp")) {
         $nEs = help_word_count($text);

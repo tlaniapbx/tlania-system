@@ -18,14 +18,6 @@ License: GPL-2.0-only and GPL-3.0-or-later
  version 2 can be found in /usr/share/common-licenses/GPL-2 and version 3 in
  /usr/share/common-licenses/GPL-3.
 
-Files: setup/usr/sbin/tlania_migration.sh
-       setup/usr/sbin/tlania_migration_fpbx.sh
-Copyright: 2017 Issabel Foundation
-           2026 Evert Daniel Romero Garrido
-License: GPL-2.0-or-later
-Comment: Los encabezados de los archivos indican GPL versión 2 o cualquier versión posterior, por lo
- que estos dos archivos no quedan cubiertos por la redacción GPL-2.0-only de los demás archivos heredados.
-
 Files: modules/dashboard/themes/default/js/2_jquery.flot.js
        modules/dashboard/themes/default/js/3_jquery.flot.time.js
 Copyright: 2007-2014 IOLA and Ole Laursen
@@ -50,13 +42,35 @@ Files: modules/backup_restore/themes/default/js/jquery1.facebox.js
        modules/backup_restore/themes/default/css/facebox.css
 Copyright: 2007, 2008 Chris Wanstrath
 License: Expat
+Comment: facebox.css deriva de facebox.css de github.com/defunkt/facebox (commit e4e7aac) con
+ rutas url() y dos reglas del origen; decisión del propietario E-1.
+
+Files: modules/backup_restore/images/b.png
+       modules/backup_restore/images/bl.png
+       modules/backup_restore/images/br.png
+       modules/backup_restore/images/tl.png
+       modules/backup_restore/images/tr.png
+       modules/backup_restore/images/closelabel.gif
+       modules/backup_restore/images/loading.gif
+       modules/dashboard/images/loading.gif
+       modules/dashboard/applets/ProcessesStatus/images/loading.gif
+Copyright: 2007-2010 Chris Wanstrath, Kyle Neath
+License: Expat
+Comment: Imágenes de facebox 1.3 (github.com/defunkt/facebox), idénticas byte a byte a las del origen.
+
+Files: modules/backup_restore/images/ui-bg_glass_55_fbf9ee_1x400.png
+       modules/backup_restore/images/ui-bg_glass_75_e6e6e6_1x400.png
+Copyright: 2012 Paul Bakaus and the jQuery UI authors (AUTHORS.txt)
+License: Expat or GPL-2.0-only
+Comment: Imágenes del tema base de jQuery UI 1.8.24, idénticas byte a byte; el paquete se distribuye con
+ doble licencia («Dual licensed under the MIT or GPL Version 2 licenses»).
 
 Files: modules/backup_restore/themes/default/js/jquery2.javascript.js
-Copyright: 2006 Stefan Petre
-           Issabel Foundation and contributors
-License: Expat or GPL-2.0-only
-Comment: El código del complemento de Stefan Petre tiene doble licencia MIT y GPL (encabezado del
- archivo); el resto del archivo es el script original del módulo (GPL-2.0-only).
+Copyright: Issabel Foundation and contributors
+License: GPL-2.0-or-later
+Comment: La cabecera es la de «Interface Elements for jQuery» (Stefan Petre, 2006), pero el contenido
+ es código del módulo backup_restore del origen, no código de Interface. Decisión del propietario
+ E-2 (tlania-distro docs/legal/LICENSE-POLICY.md, sección 6): GPL-2.0-or-later del origen (D-A).
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy

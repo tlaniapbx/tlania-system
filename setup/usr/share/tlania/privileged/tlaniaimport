@@ -1,0 +1,272 @@
+#!/usr/bin/php
+<?php
+/*
+ * Tlania PBX
+ * Open Source IP Telephony and Unified Communications
+ * https://github.com/tlaniapbx
+ * Based on Issabel 5
+ *
+ * Copyright (C) 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+/*
+ * Auxiliar de root de Respaldar/Restaurar para importar un respaldo de Issabel 5 (issabelbackup-*.tar) con
+ * tlania-import. Como la restauración (backupengine --restore --detach), el trabajo no corre dentro de la petición
+ * web: se entrega a la unidad transitoria tlania-import-web (systemd-run, solo argv) con la salida en un registro
+ * solo de root, y la página consulta --status.
+ *
+ *   tlaniaimport --start analyze|import --file NOMBRE [--keep-admin-password]
+ *       analyze: tlania-import --dry-run (no cambia nada); import: la importación real
+ *   tlaniaimport --status
+ *       "STATE running|ok|failed|none", "MODE analyze|import", "FILE NOMBRE" y luego la salida registrada
+ *   tlaniaimport --imported --file NOMBRE
+ *       "IMPORTED yes" y "FINISHED <hora UTC>" cuando la importación registrada por tlania-import
+ *       (/var/lib/tlania/import/state) es la de ese respaldo y terminó todos sus pasos; "IMPORTED no" en otro caso
+ *       (sin importación, otro respaldo o una importación que falló y se puede continuar); "IMPORTED unknown" si el
+ *       estado no se puede leer. Solo lectura.
+ *
+ * NOMBRE es un nombre simple de archivo .tar del directorio de respaldos (sin rutas ni enlaces simbólicos). El
+ * respaldo es entrada no confiable: lo comprueba y convierte tlania-import (como root, bajo /var/tmp/tlania-import).
+ * No se inicia mientras corre otra importación (la web o tlania-import desde la consola), una restauración o un
+ * respaldo.
+ */
+
+define('TLANIA_HELPER_NO_MAIN', TRUE);
+// las funciones de backupengine (be_run, be_open_private_file, el cerrojo de respaldo); su línea #! no se imprime
+ob_start();
+require_once __DIR__.'/backupengine';
+ob_end_clean();
+
+define('TI_WEB_UNIT', BE_IMPORT_WEB_UNIT);
+define('TI_WEB_EXIT_MARKER', 'TLANIA-IMPORT-EXIT rc=');
+define('TI_WEB_BACKUP_DIR', '/var/www/backup');
+define('TI_WEB_RUN', '/run');
+define('TI_WEB_NAME_REGEX', '/^[A-Za-z0-9][A-Za-z0-9._-]*\.tar$/D');
+// estado de tlania-import (TlaniaImport::STATE_DIR): JSON solo de root con export_path y el estado de cada paso
+define('TI_IMPORT_STATE_DIR', '/var/lib/tlania/import');
+// el cerrojo de respaldo (R-29) de backupengine vive en el mismo directorio
+$GLOBALS['BE_SECRET_BASE'] = TI_WEB_RUN;
+
+function ti_web_log() { return TI_WEB_RUN.'/tlania-import-web.log'; }
+// backupengine la lee (be_import_web_starting): una importación que arranca cuenta como importación en curso
+function ti_web_info() { return be_import_web_info(); }
+function ti_web_lock() { return TI_WEB_RUN.'/tlania-import-web.lock'; }
+
+function ti_web_unit_active($sUnit)
+{
+    $output = NULL;
+    return be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', $sUnit.'.service'), $output) == 0;
+}
+
+function ti_web_usage()
+{
+    fwrite(STDERR, "usage: tlaniaimport --start analyze|import --file NAME [--keep-admin-password]\n"
+        ."       tlaniaimport --status\n"
+        ."       tlaniaimport --imported --file NAME\n");
+    return 2;
+}
+
+// escribe $sText en un archivo solo de root (truncado; nunca sigue un enlace simbólico)
+function ti_web_write_private($sPath, $sText)
+{
+    $h = be_open_private_file($sPath);
+    if ($h === FALSE) return FALSE;
+    $bOk = ftruncate($h, 0) && fwrite($h, $sText) === strlen($sText);
+    fclose($h);
+    return $bOk;
+}
+
+// contenido de un archivo solo de root (regular, sin enlace simbólico), o NULL si no existe
+function ti_web_read_private($sPath)
+{
+    clearstatcache(TRUE, $sPath);
+    if (!is_file($sPath) || is_link($sPath)) return NULL;
+    $s = @file_get_contents($sPath);
+    return ($s === FALSE) ? NULL : $s;
+}
+
+// devuelve cada archivo a su contenido guardado por ti_web_read_private(); el que no existía se borra
+function ti_web_restore_private(array $prev)
+{
+    foreach ($prev as $sPath => $sText) {
+        if (is_null($sText)) {
+            clearstatcache(TRUE, $sPath);
+            if (is_file($sPath) && !is_link($sPath)) @unlink($sPath);
+        } else {
+            ti_web_write_private($sPath, $sText);
+        }
+    }
+}
+
+function ti_web_start($sMode, $sName, $bKeepAdmin)
+{
+    if (!is_string($sName) || strlen($sName) > 255 || preg_match(TI_WEB_NAME_REGEX, $sName) !== 1) {
+        fwrite(STDERR, "ERR: invalid backup file name\n");
+        return 1;
+    }
+    $sPath = TI_WEB_BACKUP_DIR.'/'.$sName;
+    clearstatcache(TRUE, $sPath);
+    $st = @lstat($sPath);
+    if ($st === FALSE || ($st['mode'] & 0170000) != 0100000) {
+        fwrite(STDERR, "ERR: the backup file is not a regular file in ".TI_WEB_BACKUP_DIR."\n");
+        return 1;
+    }
+
+    $hLock = be_open_private_file(ti_web_lock());
+    if ($hLock === FALSE) {
+        fwrite(STDERR, "FATAL: failed to open ".ti_web_lock()."\n");
+        return 1;
+    }
+    if (!flock($hLock, LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "ERR: an import is already being started\n");
+        return 1;
+    }
+    if (ti_web_unit_active(TI_WEB_UNIT)) {
+        fwrite(STDERR, "ERR: an import is already running\n");
+        return 1;
+    }
+    // tlania-import desde la consola: una importación o reversión tiene tlania-import.lock exclusivo
+    if (be_import_running()) {
+        fwrite(STDERR, "ERR: an import is already running (tlania-import)\n");
+        return 1;
+    }
+    if (ti_web_unit_active('tlania-restore')) {
+        fwrite(STDERR, "ERR: a restore is running\n");
+        return 1;
+    }
+    // un respaldo en curso tiene el cerrojo de respaldo; se conserva hasta que la unidad arrancó
+    $hBackupLock = be_open_private_file(be_backup_lock());
+    if ($hBackupLock === FALSE || !flock($hBackupLock, LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "ERR: a backup is running\n");
+        return 1;
+    }
+
+    // registro y datos de la última ejecución, solo de root, antes de arrancar la unidad (systemd abre el registro
+    // en modo append); los anteriores se guardan para devolverlos si la unidad no arranca
+    $prev = array(ti_web_log() => ti_web_read_private(ti_web_log()), ti_web_info() => ti_web_read_private(ti_web_info()));
+    if (!ti_web_write_private(ti_web_log(), '') || !ti_web_write_private(ti_web_info(), "MODE $sMode\nFILE $sName\n")) {
+        ti_web_restore_private($prev);
+        fwrite(STDERR, "FATAL: failed to create ".ti_web_log()."\n");
+        return 1;
+    }
+    $child = array('/usr/bin/tlania-import');
+    if ($sMode === 'analyze') $child[] = '--dry-run';
+    if ($bKeepAdmin) $child[] = '--keep-admin-password';
+    $child[] = '--';
+    $child[] = $sPath;
+    $output = NULL;
+    // --expand-environment=no: systemd no expande $VAR/${VAR} en los argumentos (systemd >= 254)
+    $ret = be_run(array_merge(array('/usr/bin/systemd-run', '--quiet', '--collect', '--expand-environment=no',
+        '--unit='.TI_WEB_UNIT,
+        '--description=Tlania import of an Issabel 5 backup from the web interface',
+        '--property=StandardOutput=append:'.ti_web_log(), '--property=StandardError=inherit',
+        '--', '/bin/sh', '-c', '"$@"; echo "'.TI_WEB_EXIT_MARKER.'$?"', 'tlaniaimport'), $child), $output);
+    /* la unidad no arrancó y tlania-import no corrió: --status vuelve a la ejecución anterior en lugar de leer como
+     * fallida una importación que nunca empezó (salvo que la unidad haya llegado a escribir en el registro). Con los
+     * cerrojos aún tomados, para no pisar los datos de otro inicio. */
+    if ($ret != 0) {
+        clearstatcache(TRUE, ti_web_log());
+        if (!ti_web_unit_active(TI_WEB_UNIT) && @filesize(ti_web_log()) === 0) ti_web_restore_private($prev);
+    }
+    flock($hBackupLock, LOCK_UN);
+    fclose($hBackupLock);
+    flock($hLock, LOCK_UN);
+    fclose($hLock);
+    if ($ret != 0) {
+        fwrite(STDERR, "ERR: failed to start ".TI_WEB_UNIT.".service\n".(count((array)$output) ? implode("\n", (array)$output)."\n" : ''));
+        return 1;
+    }
+    return 0;
+}
+
+/* Estado de la última ejecución: running mientras la unidad está activa; ya inactiva, la línea de salida
+ * TLANIA-IMPORT-EXIT rc=N solo cuenta si es la última no vacía del registro (sin ella fue interrumpida: failed). */
+function ti_web_status()
+{
+    $bActive = ti_web_unit_active(TI_WEB_UNIT);
+    $sLog = ti_web_log();
+    $sInfo = ti_web_info();
+    clearstatcache();
+    $sText = (is_file($sLog) && !is_link($sLog)) ? @file_get_contents($sLog) : FALSE;
+    $sInfoText = (is_file($sInfo) && !is_link($sInfo)) ? (string)@file_get_contents($sInfo, FALSE, NULL, 0, 4096) : '';
+    $sMode = preg_match('/^MODE (analyze|import)$/m', $sInfoText, $m) ? $m[1] : '';
+    $sName = (preg_match('/^FILE (\S+)$/m', $sInfoText, $m) && preg_match(TI_WEB_NAME_REGEX, $m[1])) ? $m[1] : '';
+    $iExit = NULL;
+    $sOutput = ($sText === FALSE) ? '' : $sText;
+    if ($sText !== FALSE) {
+        $lines = explode("\n", $sText);
+        while (count($lines) > 0 && trim(end($lines)) === '') array_pop($lines);
+        $regs = NULL;
+        if (count($lines) > 0 && preg_match('/^'.preg_quote(TI_WEB_EXIT_MARKER, '/').'([0-9]{1,3})$/', end($lines), $regs)) {
+            $iExit = (int)$regs[1];
+            array_pop($lines);
+            $sOutput = (count($lines) > 0) ? implode("\n", $lines)."\n" : '';
+        }
+    }
+    if ($bActive) $sState = 'running';
+    elseif ($sText === FALSE || $sMode === '') $sState = 'none';
+    else $sState = ($iExit === 0) ? 'ok' : 'failed';
+    print "STATE $sState\nMODE $sMode\nFILE $sName\n".$sOutput;
+    return 0;
+}
+
+/* ¿Ya se importó el respaldo NOMBRE en este sistema? Lo dice el estado de tlania-import: su export_path es la ruta
+ * que la web le entrega (TI_WEB_BACKUP_DIR/NOMBRE) y todos sus pasos están en done (una importación que falló se
+ * puede continuar y no cuenta). La hora es la del último paso terminado. */
+function ti_web_imported($sName)
+{
+    if (!is_string($sName) || strlen($sName) > 255 || preg_match(TI_WEB_NAME_REGEX, $sName) !== 1) {
+        fwrite(STDERR, "ERR: invalid backup file name\n");
+        return 1;
+    }
+    $sState = TI_IMPORT_STATE_DIR.'/state';
+    clearstatcache(TRUE, $sState);
+    $st = @lstat($sState);
+    if ($st === FALSE) { print "IMPORTED no\n"; return 0; }
+    $s = (($st['mode'] & 0170000) == 0100000) ? json_decode((string)@file_get_contents($sState), TRUE) : NULL;
+    if (!is_array($s) || !isset($s['export_path'], $s['steps']) || !is_string($s['export_path']) || !is_array($s['steps'])) {
+        print "IMPORTED unknown\n";
+        return 0;
+    }
+    $bDone = count($s['steps']) > 0;
+    $sEnd = '';
+    foreach ($s['steps'] as $step) {
+        if (!is_array($step) || !isset($step['status']) || $step['status'] !== 'done') { $bDone = FALSE; break; }
+        if (isset($step['end']) && is_string($step['end']) && strcmp($step['end'], $sEnd) > 0) $sEnd = $step['end'];
+    }
+    if (!$bDone || rtrim($s['export_path'], '/') !== TI_WEB_BACKUP_DIR.'/'.$sName) { print "IMPORTED no\n"; return 0; }
+    print "IMPORTED yes\n";
+    if (preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/D', $sEnd)) print "FINISHED $sEnd\n";
+    return 0;
+}
+
+function ti_web_main(array $argv)
+{
+    $args = array_slice($argv, 1);
+    if ($args === array('--status')) return ti_web_status();
+    if (count($args) == 3 && $args[0] === '--imported' && $args[1] === '--file') return ti_web_imported($args[2]);
+    $sMode = NULL; $sName = NULL; $bKeep = FALSE;
+    while (count($args)) {
+        $a = array_shift($args);
+        if ($a === '--start' && count($args) && is_null($sMode) && in_array($args[0], array('analyze', 'import'), TRUE)) $sMode = array_shift($args);
+        elseif ($a === '--file' && count($args) && is_null($sName)) $sName = array_shift($args);
+        elseif ($a === '--keep-admin-password') $bKeep = TRUE;
+        else return ti_web_usage();
+    }
+    if (is_null($sMode) || is_null($sName) || ($bKeep && $sMode !== 'import')) return ti_web_usage();
+    return ti_web_start($sMode, $sName, $bKeep);
+}
+
+if (!defined('TLANIA_IMPORT_WEB_NO_MAIN')) exit(ti_web_main($argv));

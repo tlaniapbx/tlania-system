@@ -304,24 +304,23 @@ function createFieldForm()
 
 function serviceStartDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
 {
+    /* A-02: se valida y guarda el formulario como en Guardar antes de arrancar, y el
+       resultado se muestra en la página; systemctl puede terminar bien sin que el
+       servicio quede activo (condición del unit no cumplida), por eso se revisa el estado. */
     $paloDHCP = new PaloSantoDHCP();
-    if(!$paloDHCP->startServiceDHCP()){
-        $smarty->assign("mb_title",_tr('Information'));
-        $smarty->assign("mb_message",_tr("The Service dhcpd can't start")."<br>".nl2br(htmlspecialchars($paloDHCP->errMsg)));
-        return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
+    if (saveFormDHCP($smarty, $paloDHCP)) {
+        $bStarted = $paloDHCP->startServiceDHCP();
+        if ($bStarted && $paloDHCP->getStatusServiceDHCP() == "active") {
+            $smarty->assign("mb_title",_tr('Information'));
+            $smarty->assign("mb_message",_tr("The DHCP service was started"));
+        } else {
+            $smarty->assign("mb_title",_tr('Information'));
+            $smarty->assign("mb_message",_tr("The Service dhcpd can't start")
+                .($bStarted ? '' : "<br>".nl2br(htmlspecialchars($paloDHCP->errMsg))));
+        }
     }
-
-    $statusDHCP = $paloDHCP->getStatusServiceDHCP();
-    if($statusDHCP=="active"){
-        $smarty->assign("DHCP_STATUS","<font color='#00AA00'>"._tr('Active')."</font>");
-        $smarty->assign("SERVICE_STARING",true);
-    }
-    else if($statusDHCP=="desactive"){
-        $smarty->assign("DHCP_STATUS","<font color='#FF0000'>"._tr('Inactive')."</font>");
-        $smarty->assign("SERVICE_STARING",false);
-    }
-    header("Location: ?menu=$module_name");
-    return '';
+    assignStatusDHCP($smarty, $paloDHCP);
+    return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
 }
 
 function serviceStopDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
@@ -373,6 +372,19 @@ function serviceShowDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
 
 function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
 {
+    $paloDHCP = new PaloSantoDHCP();
+    if (!saveFormDHCP($smarty, $paloDHCP)) {
+        assignStatusDHCP($smarty, $paloDHCP);
+        return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
+    }
+    header("Location: ?menu=$module_name");
+    return '';
+}
+
+/* Valida el formulario y guarda la configuración; si algo falla deja el mensaje en
+   mb_title/mb_message y devuelve FALSE. La usan Guardar y Activar DHCP (A-02). */
+function saveFormDHCP($smarty, $paloDHCP)
+{
     $in_ip_ini_1 = trim((string)($_POST['in_ip_ini_1'] ?? '')); $in_ip_ini_2 = trim((string)($_POST['in_ip_ini_2'] ?? ''));
     $in_ip_ini_3 = trim((string)($_POST['in_ip_ini_3'] ?? '')); $in_ip_ini_4 = trim((string)($_POST['in_ip_ini_4'] ?? ''));
     $ip_ini      = "$in_ip_ini_1.$in_ip_ini_2.$in_ip_ini_3.$in_ip_ini_4";
@@ -417,7 +429,6 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
     //obtener las interfaces del sistema y verificar que el rango de ips pertenecen a alguna de las interfases
 
     $paloNet = new paloNetwork();
-    $paloDHCP = new PaloSantoDHCP();
     $interfazEncontrada=FALSE;
     $configuracion_de_red_actual = array();
     $IPSubnet = '';
@@ -511,19 +522,20 @@ function serviceUpdateDHCP($smarty, $module_name, $local_templates_dir, &$oForm)
         }
     }
 
-    if($huboError){
-        $statusDHCP = $paloDHCP->getStatusServiceDHCP();
-        if($statusDHCP=="active"){
-            $smarty->assign("DHCP_STATUS","<font color='#00AA00'>"._tr('Active')."</font>");
-            $smarty->assign("SERVICE_STARING",true);
-        }
-        else if($statusDHCP=="desactive"){
-            $smarty->assign("DHCP_STATUS","<font color='#FF0000'>"._tr('Inactive')."</font>");
-            $smarty->assign("SERVICE_STARING",false);
-        }
-        return $oForm->fetchForm("$local_templates_dir/dhcp.tpl", _tr("DHCP Configuration"), $_POST);
+    return !$huboError;
+}
+
+function assignStatusDHCP($smarty, $paloDHCP)
+{
+    $statusDHCP = $paloDHCP->getStatusServiceDHCP();
+    if($statusDHCP=="active"){
+        $smarty->assign("DHCP_STATUS","<font color='#00AA00'>"._tr('Active')."</font>");
+        $smarty->assign("SERVICE_STARING",true);
     }
-    header("Location: ?menu=$module_name");
-    return '';
+    else if($statusDHCP=="desactive"){
+        $smarty->assign("DHCP_STATUS","<font color='#FF0000'>"._tr('Inactive')."</font>");
+        $smarty->assign("SERVICE_STARING",false);
+    }
+    return $statusDHCP;
 }
 ?>

@@ -28,6 +28,20 @@
 <p>Figure 3</p></div>
 <br />
 
+<h2>Import an Issabel 5 Backup</h2>
+
+<p>Only Tlania backups are restored. An Issabel 5 backup (the .tar file written by its Backup/Restore module) is uploaded with "Upload" and listed with an "Import" button. The import moves the Issabel 5 system to this new Tlania: extensions, trunks, routes, voicemail, music on hold, system recordings, call records and its databases.</p>
+<ol>
+<li>Click on "Import". The backup is analyzed first and nothing is changed: the page shows the report of what is imported, adapted or not imported (for example the web code and the FOP2 settings of the old system). With a large backup the analysis takes several minutes.</li>
+<li>When the analysis finishes, the "Import now" button appears. Leave "Keep the admin password of this system" checked to keep logging in with the current password; clear it to use the password of the old system.</li>
+<li>Click on "Import now" and confirm. Asterisk is stopped and calls drop while it runs; with many call records it may take a long time. The page shows the progress and the result.</li>
+</ol>
+<p>The import is only accepted on a newly installed Tlania (no extensions, trunks or mailboxes of its own). If a step fails, press "Import now" again to continue from that step. Before changing anything the import saves a restore point; to undo it, run <code>tlania-import --rollback</code> as root. The log is /var/log/tlania/import.log and the report is in /var/lib/tlania/import.</p>
+<p>Check the imported trunks before making calls: they are active as in the old system.</p>
+<p>If the backup was already imported on this system, the analysis warns about it and shows when it was imported: importing it again replaces everything changed since then (extensions, trunks, voicemail, call records and the rest of the configuration). To do it anyway, check "Yes, import it again" before pressing "Import now"; without it nothing is started. A different backup shows no such warning.</p>
+<p>While an import runs, no backup can be created or restored and no other import can start (not even <code>tlania-import</code> from the console); the page says so. Wait for it to finish.</p>
+<br />
+
 <h2>FTP Backup</h2>
 
 <p>To use a FTP Server to upload and download backups just click on "FTP Backup" button <i>(Figure 1)</i>. First, fill out the required information to connect with your FTP Server and then click on "Save" button to save changes.</p>

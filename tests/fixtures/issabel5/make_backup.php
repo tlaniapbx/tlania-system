@@ -21,21 +21,21 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Builds a synthetic Issabel 5 GUI backup with the shape of the issabelbackup-*.tar of the
- * reference VM (tests/backup_issabel5_restore_test.php). Nothing in it comes from a real system.
+ * Construye un respaldo sintético de la interfaz de Issabel 5 con la forma de los issabelbackup-*.tar de la
+ * máquina virtual de referencia (tests/backup_issabel5_restore_test.php). Nada de lo que contiene viene de un sistema real.
  *
- *   php make_backup.php OUTDIR   ->  OUTDIR/issabelbackup-20260101000000-t5.tar
+ *   php make_backup.php DIRSALIDA   ->  DIRSALIDA/issabelbackup-20260101000000-t5.tar
  *
- * Members (all under backup/, as backupengine writes them):
- *   a_options.xml, versions.xml          components and the old program ids (issabelpbx, issabel-pbx)
- *   mysqldb_asterisk.tgz                 mysqldb_asterisk/{asterisk,asteriskcdrdb}.sql (old table names)
- *   menu.db, acl.db                      SQLite with the old menu/ACL rows (Issabel Meet, _issabelutils)
- *   sasldb2                              the sasldb member name of EL8 (/etc/sasldb2) and EL10
- *                                        (/etc/sasl2/sasldb2) backups; placeholder bytes
- *   var.spool.imap.tgz, var.lib.imap.tgz imap/ and domain/ trees of the EL Cyrus paths
- *   tftpboot.tgz                         tftpboot/ tree of the EL TFTP root
- *   etc.asterisk.tgz                     asterisk/ with extensions_override_issabelpbx.conf
- * Needs php (pdo_sqlite) and tar.
+ * Miembros (todos dentro de backup/, como los escribe backupengine):
+ *   a_options.xml, versions.xml          componentes y los identificadores antiguos del programa (issabelpbx, issabel-pbx)
+ *   mysqldb_asterisk.tgz                 mysqldb_asterisk/{asterisk,asteriskcdrdb}.sql (nombres antiguos de tablas)
+ *   menu.db, acl.db                      SQLite con las filas antiguas de menú y ACL (Issabel Meet, _issabelutils)
+ *   sasldb2                              nombre del miembro sasldb en los respaldos de EL8 (/etc/sasldb2) y EL10
+ *                                        (/etc/sasl2/sasldb2); bytes de relleno
+ *   var.spool.imap.tgz, var.lib.imap.tgz árboles imap/ y domain/ de las rutas de Cyrus en EL
+ *   tftpboot.tgz                         árbol tftpboot/ de la raíz TFTP de EL
+ *   etc.asterisk.tgz                     asterisk/ con extensions_override_issabelpbx.conf
+ * Requiere php (pdo_sqlite) y tar.
  */
 if ($argc != 2 || !is_dir($argv[1])) {
     fwrite(STDERR, "usage: php make_backup.php OUTDIR\n");

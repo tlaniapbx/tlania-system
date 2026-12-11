@@ -16,8 +16,11 @@ BK_DIR=/var/www/backup
 CRON=/etc/cron.d/tlania-automatic-backup
 OLD_CRON=/etc/cron.d/automatic_backup.cron
 # Kea: el drop-in de este paquete apunta kea-dhcp4 al archivo propio de Tlania; kea-dhcp4.conf es un
-# conffile de kea-dhcp4-server (aquí solo se lee, nunca se escribe)
-KEA_TLANIA=/etc/kea/tlania-dhcp4.conf
+# conffile de kea-dhcp4-server (aquí solo se lee, nunca se escribe). kea-dhcp4 nombra su PID según el
+# archivo de configuración y su perfil de AppArmor solo permite /run/kea/kea-dhcp4.kea-dhcp4.pid, por lo que
+# el archivo de Tlania se llama kea-dhcp4.tlania; tlania-dhcp4.conf es el nombre de versiones anteriores
+KEA_TLANIA=/etc/kea/kea-dhcp4.tlania
+KEA_OLD=/etc/kea/tlania-dhcp4.conf
 KEA_STOCK=/etc/kea/kea-dhcp4.conf
 
 case "$1" in
@@ -35,12 +38,24 @@ case "$1" in
 
         if [ -z "$2" ]; then
             # primera instalación: DAHDI es opcional; cuando dahdi-tools está instalado y aún no tiene
-            # genconf_parameters, se selecciona oslec como cancelador de eco predeterminado. Un archivo
-            # (o enlace) existente pertenece al administrador o a dahdi-tools y se conserva.
+            # genconf_parameters, se selecciona oslec como cancelador de eco predeterminado y la zona de
+            # tonos de México (lc_country mx: loadzone/defaultzone de system.conf; dahdi_genconf usa us si
+            # falta, PBA-007). Un archivo (o enlace) existente pertenece al administrador o a dahdi-tools y se conserva.
             if [ -d /etc/dahdi ] && [ ! -L /etc/dahdi ] && \
                [ ! -e /etc/dahdi/genconf_parameters ] && [ ! -L /etc/dahdi/genconf_parameters ]; then
                 printf '%s\n' "echo_can oslec" "bri_sig_style bri" \
-                    "context_lines from-pstn" "context_phones default" > /etc/dahdi/genconf_parameters
+                    "context_lines from-analog" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
+            fi
+        else
+            # actualización: la semilla anterior enviaba las líneas FXO a from-pstn, donde el DID por canal
+            # de la PBX no tiene efecto (DAHDI-03); from-analog lo consulta y, si el canal no tiene DID,
+            # termina en from-pstn. Solo se cambia mientras el archivo siga siendo esa semilla sin cambios;
+            # un archivo editado (o un enlace) pertenece al administrador y se conserva.
+            if [ -f /etc/dahdi/genconf_parameters ] && [ ! -L /etc/dahdi/genconf_parameters ] && \
+               printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" \
+                   "context_phones default" "lc_country mx" | cmp -s - /etc/dahdi/genconf_parameters; then
+                printf '%s\n' "echo_can oslec" "bri_sig_style bri" \
+                    "context_lines from-analog" "context_phones default" "lc_country mx" > /etc/dahdi/genconf_parameters
             fi
         fi
 
@@ -64,6 +79,14 @@ case "$1" in
                 chmod 0644 "$OLD_CRON"
                 mv "$OLD_CRON" "$CRON"
             fi
+        fi
+
+        # Renombra el archivo de Tlania de versiones anteriores (con ese nombre el servicio no arranca bajo
+        # AppArmor). Solo un archivo regular, nunca un enlace, y nunca sobre un archivo nuevo existente;
+        # mv -T renombra dentro de /etc/kea y un rename nunca sigue un enlace.
+        if [ -f "$KEA_OLD" ] && [ ! -L "$KEA_OLD" ] && [ ! -e "$KEA_TLANIA" ] && [ ! -L "$KEA_TLANIA" ]; then
+            mv -T "$KEA_OLD" "$KEA_TLANIA" && \
+                echo "tlania-system: DHCP settings moved from $KEA_OLD to $KEA_TLANIA, which kea-dhcp4-server now reads" >&2
         fi
 
         # Un servidor DHCP configurado antes del drop-in (dhcpconfig anterior, o a mano) tiene sus

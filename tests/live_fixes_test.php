@@ -23,7 +23,7 @@
 /*
  * Pruebas de regresión de los fallos de la ejecución en vivo de EL10: backups subidos
  * restaurables y eliminables desde la
- * GUI, configuración de backup_restore cargada por restore.php, backup automático
+ * GUI, configuración de backup_restore cargada sin el framework, backup automático
  * desactivado sin dejar un archivo cron vacío, componentes opcionales (DAHDI,
  * faxes, tftpboot, FOP, spool IMAP) omitidos al respaldar y restaurar, y el
  * árbol de trabajo de la restauración eliminado en todas las rutas de salida.
@@ -143,15 +143,9 @@ check(substr_count($indexSrc, '!backup_restore_is_engine_name($file_name)') === 
     'download uses the engine-name check; restore form and version compare use the restorable-name check');
 check(strpos($indexSrc, "backup_restore_upload_target_name(\$_FILES['upload_backup_file']['name'])") !== FALSE,
     'upload handler stores the file under the generated name');
-check(preg_match('/function delete_backup_isInvalidFile\(\$file_name\) \{\s*return !backup_restore_is_managed_name\(\$file_name\);/', $indexSrc) === 1,
-    'delete handler uses the shared managed-name validation');
-check(strpos($indexSrc, '$_SERVER[\'HTTP_HOST\']."/modules/backup_restore/restore.php') === FALSE
-    && strpos($indexSrc, '"/modules/backup_restore/restore.php?filename=".rawurlencode($filename)') !== FALSE,
-    'migration iframe URL is relative and URL-encodes the backup name');
-check(strpos(file_get_contents("$BR/themes/default/migration.tpl"), "src=\"{\$frame_url|escape:'html'}\"") !== FALSE,
-    'migration iframe src attribute is quoted and HTML-escaped');
-
-// restore.php incluye la configuración sin el $arrConf del framework
+check(strpos($indexSrc, 'backup_restore_delete_files($dir_backup, $archivos_borrar)') !== FALSE,
+    'delete handler uses the shared delete helper (safe names, no symlinks; tests/backup_upload_delete_test.php)');
+// la configuración se puede incluir sin el $arrConf del framework
 $cfgCheck = "$SCRATCH/cfgcheck.php";
 file_put_contents($cfgCheck, "<?php\nerror_reporting(E_ALL);\ninclude ".var_export("$BR/configs/default.conf.php", TRUE).";\n"
     ."echo \$arrConfModule['dsn_conn_database'];\n");
@@ -171,6 +165,9 @@ ob_end_clean();
 
 $ME = posix_getpwuid(posix_geteuid())['name'];
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
+// el cerrojo de respaldo (R-29) vive en $BE_SECRET_BASE (/run en producción)
+$GLOBALS['BE_SECRET_BASE'] = "$SCRATCH/secretbase";
+mkdir("$SCRATCH/secretbase", 0700);
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 
 /* --autobackup: el cron de Debian (nomenclatura de run-parts) ignora los nombres de /etc/cron.d con punto, por lo que el

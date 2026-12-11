@@ -648,6 +648,7 @@ function be_main($argv)
  * @param   array   $options    'stdin' => ruta leída como stdin, 'input' => cadena
  *                              escrita en stdin, 'stdout' => ruta en la que se
  *                              escribe stdout (entonces $output queda vacío),
+ *                              'stderr' => ruta en la que se escribe stderr,
  *                              'env' => arreglo de entorno,
  *                              'fd3' => recurso de flujo pasado como descriptor 3,
  *                              'cwd' => directorio de trabajo del comando
@@ -662,7 +663,7 @@ function be_run(array $command, &$output = NULL, array $options = array())
             ? array('file', $options['stdin'], 'r')
             : (isset($options['input']) ? array('pipe', 'r') : array('file', '/dev/null', 'r')),
         1 => isset($options['stdout']) ? array('file', $options['stdout'], 'w') : array('pipe', 'w'),
-        2 => STDERR,
+        2 => isset($options['stderr']) ? array('file', $options['stderr'], 'w') : STDERR,
     );
     if (isset($options['fd3'])) $descriptors[3] = $options['fd3'];
     // un programa ausente se informa más abajo, no como advertencia de PHP
@@ -1284,19 +1285,22 @@ function be_restore_stage()
     return be_private_dir($BE_RESTORE_ROOT, 'stage');
 }
 
-/* Política de modos: nunca setuid/setgid/sticky; solo bits de escritura de grupo y de ejecución.
- * Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los modos
- * que crea su propietario: archivos 0600 y directorios 0700. */
+/* Política de modos: nunca setuid/setgid/sticky ni escritura para otros. Un archivo conserva los
+ * demás bits del respaldo tal cual (phpagi.conf 0640, voicemail.conf 0660, version 0460: nunca
+ * queda con más permisos de los que tenía, T6-07). Un directorio también conserva los suyos
+ * (backup y keys 0770); solo su propietario recibe siempre rwx, que el restaurador necesita para
+ * crear su contenido. Un componente privado (el spool de Cyrus, 'private' => TRUE) conserva los
+ * modos que crea su propietario: archivos 0600 y directorios 0700. */
 function be_restore_file_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0600;
-    return 0644 | ($iArchiveMode & 020) | (($iArchiveMode & 0111) ? 0111 : 0);
+    return $iArchiveMode & 0775;
 }
 
 function be_restore_dir_mode($iArchiveMode, $bPrivate = FALSE)
 {
     if ($bPrivate) return 0700;
-    return 0755 | ($iArchiveMode & 020);
+    return 0700 | ($iArchiveMode & 0075);
 }
 
 /**
@@ -1373,24 +1377,37 @@ function be_install_open($sBase, $sMode, $bFallback, array &$lines, $bPrivate = 
     return array('base' => $sReal, 'mode' => $sMode, 'fallback' => $bFallback, 'private' => $bPrivate);
 }
 
-// Elimina el contenido de $sDir sin seguir enlaces simbólicos ni cruzar montajes
+/* Elimina el contenido de $sDir sin seguir enlaces simbólicos ni cruzar montajes. Los enlaces
+ * simbólicos se conservan: los de /etc/asterisk apuntan al árbol de módulos de TlaniaPBX
+ * (pjsip.conf, extensions.conf...) y la extracción del respaldo no los repone (T6-14).
+ * Devuelve TRUE cuando $sDir quedó vacío. */
 function be_install_empty($sDir, $iDev, array &$lines)
 {
     $list = @scandir($sDir);
-    if ($list === FALSE) return;
+    if ($list === FALSE) return FALSE;
+    $bEmpty = TRUE;
     foreach ($list as $sEntry) {
         if ($sEntry == '.' || $sEntry == '..') continue;
         $sPath = $sDir.'/'.$sEntry;
         $st = @lstat($sPath);
         if ($st === FALSE) continue;
-        if (($st['mode'] & 0170000) == 0040000) {
-            if ($st['dev'] != $iDev) continue;
-            be_install_empty($sPath, $iDev, $lines);
-            if (!@rmdir($sPath)) $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+        $iType = $st['mode'] & 0170000;
+        if ($iType == 0120000) {
+            $bEmpty = FALSE;
+        } elseif ($iType == 0040000) {
+            if ($st['dev'] != $iDev) { $bEmpty = FALSE; continue; }
+            if (!be_install_empty($sPath, $iDev, $lines)) {
+                $bEmpty = FALSE;
+            } elseif (!@rmdir($sPath)) {
+                $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+                $bEmpty = FALSE;
+            }
         } elseif (!@unlink($sPath)) {
             $lines[] = 'WARN '.json_encode($sEntry).' could not be removed';
+            $bEmpty = FALSE;
         }
     }
+    return $bEmpty;
 }
 
 // Crea la cadena de directorios $sRel bajo $sBase; FALSE ante un no directorio o un enlace simbólico
@@ -1450,6 +1467,11 @@ function be_install_item(array $ctx, $sRel, $sType, $iMode, $in, $iSize, $allow 
     }
     if ($st !== FALSE && $ctx['mode'] == 'keep') {
         return array("SKIP $sQ kept existing file", be_install_drain($in, $iSize));
+    }
+    // reemplazo: un enlace simbólico conservado por be_install_empty nunca se cambia por la copia
+    // desreferenciada que traen respaldos antiguos (T6-14)
+    if ($st !== FALSE && $ctx['mode'] == 'replace' && ($st['mode'] & 0170000) == 0120000) {
+        return array("SKIP $sQ kept existing symbolic link", be_install_drain($in, $iSize));
     }
 
     // Archivo temporal junto al destino (O_EXCL: nunca sigue un enlace simbólico)
@@ -1904,6 +1926,8 @@ function action_runBackup($opt)
     if (count($selectedComponents) <= 0) {
         error_exit("Option --components: Must specify a nonempty component list.\n");
     }
+
+    be_backup_take_lock();
 
     /* Construye el backup en un directorio privado de la base de trabajo solo de root; el
      * tarball terminado se mueve al directorio de backups (propiedad de asterisk). */
@@ -2442,10 +2466,10 @@ function backupComponent_mysqldb($sLevelTag, &$backupComponent, $sWorkingDir)
     /* Debido a limitaciones de memoria, el esquema de la base de datos se guardará en caché en memoria
      * pero los datos en sí se escribirán en un archivo temporal. */
 
-    // Esquema
+    // Esquema, con las funciones y procedimientos de la base (las vistas que los usan dependen de ellos)
     $output = NULL;
     $retval = be_mysql_run('mysqldump', array('-h', 'localhost',
-        $backupComponent['database'], '--no-data'), $output);
+        $backupComponent['database'], '--no-data', '--routines'), $output);
     if ($retval != 0) {
         fprintf(STDERR, "ERR: $sLevelTag: failed to dump schema for database ".$backupComponent['database']."\n");
         return FALSE;
@@ -2582,6 +2606,97 @@ function be_restore_lock()
     return '/run/tlania-restore.lock';
 }
 
+/* R-29: un solo respaldo a la vez (web, --automatic del cron o consola). Mismo mecanismo que el
+ * cerrojo de arranque de la restauración: archivo solo de root en /run ($BE_SECRET_BASE) abierto con
+ * be_open_private_file() y flock sin bloqueo. El cerrojo se conserva hasta que el proceso termina
+ * (el sistema lo libera al cerrar el descriptor, también tras error_exit()). */
+function be_backup_lock()
+{
+    global $BE_SECRET_BASE;
+
+    return $BE_SECRET_BASE.'/tlania-backup.lock';
+}
+
+/* Intenta tomar el cerrojo de respaldo sin esperar: el descriptor con el cerrojo, o FALSE si otro
+ * proceso lo tiene. Un cerrojo que no se puede abrir (enlace simbólico, otro dueño) termina con FATAL. */
+function be_backup_lock_try()
+{
+    $hLock = be_open_private_file(be_backup_lock());
+    if ($hLock === FALSE) {
+        error_exit("FATAL: failed to open ".be_backup_lock()."\n");
+    }
+    if (!flock($hLock, LOCK_EX | LOCK_NB)) {
+        fclose($hLock);
+        return FALSE;
+    }
+    return $hLock;
+}
+
+/* Importación (tlania-import, desde la consola o la unidad tlania-import-web): mientras importa o revierte tiene
+ * tlania-import.lock exclusivo y el cerrojo de respaldo; un análisis (--dry-run) tiene tlania-import.lock compartido.
+ * Mismo directorio y mecanismo que el cerrojo de respaldo. TRUE si una importación o reversión está en curso o
+ * arrancando (no se puede tomar el cerrojo compartido); un análisis no cuenta. */
+function be_import_running()
+{
+    global $BE_SECRET_BASE;
+
+    $sLock = $BE_SECRET_BASE.'/tlania-import.lock';
+    $hLock = be_open_private_file($sLock);
+    if ($hLock === FALSE) {
+        error_exit("FATAL: failed to open $sLock\n");
+    }
+    $bRunning = !flock($hLock, LOCK_SH | LOCK_NB);
+    fclose($hLock);
+    return $bRunning || be_import_web_starting();
+}
+
+/* La importación desde la interfaz web (tlaniaimport) conserva el cerrojo de respaldo hasta que systemd-run arrancó la
+ * unidad tlania-import-web y lo suelta antes de que tlania-import tome los suyos. En esa ventana la unidad ya está
+ * activa: con una importación (MODE import en su archivo de datos, escrito antes de arrancarla) cuenta como
+ * importación en curso; con un análisis no, igual que su cerrojo compartido. */
+define('BE_IMPORT_WEB_UNIT', 'tlania-import-web');
+
+function be_import_web_info()
+{
+    global $BE_SECRET_BASE;
+
+    return $BE_SECRET_BASE.'/'.BE_IMPORT_WEB_UNIT.'.info';
+}
+
+function be_import_web_starting()
+{
+    $output = NULL;
+    if (be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_IMPORT_WEB_UNIT.'.service'), $output) != 0) return FALSE;
+    $sInfo = be_import_web_info();
+    clearstatcache(TRUE, $sInfo);
+    if (!is_file($sInfo) || is_link($sInfo)) return FALSE;
+    return preg_match('/^MODE import$/m', (string)@file_get_contents($sInfo, FALSE, NULL, 0, 4096)) === 1;
+}
+
+/* Respaldo y restauración se excluyen: con el cerrojo ya tomado se rechaza el respaldo si la unidad
+ * tlania-restore está activa. action_detachRestore() tiene el cerrojo de respaldo mientras arranca
+ * la unidad, así que no queda una ventana en la que ambos pasen la comprobación. */
+function be_backup_take_lock()
+{
+    global $be_backup_lock_handle;
+
+    // este mismo proceso ya tiene el cerrojo (varias acciones de respaldo en un solo proceso)
+    if (is_resource($be_backup_lock_handle)) return;
+    $hLock = be_backup_lock_try();
+    if ($hLock === FALSE) {
+        // una importación en curso también tiene el cerrojo de respaldo
+        error_exit(be_import_running() ? "ERR: an import is running\n" : "ERR: a backup is already running\n");
+    }
+    if (be_restore_unit_active()) {
+        error_exit("ERR: a restore is running\n");
+    }
+    // una importación que arranca tiene tlania-import.lock antes que el cerrojo de respaldo
+    if (be_import_running()) {
+        error_exit("ERR: an import is running\n");
+    }
+    $be_backup_lock_handle = $hLock;
+}
+
 function be_restore_unit_active()
 {
     return be_run(array('/usr/bin/systemctl', '--quiet', 'is-active', BE_RESTORE_UNIT.'.service'), $output) == 0;
@@ -2624,6 +2739,15 @@ function action_detachRestore($opt)
     if (be_restore_unit_active()) {
         error_exit("ERR: a restore is already running (".BE_RESTORE_UNIT.".service)\n");
     }
+    // un respaldo en curso tiene el cerrojo de respaldo; se conserva hasta que la unidad arrancó
+    $hBackupLock = be_backup_lock_try();
+    if ($hBackupLock === FALSE) {
+        error_exit(be_import_running() ? "ERR: an import is running\n" : "ERR: a backup is running\n");
+    }
+    // una importación que arranca tiene tlania-import.lock antes que el cerrojo de respaldo
+    if (be_import_running()) {
+        error_exit("ERR: an import is running\n");
+    }
 
     // registro truncado y solo de root antes de arrancar la unidad (systemd lo abre en modo append)
     $sLog = be_restore_log();
@@ -2642,6 +2766,8 @@ function action_detachRestore($opt)
         '--description=Tlania restore from the web interface',
         '--property=StandardOutput=append:'.$sLog, '--property=StandardError=inherit',
         '--', '/bin/sh', '-c', '"$@"; echo "'.BE_RESTORE_EXIT_MARKER.'$?"', 'backupengine'), $child), $output);
+    flock($hBackupLock, LOCK_UN);
+    fclose($hBackupLock);
     flock($hLock, LOCK_UN);
     fclose($hLock);
     if ($ret != 0) {
@@ -3657,74 +3783,8 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
         if ($sNew !== $s) be_asterisk_write($sFilePath, $sNew);
     }
 
-    // Restaurar la contraseña de /etc/tlania.conf en cada ubicación conocida.
-    // La siguiente lista se toma de tlania-admin-passwords.
-    $passwords = load_keys();
-    if (!isset($passwords['amiadminpwd'])) {
-        fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
-        $passwords['amiadminpwd'] = NULL;
-    }
-    if (!is_null($passwords['amiadminpwd'])) foreach (array(
-                array(
-                    '/etc/asterisk/res_mysql.conf',
-                    '^dbpass\s*=\s*',
-                    'dbpass = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/res_config_mysql.conf',
-                    '^dbpass\s*=\s*',
-                    'dbpass = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/cbmysql.conf',
-                    '^password=',
-                    'password='.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/cdr_mysql.conf',
-                    '^password\s*=\s*',
-                    'password = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/extensions_additional.conf',
-                    '^AMPDBPASS =',
-                    'AMPDBPASS ='.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/manager.conf',
-                    array(
-                        'custom', 'change_ami_password'
-                    ),
-                    'secret = '.$passwords['amiadminpwd'],
-                ),
-                array(
-                    '/etc/asterisk/extensions_additional.conf',
-                    '^AMPMGRPASS =',
-                    'AMPMGRPASS ='.$passwords['amiadminpwd'],
-                ),
-        ) as $fileinfo) {
-        if (file_exists($fileinfo[0])) {
-            $s = be_user_read('asterisk', $fileinfo[0]);
-            if ($s === FALSE) continue;
-            $content = be_split_lines($s);
-            if (is_array($fileinfo[1])) {
-                switch ($fileinfo[1][0]) {
-                case 'custom':
-                    if (function_exists($fileinfo[1][1]))
-                        $fileinfo[1][1]($content, $passwords['amiadminpwd']);
-                    break;
-                }
-            } else {
-                for ($i = 0; $i < count($content); $i++) {
-                    if (preg_match("/".$fileinfo[1]."/", rtrim($content[$i], "\r\n"))) {
-                        $content[$i] = $fileinfo[2]."\n";
-                        break;
-                    }
-                }
-            }
-            be_asterisk_write($fileinfo[0], $content);
-        }
-    }
+    // Contraseñas de la base de datos y del AMI en cada ubicación conocida de /etc/asterisk
+    be_restore_config_passwords($sLevelTag, '/etc/asterisk', load_keys());
 
     // Verificar si voicemail.conf tiene formato nuevo con includes o viejo todo en uno
     $s = is_file('/etc/asterisk/voicemail.conf') ? be_user_read('asterisk', '/etc/asterisk/voicemail.conf') : FALSE;
@@ -3762,6 +3822,66 @@ function postrestore_as_config_files($sLevelTag, &$backupComponent, $sWorkingDir
 
 
     return $bNames;
+}
+
+/* Contraseña de asteriskuser en MariaDB: AMPDBPASS de /etc/amportal.conf, la que usan TlaniaPBX y
+ * amportal para conectarse (ese archivo no forma parte del respaldo, así que es la del sistema
+ * destino). Solo cuando amportal.conf no la define se usa amiadminpwd de tlania.conf, como en los
+ * sistemas heredados, donde ambas coinciden (T6-15). NULL cuando no hay ninguna. */
+function be_asterisk_db_password(array $passwords)
+{
+    $sPath = isset($GLOBALS['BE_AMPORTAL_PATH']) ? $GLOBALS['BE_AMPORTAL_PATH'] : '/etc/amportal.conf';
+    if (is_file($sPath) && is_readable($sPath)) foreach (file($sPath) ?: array() as $s) {
+        $regs = NULL;
+        if (preg_match('/^\s*AMPDBPASS\s*=\s*(.*?)\s*$/D', rtrim($s, "\r\n"), $regs) && $regs[1] !== '')
+            return $regs[1];
+    }
+    return isset($passwords['amiadminpwd']) ? $passwords['amiadminpwd'] : NULL;
+}
+
+/* Reescribe las contraseñas de los archivos restaurados de $sEtcDir (lista tomada de
+ * tlania-admin-passwords): las de la base de datos con be_asterisk_db_password() y las del AMI con
+ * amiadminpwd de tlania.conf. Los archivos se leen y escriben como asterisk. */
+function be_restore_config_passwords($sLevelTag, $sEtcDir, array $passwords)
+{
+    if (!isset($passwords['amiadminpwd'])) {
+        fwrite(STDERR, "WARN: $sLevelTag: amiadminpwd not found in ".PASSWD_PATH.", passwords not restored\n");
+        return;
+    }
+    $sAmiPass = $passwords['amiadminpwd'];
+    $sDbPass = be_asterisk_db_password($passwords);
+    foreach (array(
+                array('res_mysql.conf', '^dbpass\s*=\s*', 'dbpass = '.$sDbPass),
+                array('res_config_mysql.conf', '^dbpass\s*=\s*', 'dbpass = '.$sDbPass),
+                array('cbmysql.conf', '^password=', 'password='.$sDbPass),
+                array('cdr_mysql.conf', '^password\s*=\s*', 'password = '.$sDbPass),
+                array('extensions_additional.conf', '^AMPDBPASS =', 'AMPDBPASS ='.$sDbPass),
+                array('manager.conf', array('custom', 'change_ami_password'), 'secret = '.$sAmiPass),
+                array('extensions_additional.conf', '^AMPMGRPASS =', 'AMPMGRPASS ='.$sAmiPass),
+        ) as $fileinfo) {
+        $sFile = $sEtcDir.'/'.$fileinfo[0];
+        if (file_exists($sFile)) {
+            $s = be_user_read('asterisk', $sFile);
+            if ($s === FALSE) continue;
+            $content = be_split_lines($s);
+            if (is_array($fileinfo[1])) {
+                switch ($fileinfo[1][0]) {
+                case 'custom':
+                    if (function_exists($fileinfo[1][1]))
+                        $fileinfo[1][1]($content, $sAmiPass);
+                    break;
+                }
+            } else {
+                for ($i = 0; $i < count($content); $i++) {
+                    if (preg_match("/".$fileinfo[1]."/", rtrim($content[$i], "\r\n"))) {
+                        $content[$i] = $fileinfo[2]."\n";
+                        break;
+                    }
+                }
+            }
+            be_asterisk_write($sFile, $content);
+        }
+    }
 }
 
 function change_ami_password(&$content, $sNewPassword)
@@ -3832,6 +3952,7 @@ function be_email_tool($sTool)
     static $defaults = array(
         'postconf'      =>  '/usr/sbin/postconf',
         'saslpasswd2'   =>  '/usr/sbin/saslpasswd2',
+        'sasldblistusers2'  =>  '/usr/sbin/sasldblistusers2',
         'systemctl'     =>  '/usr/bin/systemctl',
     );
     static $platform = array('reconstruct' => 'bin.reconstruct', 'cyr_quota' => 'bin.cyr_quota',
@@ -3961,6 +4082,26 @@ function be_email_fix_sasldb()
     if ((fileperms($sDb) & 0777) !== 0640) @chmod($sDb, 0640);
 }
 
+/* Entradas de sasldb2 (nombre => TRUE): array() cuando la base no existe, NULL cuando no se pudo
+ * listar. saslpasswd2 -d de una entrada ausente escribe «BDB0073 DB_NOTFOUND» en el diario (T6-08). */
+function be_email_sasl_entries()
+{
+    $sDb = be_email_cfg('sasldb');
+    clearstatcache();
+    if (!file_exists($sDb) && !is_link($sDb)) return array();
+    if (!is_executable(be_email_tool('sasldblistusers2'))) return NULL;
+    $output = NULL;
+    if (be_run(array(be_email_tool('sasldblistusers2'), '-f', $sDb), $output, array('stderr' => '/dev/null')) != 0)
+        return NULL;
+    $entries = array();
+    foreach ($output as $sLine) {
+        // "usuario@reino: userPassword"
+        $i = strrpos($sLine, ': ');
+        if ($i !== FALSE) $entries[substr($sLine, 0, $i)] = TRUE;
+    }
+    return $entries;
+}
+
 // saslpasswd2 -p -c [-u realm] -- NAME, contraseña por stdin
 function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 {
@@ -3979,11 +4120,21 @@ function be_email_sasl_set($sLevelTag, $sName, $sPassword, $bVirt)
 /* El sasldb2 restaurado contiene la entrada de administrador de Cyrus del ORIGEN, por lo que el
  * cyrususerpwd del destino (/etc/tlania.conf) ya no inicia sesión. Se restablece solo la entrada de administrador a partir de la
  * contraseña del destino, como hace tlania-admin-passwords (saslpasswd2 -c cyrus -u example.com,
- * contraseña por stdin); las entradas SASL de los propios usuarios restauradas se conservan. */
+ * contraseña por stdin); las entradas SASL de los propios usuarios restauradas se conservan.
+ * Cada ejecución de saslpasswd2 (-c o -d) escribe en el diario tres líneas «error deleting entry
+ * from sasldb: BDB0073 DB_NOTFOUND» (Cyrus SASL borra los secretos de mecanismo que no existen,
+ * T6-08): cuando el sasldb2 restaurado ya acepta la contraseña del destino (respaldo del mismo
+ * sistema), un LOGIN IMAP lo comprueba y la entrada no se vuelve a fijar. */
 function be_email_reset_admin_sasl($sLevelTag)
 {
     $cfg = email_cyrus_config();
     if (is_null($cfg)) return TRUE;     // nada que restablecer; be_email_imap_login lo reporta
+    be_email_fix_sasldb();              // Cyrus debe poder leer el sasldb2 restaurado
+    $cyr = new cyradm($cfg, email_transport_for('imap_transport_factory'));
+    if ($cyr->imap_login()) {
+        $cyr->imap_logout();
+        return TRUE;
+    }
     return be_email_sasl_set($sLevelTag, $cfg['ADMIN'], $cfg['PASS'], FALSE);
 }
 
@@ -4044,6 +4195,9 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
     $cyr = be_email_imap_login($sLevelTag);
     if ($cyr === FALSE) return FALSE;
 
+    // solo se borran las entradas SASL que existen (NULL: no se pudo listar, se borran todas)
+    $saslEntries = be_email_sasl_entries();
+
     $removedDomains = array();
     foreach ($domains as $d) {
         list($sDomain, $accounts) = $d;
@@ -4074,6 +4228,7 @@ function prerestore_em_db($sLevelTag, &$backupComponent, $sWorkingDir)
                     $bSuccess = FALSE;
                     continue;
                 }
+                if (is_array($saslEntries) && !isset($saslEntries[$sAlias])) continue;
                 $output = NULL;
                 if (be_run(array(be_email_tool('saslpasswd2'), '-d', '--', $sAlias), $output) != 0) {
                     fwrite(STDERR, "ERR: $sLevelTag: failed to delete SASL user $sAlias for username $sUser\n");
@@ -4516,7 +4671,8 @@ function be_mysql_restore_account($sLevelTag, $sDb)
             'account' => $conn->quote($sUser)."@'localhost'");
         $conn->exec('CREATE USER '.$acct['account'].' IDENTIFIED BY '.$conn->quote($acct['password']));
         $conn->exec('GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, INDEX, REFERENCES,'
-            .' CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER ON '
+            .' CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, TRIGGER,'
+            .' CREATE ROUTINE, ALTER ROUTINE, EXECUTE ON '
             .be_mysql_grant_db($sDb).'.* TO '.$acct['account']);
         return $acct;
     } catch (PDOException $e) {
@@ -4545,12 +4701,161 @@ function be_mysql_restore_account_drop($sLevelTag, array $acct)
  * volcado copiara a una tabla cualquier archivo que pueda leer el usuario del cliente (p. ej. /etc/tlania.conf). */
 function be_mysql_load_untrusted($sLevelTag, $sDb, $sPath, &$output)
 {
+    // Las funciones y procedimientos del volcado traen DEFINER (casi siempre root@localhost); crear
+    // una rutina a nombre de otra cuenta exige un privilegio global que la cuenta temporal no tiene.
+    // Se cargan a nombre de la cuenta temporal y después pasan a SQL SECURITY INVOKER.
+    $split = be_mysql_routine_definers($sLevelTag, $sPath);
+    if (is_null($split)) return -1;
+    list($sLoad, $sViews) = $split;
+    $cleanup = function () use ($sLoad, $sViews, $sPath) {
+        if ($sLoad !== $sPath) @unlink($sLoad);
+        if (!is_null($sViews)) { @unlink($sViews); @unlink($sViews.'.index'); }
+    };
     $acct = be_mysql_restore_account($sLevelTag, $sDb);
-    if (is_null($acct)) return -1;
+    if (is_null($acct)) {
+        $cleanup();
+        return -1;
+    }
     $retval = be_mysql_run('mysql', array('--sandbox', '--local-infile=0', '-h', 'localhost', $sDb), $output,
-        array('stdin' => $sPath, 'user' => be_sql_user(), 'sqlaccount' => $acct));
+        array('stdin' => $sLoad, 'user' => be_sql_user(), 'sqlaccount' => $acct));
+    // segunda pasada, solo si la carga principal terminó bien: las vistas, una por una (--force). Una
+    // vista que no se puede crear (p. ej. llama a una función que el volcado no trae: el respaldo de
+    // Issabel 5 no incluye rutinas) es un aviso, no un error de la restauración.
+    if ($retval == 0 && !is_null($sViews)) {
+        $viewOut = NULL;
+        $sErrFile = tempnam(sys_get_temp_dir(), 'tlania-views-err-');
+        if ($sErrFile !== FALSE) chmod($sErrFile, 0600);
+        $opts = array('stdin' => $sViews, 'user' => be_sql_user(), 'sqlaccount' => $acct);
+        if ($sErrFile !== FALSE) $opts['stderr'] = $sErrFile;
+        be_mysql_run('mysql', array('--sandbox', '--local-infile=0', '--force', '-h', 'localhost', $sDb), $viewOut, $opts);
+        if ($sErrFile !== FALSE) {
+            $iFailed = 0;
+            $starts = json_decode((string)@file_get_contents($sViews.'.index'), TRUE);
+            if (!is_array($starts)) $starts = array();
+            ksort($starts);
+            foreach (file($sErrFile, FILE_IGNORE_NEW_LINES) ?: array() as $l) {
+                if (preg_match('/^ERROR \d+ \(\w+\) at line (\d+): (.*)$/', $l, $m)) {
+                    $sName = '?';
+                    foreach ($starts as $iStart => $sView) if ($iStart <= (int)$m[1]) $sName = $sView;
+                    fwrite(STDERR, "WARN: $sLevelTag: view $sDb.$sName was not created: {$m[2]}\n");
+                    $iFailed++;
+                }
+            }
+            if ($iFailed > 0) fwrite(STDERR, "WARN: $sLevelTag: $iFailed views of $sDb were not created; the rest of the database was restored\n");
+            @unlink($sErrFile);
+        }
+    }
+    $cleanup();
+    be_mysql_routines_invoker($sLevelTag, $sDb, $acct);
     be_mysql_restore_account_drop($sLevelTag, $acct);
     return $retval;
+}
+
+/* Copia del volcado $sPath con el DEFINER de cada CREATE FUNCTION/PROCEDURE cambiado a
+ * CURRENT_USER (formatos de mysqldump: «CREATE DEFINER=`u`@`h` FUNCTION» y
+ * «/*!50020 DEFINER=`u`@`h`*\/ /*!50003 PROCEDURE») y el de cada vista a CURRENT_USER con
+ * SQL SECURITY INVOKER («/*!50013 DEFINER=`u`@`h` SQL SECURITY DEFINER *\/»): una vista con otro
+ * DEFINER exige SET USER y una con la cuenta temporal como DEFINER dejaría de funcionar al borrarla.
+ * Los disparadores no cambian. Los bloques «Final view structure» van a un segundo archivo, que se
+ * carga después (y después de las rutinas, que mysqldump escribe al final).
+ * Devuelve array(volcado, vistas): volcado es $sPath si no hay nada que cambiar o la ruta de la
+ * copia; vistas es NULL o la ruta del archivo de vistas (0600; quien llama borra las copias). NULL si falla. */
+function be_mysql_routine_definers($sLevelTag, $sPath)
+{
+    $sQuoted = '`(?:[^`]|``)+`@`(?:[^`]|``)+`';
+    $patterns = array(
+        '/^(\s*(?:\/\*!\d+\s+)?CREATE\s+)DEFINER='.$sQuoted.'(\s+(?:FUNCTION|PROCEDURE)\b)/',
+        '/(\/\*!50020\s+)DEFINER='.$sQuoted.'(\s*\*\/\s*\/\*!50003\s+(?:FUNCTION|PROCEDURE)\b)/',
+    );
+    $sView = '/^(\/\*!50013\s+)DEFINER='.$sQuoted.'\s+SQL\s+SECURITY\s+(?:DEFINER|INVOKER)(\s*\*\/)/';
+    $in = @fopen($sPath, 'rb');
+    if ($in === FALSE) {
+        fwrite(STDERR, "ERR: $sLevelTag: cannot read $sPath\n");
+        return NULL;
+    }
+    $sTmp = tempnam(sys_get_temp_dir(), 'tlania-load-');
+    $out = ($sTmp === FALSE) ? FALSE : @fopen($sTmp, 'wb');
+    if ($out === FALSE) {
+        fclose($in);
+        if ($sTmp !== FALSE) @unlink($sTmp);
+        fwrite(STDERR, "ERR: $sLevelTag: cannot create a temporary copy of $sPath\n");
+        return NULL;
+    }
+    chmod($sTmp, 0600);
+    $iChanged = 0;
+    $iViews = 0;
+    $sViewsTmp = tempnam(sys_get_temp_dir(), 'tlania-views-');
+    $views = ($sViewsTmp === FALSE) ? FALSE : @fopen($sViewsTmp, 'wb');
+    $bOk = ($views !== FALSE);
+    if ($bOk) chmod($sViewsTmp, 0600);
+    $bInView = FALSE;
+    $iViewLine = 0;     // líneas escritas en el archivo de vistas
+    $viewStarts = array();  // línea del archivo de vistas => nombre de la vista
+    while ($bOk && ($sLine = fgets($in)) !== FALSE) {
+        if (strncmp($sLine, '-- ', 3) === 0) {
+            $bInView = (strncmp($sLine, '-- Final view structure for view ', 33) === 0);
+            if ($bInView) {
+                $iViews++;
+                $viewStarts[$iViewLine + 1] = trim(substr($sLine, 33), " `\r\n");
+            }
+        } elseif ($bInView && strncmp($sLine, '/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE', 37) === 0) {
+            // el pie del volcado restaura variables de la sesión principal: se queda en el volcado
+            $bInView = FALSE;
+        }
+        if (stripos($sLine, 'DEFINER=') !== FALSE) {
+            $sLine = preg_replace($patterns, '${1}DEFINER=CURRENT_USER${2}', $sLine, -1, $n);
+            $iChanged += $n;
+            $sLine = preg_replace($sView, '${1}DEFINER=CURRENT_USER SQL SECURITY INVOKER${2}', $sLine, -1, $n);
+            $iChanged += $n;
+        }
+        if (fwrite($bInView ? $views : $out, $sLine) === FALSE) $bOk = FALSE;
+        if ($bInView) $iViewLine++;
+    }
+    fclose($in);
+    if ($views !== FALSE) fclose($views);
+    if (!fclose($out) || !$bOk) {
+        @unlink($sTmp);
+        if ($sViewsTmp !== FALSE) @unlink($sViewsTmp);
+        fwrite(STDERR, "ERR: $sLevelTag: cannot write the temporary copies of $sPath\n");
+        return NULL;
+    }
+    if ($iViews == 0) {
+        @unlink($sViewsTmp);
+        $sViewsTmp = NULL;
+    } else {
+        fwrite(STDERR, "INFO: $sLevelTag: $iViews views loaded after the rest of the dump\n");
+        file_put_contents($sViewsTmp.'.index', json_encode($viewStarts));
+        chmod($sViewsTmp.'.index', 0600);
+    }
+    if ($iChanged == 0 && $iViews == 0) {
+        @unlink($sTmp);
+        return array($sPath, NULL);
+    }
+    if ($iChanged > 0) fwrite(STDERR, "INFO: $sLevelTag: $iChanged routine and view definitions loaded as the restore account (DEFINER=CURRENT_USER; views with SQL SECURITY INVOKER)\n");
+    return array($sTmp, $sViewsTmp);
+}
+
+/* Las rutinas que quedaron a nombre de la cuenta temporal pasan a SQL SECURITY INVOKER antes de
+ * borrar la cuenta: se ejecutan con los permisos de quien las llama. Las sentencias son fijas y los
+ * nombres salen de information_schema, nunca del volcado. */
+function be_mysql_routines_invoker($sLevelTag, $sDb, array $acct)
+{
+    try {
+        $conn = be_mysql_root_pdo();
+        $st = $conn->prepare('SELECT ROUTINE_TYPE, ROUTINE_NAME FROM information_schema.ROUTINES'
+            .' WHERE ROUTINE_SCHEMA = ? AND DEFINER = ?');
+        $st->execute(array($sDb, $acct['user'].'@localhost'));
+        $names = array();
+        foreach ($st->fetchAll(PDO::FETCH_NUM) as $row) {
+            $sType = ($row[0] === 'FUNCTION') ? 'FUNCTION' : 'PROCEDURE';
+            $conn->exec("ALTER $sType ".be_mysql_ident($sDb).'.'.be_mysql_ident($row[1]).' SQL SECURITY INVOKER');
+            $names[] = $row[1];
+        }
+        if (count($names) > 0)
+            fwrite(STDERR, "WARN: $sLevelTag: ".count($names)." routines of $sDb now run with SQL SECURITY INVOKER (their DEFINER was replaced): ".implode(', ', $names)."\n");
+    } catch (PDOException $e) {
+        fwrite(STDERR, "WARN: $sLevelTag: failed to set SQL SECURITY INVOKER on the routines of $sDb: ".$e->getMessage()."\n");
+    }
 }
 
 // Identificador entre comillas invertidas
@@ -4834,7 +5139,7 @@ function prerestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
  * creado por versiones anteriores de este helper (establecían una contraseña para root
  * sin host, lo que crea automáticamente root@'%') y se elimina; uno con otra contraseña fue
  * creado por un administrador y se conserva. La contraseña de asteriskuser vuelve
- * a la de tlania.conf sin crear nunca la cuenta. */
+ * a AMPDBPASS de /etc/amportal.conf (be_asterisk_db_password) sin crear nunca la cuenta. */
 function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
 {
     global $rootconn;
@@ -4851,12 +5156,13 @@ function postrestore_mysql_db($sLevelTag, &$backupComponent, $sWorkingDir)
         }
         $sth = NULL;
 
-        $passwords = load_keys();
-        if (isset($passwords['amiadminpwd'])) {
+        // la cuenta vuelve a la contraseña de /etc/amportal.conf, no a la del AMI (T6-15)
+        $sDbPass = be_asterisk_db_password(load_keys());
+        if (!is_null($sDbPass)) {
             $conn->exec("ALTER USER IF EXISTS 'asteriskuser'@'localhost' IDENTIFIED BY "
-                .$conn->quote($passwords['amiadminpwd']));
+                .$conn->quote($sDbPass));
         } else {
-            fwrite(STDERR, "ERR: $sLevelTag: failed to find amiadminpwd in tlania.conf\n");
+            fwrite(STDERR, "ERR: $sLevelTag: failed to find AMPDBPASS in /etc/amportal.conf or amiadminpwd in tlania.conf\n");
             $bSuccess = FALSE;
         }
     } catch (PDOException $e) {

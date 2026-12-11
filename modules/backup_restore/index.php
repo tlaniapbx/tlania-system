@@ -79,9 +79,6 @@ function _moduleContent(&$smarty, $module_name)
         case 'submit_restore': //BOTON DE RESTAURAR, lleva a la ventana de seleccion para restaurar
             $content = restore_form($smarty, $local_templates_dir, $dir_backup, $module_name);
             break;
-        case 'submit_migrate': //BOTON DE MIGRACION desde Elastix o Systemas antiguos
-            $content = migrate_form($smarty, $local_templates_dir, $dir_backup, $module_name);
-            break;
         case 'submit_decrypt': //BOTON DE Decrypt
             $content = decrypt_form($smarty, $local_templates_dir, $dir_backup, $module_name);
             break;
@@ -93,6 +90,15 @@ function _moduleContent(&$smarty, $module_name)
             break;
         case 'restore_status':
             $content = restore_status();
+            break;
+        case 'submit_import': // botón «Importar» de un respaldo de Issabel 5: primero el análisis
+            $content = import_form($smarty, $local_templates_dir, $dir_backup, $module_name);
+            break;
+        case 'process_import':
+            $content = process_import($smarty, $local_templates_dir, $dir_backup, $module_name);
+            break;
+        case 'import_status':
+            $content = import_status();
             break;
         case 'download_file':
             $content = downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup);
@@ -166,56 +172,17 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
 
     $arrData = null;
 
-    $core_dir=dirname(__FILE__)."/../../admin/modules/core/module.xml";
-    $xml = is_readable($core_dir) ? @simplexml_load_file($core_dir) : FALSE;
-    $tlaniaPBX_current_version = ($xml !== FALSE) ? (string)$xml->version : '';
-    $partes = explode(".",$tlaniaPBX_current_version);
-    $tlaniaPBX_current_version = implode(".",array_slice($partes,0,2));
-
     if(is_array($nombre_archivos) && $total>0){
         foreach($nombre_archivos as $key => $nombre_archivo) {
 
-            // Control para saber si es un sistema Elastix antiguo por migrar, o un sistema Tlania nuevo por restaurar
-            $versions    = '';
-            $manifest    = '';
-            $migrate     = 0;
-            $migratefpbx = 0;
-            $migrateold  = 0;
-            $decrypt=0;
+            // Respaldo de Tlania por restaurar; los demás (Issabel 5, Issabel 4, Elastix...) solo muestran un aviso
+            $sKind = 'restore';
+            $decrypt = FALSE;
 
             $dirarchi = backup_restore_resolve($dir_backup, $nombre_archivo);
             if($dirarchi !== FALSE) {
-
-                $versions = backup_restore_tar_member($dirarchi, 'backup/versions.xml');
-                $manifest = backup_restore_tar_member($dirarchi, './manifest');
-
-                if(preg_match("/freepbx/",$versions)) {
-                    $migrate=1;
-                } elseif (preg_match("/pbx_framework_version/",$manifest)) {
-                    $migratefpbx=1;
-                } else {
-                    $migrate=0;
-                }
-                if(preg_match("/\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}.*.aes256/",$nombre_archivo)){
-                    $decrypt=1;
-                }
-
-                // Obtener la versión de tlaniaPBX del backup
-                $xml = ($versions === '') ? FALSE : @simplexml_load_string($versions);
-                if ($xml !== FALSE && isset($xml->program)) {
-                    $tlaniaPBX_backup_version = '';
-                    foreach ($xml->program as $program) {
-                        if ((string)$program['id'] == 'tlaniapbx') {
-                            $tlaniaPBX_backup_version = (string)$program['ver'];
-                        }
-                    }
-                    $partes = explode(".",$tlaniaPBX_backup_version);
-                    $tlaniaPBX_backup_version = implode(".",array_slice($partes,0,2));
-                    if(version_compare($tlaniaPBX_backup_version,$tlaniaPBX_current_version,'!=')) {
-                        $migrateold = 1;
-                    }
-                }
-
+                $sKind = backup_restore_file_kind($dirarchi);
+                $decrypt = (preg_match("/\d{4}\d{2}\d{2}\d{2}\d{2}\d{2}.*.aes256/",$nombre_archivo) === 1);
             }
             
             $nombre_html = htmlspecialchars($nombre_archivo, ENT_QUOTES, 'UTF-8');
@@ -246,17 +213,7 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
             }
 
             $arrTmp[2] = $fecha;
-            if($migrate==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Elastix')."' class='button' />";
-            } elseif($migratefpbx==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from FreePBX')."' class='button' />";
-            } elseif($migrateold==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_migrate[".$nombre_html."]' value='"._tr('Migrate from Issabel 4')."' class='button' />";
-            } elseif($decrypt==1) {
-                $arrTmp[3] = "<input type='submit' name='submit_decrypt[".$nombre_html."]' value='"._tr('Decrypt')."' class='button' />";
-            } else {
-                $arrTmp[3] = "<input type='submit' name='submit_restore[".$nombre_html."]' value='"._tr('Restore')."' class='button' />";
-            }
+            $arrTmp[3] = backup_restore_list_action($nombre_html, $sKind, $decrypt);
             $arrData[] = $arrTmp;
         }
     }
@@ -284,7 +241,11 @@ function report_backup_restore($smarty, $module_name, $local_templates_dir, $dir
     $oGrid->addNew("backup",_tr("Backup"));
     $oGrid->deleteList(_tr("Are you sure you wish to delete backup (s)?"),'delete_backup',_tr("Delete"));
     $oGrid->customAction("view_form_FTP",_tr("FTP Backup"), "cloud");
-    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."' onchange='return confirm_upload(this)'> ");
+    $oGrid->addHTMLAction("<input name='upload_backup_file' type=file class='jfilestyle' data-input='false' data-buttonText='".htmlspecialchars(_tr('Upload'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-name='".htmlspecialchars(_tr('Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-size='".htmlspecialchars(_tr('The maximum allowed backup file size is 3 GB'), ENT_QUOTES, 'UTF-8')."'"
+        ." data-msg-confirm='".htmlspecialchars(_tr('Do you want to upload this backup file?'), ENT_QUOTES, 'UTF-8')."'"
+        ." onchange='return confirm_upload(this)'> ");
 
     $backupIntervals = array(
         'DISABLED'  =>  _tr('DISABLED'),
@@ -326,11 +287,11 @@ function automatic_backup($smarty, $module_name, $local_templates_dir, $dir_back
     else
         $pFTPBackup->insertStatus($id,$time);
         if ($id == 2 && $time != "DISABLED") {
-            $smarty->assign("mb_message", _tr('SUCCESSFUL').". "._tr('EVERYDAYBACKUP')." ".$time." "._tr('WILLBEDELETED'));
+            backup_restore_notice_success($smarty, _tr('SUCCESSFUL').". "._tr('EVERYDAYBACKUP')." ".$time." "._tr('WILLBEDELETED'));
         } elseif ( $id == 1) {
-            $smarty->assign("mb_message", _tr('SUCCESSFUL').". "._tr('NOHEAVYCONTENT'));
+            backup_restore_notice_success($smarty, _tr('SUCCESSFUL').". "._tr('NOHEAVYCONTENT'));
         } else { 
-           $smarty->assign("mb_message", _tr('SUCCESSFUL'));
+           backup_restore_notice_success($smarty, _tr('SUCCESSFUL'));
         }
     $pFTPBackup->createCronFile($id,$time);
 
@@ -369,29 +330,15 @@ function downloadBackup($smarty, $module_name, $local_templates_dir, $dir_backup
 
 function delete_backup($smarty, $module_name, $local_templates_dir, $dir_backup, &$pDB)
 {
-
-    function delete_backup_isInvalidFile($file_name) {
-        return !backup_restore_is_managed_name($file_name);
-    }
-
-    function delete_backup_doDelete($filePath) {
-        return file_exists($filePath) ? !unlink($filePath) : FALSE;
-    }
-
-    $archivos_borrar = isset($_POST['chk']) ? array_keys($_POST['chk']) : array();
-
-    if (!is_array($archivos_borrar) || count($archivos_borrar) <= 0) {
-        $smarty->assign('mb_message', _tr('There are not backup file selected'));
-    } elseif (count(array_filter(array_map('delete_backup_isInvalidFile', $archivos_borrar))) > 0) {
-        $smarty->assign('mb_message', _tr('Invalid files selected to delete'));
-    } else {
-        foreach(array_keys($archivos_borrar) as $i ) {
-            $archivos_borrar[$i] = $dir_backup.'/'.$archivos_borrar[$i];
-        }
-        if (count(array_filter(array_map('delete_backup_doDelete', $archivos_borrar))) > 0) {
-            $smarty->assign('mb_message', _tr('Error when deleting backup file'));
-        }
-    }
+    // cualquier respaldo listado con un nombre seguro se elimina, tenga o no fecha en el nombre (T3-03)
+    $archivos_borrar = (isset($_POST['chk']) && is_array($_POST['chk'])) ? array_keys($_POST['chk']) : array();
+    $messages = array(
+        'none'    => 'There are not backup file selected',
+        'invalid' => 'Invalid files selected to delete',
+        'error'   => 'Error when deleting backup file',
+    );
+    $sResult = backup_restore_delete_files($dir_backup, $archivos_borrar);
+    if (isset($messages[$sResult])) $smarty->assign('mb_message', _tr($messages[$sResult]));
     return report_backup_restore($smarty, $module_name, $local_templates_dir, $dir_backup, $pDB);
 }
 
@@ -414,7 +361,7 @@ function form_general($smarty, $local_templates_dir, $arrBackupOptions, $module_
     $smarty->assign("ENDPOINT", _tr('Endpoint'));
     $smarty->assign("ASTERISK", _tr('Asterisk'));
     $smarty->assign("OTROS", _tr('Others'));
-    $smarty->assign("OTROS_NEW", _tr('Others'));
+    $smarty->assign("OTROS_NEW", _tr('Others new'));
     /*****************/
 
     $smarty->assign("backup_fax", $arrBackupOptions['fax']);
@@ -438,25 +385,6 @@ function backup_form($smarty, $local_templates_dir, $module_name)
     return form_general($smarty, $local_templates_dir, $arrBackupOptions, $module_name);
 }
 
-function migrate_form($smarty, $local_templates_dir, $path_backup, $module_name)
-{
-    $smarty->assign("module", $module_name);
-    $filename = isset($_REQUEST['filename']) ? (string)$_REQUEST['filename'] : '';
-    if(isset($_POST["submit_migrate"]) && is_array($_POST["submit_migrate"])) {
-        $arr = array_keys($_POST["submit_migrate"]);
-        $filename = (string)$arr[0];
-    }
-    if (backup_restore_resolve($path_backup, $filename) === FALSE) {
-        Header("Location: ?menu=$module_name");
-        return NULL;
-    }
-    // URL relativa del mismo origen (sin cabecera Host), nombre codificado como URL; la
-    // plantilla escapa como HTML el atributo
-    $frame_url = "/modules/backup_restore/restore.php?filename=".rawurlencode($filename);
-    $smarty->assign("frame_url", $frame_url);
-    return $smarty->fetch("$local_templates_dir/migration.tpl");
-}
-
 function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
 {
     global $arrConf;
@@ -467,9 +395,6 @@ function decrypt_form($smarty, $local_templates_dir, $path_backup, $module_name)
         $arr = array_keys($_POST["submit_decrypt"]);
         $filename = $arr[0];
     }
-//    $frame_url=$_SERVER['REQUEST_SCHEME']."://".$_SERVER['HTTP_HOST']."/modules/backup_restore/decrypt.php?filename=".$filename;
-//    $smarty->assign("frame_url", $frame_url);
-//    return $smarty->fetch("$local_templates_dir/migration.tpl");
     $backup_dir = $arrConf['dir'];
     $smarty->assign("BACKUP_FILE", $filename);
     $smarty->assign("PASSPHRASE", _tr("Passphrase"));
@@ -531,6 +456,12 @@ function restore_form($smarty, $local_templates_dir, $path_backup, $module_name)
     $archivo_post = basename($archivo_post);
 
     if (!backup_restore_is_restorable_name($archivo_post)) {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    // solo respaldos de Tlania (R-27): un respaldo ajeno vuelve a la lista, que muestra el aviso
+    $sReal = backup_restore_resolve($path_backup, $archivo_post);
+    if ($sReal !== FALSE && backup_restore_file_kind($sReal) !== 'restore') {
         Header("Location: ?menu=$module_name");
         return NULL;
     }
@@ -599,6 +530,15 @@ function process_backup($smarty, $local_templates_dir, $module_name)
     $output = explode("\n", rtrim($sOutput, "\n"));
     if ($retval == 0) {
         $smarty->assign('ERROR_MSG', _tr('Backup Complete!').': '.$sArchivoBackup);
+    } elseif (in_array('ERR: a backup is already running', $output, TRUE)) {
+        // R-29: backupengine rechaza un segundo respaldo mientras otro está en curso
+        $smarty->assign('ERROR_MSG', _tr('Another backup is already running. Wait for it to finish and try again.'));
+    } elseif (in_array('ERR: a restore is running', $output, TRUE)) {
+        // respaldo y restauración se excluyen: hay una restauración en curso
+        $smarty->assign('ERROR_MSG', _tr('A restore is running. Wait for it to finish and try again.'));
+    } elseif (in_array('ERR: an import is running', $output, TRUE)) {
+        // la importación de un respaldo de Issabel 5 excluye respaldos y restauraciones
+        $smarty->assign('ERROR_MSG', _tr('An import is running. Wait for it to finish and try again.'));
     } else {
         $sMensaje = _tr('Could not generate backup file').': '.$sArchivoBackup.'<br/>'.
             _tr('Output follows: ').'<br/><br/>'.
@@ -641,6 +581,12 @@ function process_restore($smarty, $local_templates_dir, $path_backup, $module_na
                 ' data-lost-message="'.htmlspecialchars(_tr('The restore status could not be read: the session may have expired or the server is unavailable. Reload the page.'), ENT_QUOTES, 'UTF-8').'">'.
                 _tr('Restore in progress. This page shows the result when it finishes; it may take several minutes.').
                 '</div>');
+        } elseif (in_array('ERR: a backup is running', $output, TRUE)) {
+            // respaldo y restauración se excluyen: hay un respaldo en curso
+            $smarty->assign('ERROR_MSG', _tr('A backup is running. Wait for it to finish and try again.'));
+        } elseif (in_array('ERR: an import is running', $output, TRUE)) {
+            // la importación de un respaldo de Issabel 5 excluye respaldos y restauraciones
+            $smarty->assign('ERROR_MSG', _tr('An import is running. Wait for it to finish and try again.'));
         } else {
             $sMensaje = _tr('Could not restore from backup file').': '.htmlspecialchars($_POST['backup_file'], ENT_QUOTES, 'UTF-8').'<br/>'.
                 _tr('Output follows: ').'<br/><br/>'.
@@ -678,6 +624,140 @@ function restore_status()
     return json_encode(array('state' => $status['state'], 'message' => $sMessage));
 }
 
+/* Importación de un respaldo de Issabel 5 (T16). El botón «Importar» de la lista inicia el análisis
+ * (tlania-import --dry-run, no cambia nada) y muestra su informe; la importación se ofrece solo cuando el análisis
+ * del mismo archivo terminó bien. Ambos corren desacoplados (unidad tlania-import-web); la página consulta
+ * import_status. */
+/* $bPoll FALSE cuando no se inició nada (inicio rechazado): la página no consulta el estado, que sería el de la
+ * ejecución anterior y reemplazaría el motivo del rechazo */
+function import_page($smarty, $local_templates_dir, $module_name, $sBackupFile, $sMessage, $bPoll = TRUE)
+{
+    $smarty->assign('title', _tr('Import Issabel 5 backup').': '.$sBackupFile);
+    $smarty->assign('BACKUP_FILE', htmlspecialchars($sBackupFile, ENT_QUOTES, 'UTF-8'));
+    $smarty->assign('IMPORT_MESSAGE', $sMessage);
+    $smarty->assign('STATUS_URL', $bPoll ? '?menu='.rawurlencode($module_name).'&action=import_status&rawmode=yes' : '');
+    $smarty->assign('LOST_MESSAGE', _tr('The import status could not be read: the session may have expired or the server is unavailable. Reload the page.'));
+    $smarty->assign('INTRO', _tr('The backup is analyzed first and nothing is changed until you press Import now. The import replaces the configuration, extensions, trunks, voicemail, recordings and call records of this system with those of the backup; Asterisk is stopped while it runs.'));
+    $smarty->assign('LBL_KEEP_ADMIN', _tr('Keep the admin password of this system'));
+    $smarty->assign('LBL_IMPORT_NOW', _tr('Import now'));
+    $smarty->assign('LBL_CONFIRM', _tr('Import this backup now? The configuration of this system will be replaced.'));
+    $smarty->assign('LBL_REIMPORT', _tr('Yes, import it again'));
+    $smarty->assign('LBL_REPORT', _tr('Report'));
+    $smarty->assign('BACK', _tr('Back'));
+    $smarty->assign('module_name', htmlspecialchars($module_name, ENT_QUOTES, 'UTF-8'));
+    return $smarty->fetch("$local_templates_dir/import.tpl");
+}
+
+// mensaje de un inicio rechazado por el auxiliar o por la comprobación previa (escapado)
+function import_start_message($sOutput)
+{
+    $lines = explode("\n", rtrim((string)$sOutput, "\n"));
+    $has = function ($sPrefix) use ($lines) {
+        foreach ($lines as $s) if (strncmp($s, $sPrefix, strlen($sPrefix)) == 0) return TRUE;
+        return FALSE;
+    };
+    if ($has('ERR: an import is already')) return _tr('An import is already running');
+    if ($has('ERR: a restore is running')) return _tr('A restore is running. Wait for it to finish and try again.');
+    if ($has('ERR: a backup is running')) return _tr('A backup is running. Wait for it to finish and try again.');
+    return _tr('Could not start the import').'<br/>'.implode("<br/>\n", array_map(function ($s) {
+        return htmlspecialchars($s, ENT_QUOTES, 'UTF-8'); }, $lines));
+}
+
+/* Un respaldo que ya se importó en este sistema (o del que no se puede saber): aviso de advertencia con la hora de la
+ * importación y REIMPORT para que import.tpl pida la casilla «Sí, importar de nuevo». Devuelve TRUE cuando importar
+ * exige esa confirmación. $sPrefix va delante del aviso (el motivo de un inicio rechazado). */
+function import_reimport_notice($smarty, $sBackupFile, $sPrefix = '')
+{
+    $rec = backup_restore_import_recorded($sBackupFile);
+    if ($rec['state'] === 'no') return FALSE;
+    if ($rec['state'] === 'yes') {
+        $sWhen = ($rec['finished'] !== '') ? date('Y-m-d H:i', strtotime($rec['finished'])) : '?';
+        $sMessage = sprintf(_tr('This backup was already imported on this system (finished %s). Importing it again replaces everything changed since then: extensions, trunks, voicemail, call records and the rest of the configuration.'), $sWhen);
+    } else {
+        $sMessage = _tr('Could not check whether this backup was already imported on this system. If it was, importing it again replaces everything changed since then.');
+    }
+    backup_restore_notice_warning($smarty, ($sPrefix !== '' ? $sPrefix.' ' : '').$sMessage);
+    $smarty->assign('REIMPORT', TRUE);
+    return TRUE;
+}
+
+function import_form($smarty, $local_templates_dir, $path_backup, $module_name)
+{
+    $arr = (isset($_POST['submit_import']) && is_array($_POST['submit_import'])) ? array_keys($_POST['submit_import']) : array();
+    $sFile = count($arr) ? basename((string)$arr[0]) : '';
+    $sReal = backup_restore_is_valid_name($sFile) ? backup_restore_resolve($path_backup, $sFile) : FALSE;
+    if ($sReal === FALSE || backup_restore_file_kind($sReal) !== 'import') {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    import_reimport_notice($smarty, $sFile);
+    $sOutput = '';
+    $ret = backup_restore_start_import($sFile, $path_backup, 'analyze', FALSE, $sOutput);
+    return import_page($smarty, $local_templates_dir, $module_name, $sFile,
+        ($ret == 0) ? _tr('Analysis in progress. It may take several minutes for a large backup.') : import_start_message($sOutput),
+        $ret == 0);
+}
+
+function process_import($smarty, $local_templates_dir, $path_backup, $module_name)
+{
+    $sFile = isset($_POST['backup_file']) ? basename((string)$_POST['backup_file']) : '';
+    $sReal = backup_restore_is_valid_name($sFile) ? backup_restore_resolve($path_backup, $sFile) : FALSE;
+    if ($sReal === FALSE || backup_restore_file_kind($sReal) !== 'import') {
+        Header("Location: ?menu=$module_name");
+        return NULL;
+    }
+    // la importación solo sigue a un análisis correcto de este mismo archivo
+    if (!backup_restore_import_ready(backup_restore_import_status(), $sFile)) {
+        return import_page($smarty, $local_templates_dir, $module_name, $sFile, _tr('Analyze the backup before importing it'));
+    }
+    // un respaldo ya importado solo se importa otra vez con la casilla «Sí, importar de nuevo» (comprobada aquí)
+    $bConfirmed = isset($_POST['reimport_confirm']) && $_POST['reimport_confirm'] === 'yes';
+    if (!$bConfirmed && import_reimport_notice($smarty, $sFile,
+            _tr('Nothing was started: check Yes, import it again to import this backup once more.'))) {
+        return import_page($smarty, $local_templates_dir, $module_name, $sFile, _tr('Analysis finished: every precondition is met. Review the report below (what is imported, adapted or not imported) and then press Import now.'));
+    }
+    $sOutput = '';
+    $ret = backup_restore_start_import($sFile, $path_backup, 'import', !empty($_POST['keep_admin_password']), $sOutput);
+    return import_page($smarty, $local_templates_dir, $module_name, $sFile,
+        ($ret == 0) ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.') : import_start_message($sOutput),
+        $ret == 0);
+}
+
+/* Estado JSON de la última importación para el sondeo de import.tpl: estado, modo, archivo, mensaje, informe
+ * (escapado) y ready (el análisis de ese archivo terminó bien: se ofrece «Importar ahora») */
+function import_status()
+{
+    $st = backup_restore_import_status();
+    $sMode = $st['mode'];
+    switch ($st['state']) {
+    case 'running':
+        $sMessage = ($sMode === 'import')
+            ? _tr('Import in progress. Asterisk is stopped and calls drop until it finishes; with many call records it may take a long time.')
+            : _tr('Analysis in progress. It may take several minutes for a large backup.');
+        break;
+    case 'ok':
+        $sMessage = ($sMode === 'import')
+            ? _tr('Import finished. Review the report below; the report and the restore point are in /var/lib/tlania/import.')
+            : _tr('Analysis finished: every precondition is met. Review the report below (what is imported, adapted or not imported) and then press Import now.');
+        break;
+    case 'failed':
+        $sMessage = ($sMode === 'import')
+            ? _tr('The import failed: see the report below. Press Import now again to continue from the failed step, or undo it with tlania-import --rollback.')
+            : _tr('The analysis refused the backup: see the report below. Nothing was changed.');
+        break;
+    case 'none':
+        $sMessage = _tr('No import has been started');
+        break;
+    default:
+        $sMessage = _tr('Could not read the import status');
+        break;
+    }
+    if (!headers_sent()) header('Content-Type: application/json');
+    return json_encode(array('state' => $st['state'], 'mode' => $sMode, 'file' => $st['file'], 'message' => $sMessage,
+        'output' => htmlspecialchars($st['output'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
+        'ready' => backup_restore_import_ready($st, $st['file'])));
+}
+
 function Array_Options($disabled="")
 {
     $arrBackupOptions = array(
@@ -713,7 +793,8 @@ function Array_Options($disabled="")
             "calendar_db"       =>  array("desc"=>_tr('Calendar  Database')),
             "address_db"        =>  array("desc"=>_tr('Address Book Database')),
             "conference_db"     =>  array("desc"=>_tr('Conference  Database')),
-            "eop_db"            =>  array("desc"=>_tr('EOP')),
+            /* eop_db respalda control_panel_design.db, el diseño del Panel del Operador. */
+            "eop_db"            =>  array("desc"=>_tr('Operator Panel')),
         ),
     );
     foreach (array_keys($arrBackupOptions) as $k1) {
@@ -868,7 +949,7 @@ function comparePackageVersions($versionList_current, $versionList_torestore)
 }
 
 /************************  FUNCIONES PARA FTP BACKUP ***********************************/
-function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
+function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB, $bShowListError = TRUE)
 {
     global $arrConf;
 
@@ -910,7 +991,7 @@ function viewFormFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
     // Listado de archivos local y remoto
     $smarty->assign('local_files', $pFTPBackup->obtainFiles($arrConf['dir']));
     $smarty->assign('remote_files', $pFTPBackup->listarArchivosTarFTP());
-    if ($pFTPBackup->errMsg != '') $smarty->assign('mb_message', $pFTPBackup->errMsg);
+    if ($bShowListError && $pFTPBackup->errMsg != '') $smarty->assign('mb_message', $pFTPBackup->errMsg);
 
     $oForm = new paloForm($smarty, createFieldForm());
     $htmlForm = $oForm->fetchForm("$local_templates_dir/formFTP.tpl", _tr('FTP Backup'), $ftpcred);
@@ -926,11 +1007,17 @@ function saveNewFTPBackup($smarty, $module_name, $local_templates_dir, &$pDB)
         // Validación básica, no vacío y VALIDATION_TYPE
         $smarty->assign("mb_title", _tr('Validation Error'));
         $arrErrores = $oForm->arrErroresValidacion;
+        // A-10: un renglón por campo, con el motivo del error
         $strErrorMsg = "<b>"._tr('The following fields contain errors').":</b><br/>";
         if (is_array($arrErrores) && count($arrErrores) > 0) {
-            $strErrorMsg .= implode(', ', array_keys($arrErrores));
+            foreach ($arrErrores as $sCampo => $arrError) {
+                $strErrorMsg .= "<b>".htmlspecialchars($sCampo, ENT_QUOTES, 'UTF-8')."</b>: "
+                    .htmlspecialchars($arrError['mensaje'], ENT_QUOTES, 'UTF-8')."<br/>";
+            }
         }
         $smarty->assign("mb_message", $strErrorMsg);
+        // el aviso de credenciales sin configurar no reemplaza los errores de validación
+        return viewFormFTPBackup($smarty, $module_name, $local_templates_dir, $pDB, FALSE);
     } else {
         $server = getParameter("server");
         $port = getParameter("port");
@@ -999,7 +1086,7 @@ function createFieldForm()
     $arrFields = array(
         "server"   => array(
             "LABEL"                  => _tr("Server FTP"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1007,7 +1094,7 @@ function createFieldForm()
             ),
         "port"   => array(
             "LABEL"                  => _tr("Port"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1015,7 +1102,7 @@ function createFieldForm()
             ),
         "user"   => array(
             "LABEL"                  => _tr("User"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1023,7 +1110,7 @@ function createFieldForm()
             ),
         "password"   => array(
             "LABEL"                  => _tr("Password"),
-            "REQUIRED"               => "si",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "PASSWORD",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1047,7 +1134,7 @@ function createFieldForm()
             ),
         "pathServer"   => array(
             "LABEL"                  => _tr("Path Server FTP"),
-            "REQUIRED"               => "no",
+            "REQUIRED"               => "yes",
             "INPUT_TYPE"             => "TEXT",
             "INPUT_EXTRA_PARAM"      => "",
             "VALIDATION_TYPE"        => "text",
@@ -1063,8 +1150,9 @@ function getAction()
     else if (isset($_POST["backup"])) return "backup";
     else if (isset($_POST["uploadbk"])) return "uploadbk";
     else if (isset($_POST["submit_restore"])) return "submit_restore";
-    else if (isset($_POST["submit_migrate"])) return "submit_migrate";
     else if (isset($_POST["submit_decrypt"])) return "submit_decrypt";
+    else if (isset($_POST["submit_import"]) && is_array($_POST["submit_import"])) return "submit_import";
+    else if (isset($_POST["process_import"])) return "process_import";
     else if (isset($_POST["dodecrypt"])) return "submit_decrypt";
     else if (isset($_POST["process"]) && $_POST["option_url"]=="backup")  return  "process_backup";
     else if (isset($_POST["process"]) && $_POST["option_url"]=="restore") return  "process_restore";
@@ -1073,6 +1161,7 @@ function getAction()
     else if (isset($_POST["upload"])) return "upload";
     else if (getParameter("action")=="download_file") return "download_file";
     else if (getParameter("action")=="restore_status") return "restore_status";
+    else if (getParameter("action")=="import_status") return "import_status";
     else if (isset($_POST["ftp_backup"])) return "ftp_backup";
     else if (isset($_POST["save_new_FTP"])) return "save_new_FTP";
     else if (isset($_POST["view_form_FTP"])) return "view_form_FTP";
@@ -1120,7 +1209,7 @@ function upload_backup_file($smarty, $dir_backup) {
             return;
         }
 
-        $smarty->assign("mb_message",_tr("Upload successfully"));
+        backup_restore_notice_success($smarty, _tr("Upload successfully"));
 
     } else {
 

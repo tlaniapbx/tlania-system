@@ -1,4 +1,17 @@
 <?php
+/*
+ * Tlania PBX
+ * Open Source IP Telephony and Unified Communications
+ * https://github.com/tlaniapbx
+ * Based on Issabel 5
+ *
+ * Modified by Tlania: Spanish texts for the messages inherited from the System applet.
+ * Modifications Copyright (C) 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ *
+ * SPDX-FileCopyrightText: Copyright (c) 2006 Palosanto Solutions S. A.
+ * SPDX-FileCopyrightText: 2026 Evert Daniel Romero Garrido <tlaniapbx@gmail.com>
+ * SPDX-License-Identifier: GPL-2.0-only
+ */
 /* vim: set expandtab tabstop=4 softtabstop=4 shiftwidth=4:
   Codificación: UTF-8
   +----------------------------------------------------------------------+
@@ -25,5 +38,13 @@ $arrLangModule = array(
     "You don't recibed emails" => "No ha recibido correos.",
     "IMAP support not installed" => "No está instalado el soporte IMAP",
     "Email service not installed" => "El servicio de correo no está instalado",
+    // mensajes de Applet_System, del que hereda este applet (solo se carga este catálogo)
+    "You don't have a webmail account" => "No hay cuenta de email asociada con este usuario.",
+    "does not exist locally or password is incorrect" => "no existe localmente o la clave es incorrecta",
+    "Imap: Connection error" => "IMAP: error de conexión",
+    "Quota information not available" => "Información de cuota no disponible",
+    "Quota asigned" => "Cuota de correo asignada:",
+    "Quota Used" => "Cuota de correo usada:",
+    "Quota free space" => "Cuota de correo libre:",
 );
 ?>
