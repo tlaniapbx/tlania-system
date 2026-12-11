@@ -466,12 +466,12 @@ file_put_contents($pq, "#!/bin/bash\nprintf '%s\\n' \"\$*\" > ".escapeshellarg("
     ."  tlania-asterisk) echo 'installed tlania-asterisk 1:24.1.0-1' ;;\n"
     ."  tlania) echo 'installed tlania 5.0' ;;\n"
     ."  tlania-email-admin) echo 'config-files tlania-email-admin 5.0.0-12' ;;\n"
-    ."  tlania-dahdi-dkms) echo 'not-installed tlania-dahdi-dkms ' ;;\n"
+    ."  tlania-dahdi) echo 'not-installed tlania-dahdi ' ;;\n"
     ."  tlania-*|wanpipe-util) echo \"dpkg-query: no packages found matching \$p\" >&2 ;;\n"
     ."esac; done\nexit 1\n");
 chmod($pq, 0755);
 $GLOBALS['TLANIA_PLATFORM'] = array('bin.pkg_query' => $pq);
-$expectedArgv = '-W -f ${db:Status-Status} ${Package} ${Version}\n -- tlania-asterisk tlania-dahdi-dkms wanpipe-util tlaniapbx '
+$expectedArgv = '-W -f ${db:Status-Status} ${Package} ${Version}\n -- tlania-asterisk tlania-dahdi wanpipe-util tlaniapbx '
     .'tlania tlania-pbx tlania-email-admin tlania-agenda tlania-fax tlania-vtigercrm tlania-a2billing tlania-sugarcrm-addon';
 $expectedVersions = array(
     'asterisk' => array('version' => '1:24.1.0', 'release' => '1'),
