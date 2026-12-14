@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Signos de exclamación e interrogación en español (QA beta1, NEW-04): en cada es.lang del repositorio,
+ * Signos de exclamación e interrogación en español: en cada es.lang del repositorio,
  * toda frase que termina en «!» o «?» debe abrir con «¡» o «¿» («Respaldo Completado!» →
  * «¡Respaldo completado!»). No cuentan los signos que no cierran una frase: los de las direcciones web,
  * las marcas de formato como «[!]» y los que van entre símbolos (por ejemplo la lista «.&-@=_!<>»).

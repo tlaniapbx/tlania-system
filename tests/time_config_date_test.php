@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * A-14 (recorrido alpha.6): en Fecha/Hora el campo «Nueva Fecha» mostraba el mes en inglés («09 Dec 2026»),
+ * En Fecha/Hora el campo «Nueva Fecha» mostraba el mes en inglés («09 Dec 2026»),
  * mientras que Vacaciones muestra «09 dic 2026». El campo era un datepicker propio del módulo; ahora es el campo
  * DATE de paloForm, el mismo de Vacaciones, que muestra el mes en el idioma activo y sigue enviando la
  * abreviatura inglesa («09 Dec 2026») que lee translateDate().
@@ -80,12 +80,12 @@ function renderDate($lang)
     return isset($smarty->vars['date']['INPUT']) ? $smarty->vars['date']['INPUT'] : '';
 }
 
-/* A-14: en español el campo muestra «09 dic 2026» y envía «09 Dec 2026» */
+/* En español el campo muestra «09 dic 2026» y envía «09 Dec 2026» */
 $html = renderDate('es');
 ok(preg_match('/<input type="text" value="09 dic 2026"/', $html) === 1,
-    'A-14: the New Date field shows the month in Spanish (09 dic 2026)');
+    'the New Date field shows the month in Spanish (09 dic 2026)');
 ok(preg_match('/<input type="hidden" name="date" value="09 Dec 2026" data-tlania-date="1"/', $html) === 1,
-    'A-14: the field still posts the English month that translateDate() reads');
+    'the field still posts the English month that translateDate() reads');
 ok(translateDate('09 Dec 2026') === '2026-12-09', 'previous behavior: translateDate() reads the posted value');
 
 /* en inglés el campo queda como antes */
@@ -97,8 +97,8 @@ ok(preg_match('/<input type="text" name="date" value="09 Dec 2026"/', $html) ===
 $tpl = file_get_contents("$TC/themes/default/time.tpl");
 $js = file_get_contents("$TC/themes/default/js/javascript.js");
 ok(strpos($tpl, 'id="datepicker"') === FALSE && strpos($tpl, '{$date.INPUT}') !== FALSE,
-    'A-14: the template uses the paloForm DATE field');
-ok(strpos($js, '.datepicker(') === FALSE, 'A-14: the module script does not create a second datepicker');
+    'the template uses the paloForm DATE field');
+ok(strpos($js, '.datepicker(') === FALSE, 'the module script does not create a second datepicker');
 ok(preg_match('/\$\("input\[name=\'date\'\], select\[name\^=\'ServerDate_\'\]"\)\.on\(\'change\'/', $js) === 1,
     'previous behavior: changing the date still marks the clock to be set');
 

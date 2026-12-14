@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * A-02 (recorrido alpha.6): en Servidor DHCP, «Activar DHCP» con el formulario vacío recargaba la página sin
+ * En Servidor DHCP, «Activar DHCP» con el formulario vacío recargaba la página sin
  * ningún mensaje e intentaba arrancar el servicio. Ahora «Activar DHCP» valida el formulario igual que
  * «Guardar/Actualizar», guarda la configuración, arranca el servicio y muestra el resultado (éxito o error),
  * también cuando systemctl no falla pero el servicio no queda activo.
@@ -135,18 +135,18 @@ function reset_dhcp($status = 'desactive', $startOk = TRUE)
     PaloSantoDHCP::$activeAfterStart = TRUE;
 }
 
-/* A-02: «Activar DHCP» con el formulario vacío */
+/* «Activar DHCP» con el formulario vacío */
 reset_dhcp();
 $smarty = new FakeSmarty(); $form = new FakeForm();
 $_POST = dhcpPost(array('in_iniciar' => 'Activar DHCP'));
 $html = serviceStartDHCP($smarty, 'dhcp_server', '/tpl', $form);
 ok(!in_array('start', PaloSantoDHCP::$calls, TRUE) && count(PaloSantoDHCP::$calls) == 0,
-    'A-02: Start with an empty form neither saves nor starts the service ('.json_encode(PaloSantoDHCP::$calls).')');
+    'Start with an empty form neither saves nor starts the service ('.json_encode(PaloSantoDHCP::$calls).')');
 $msg = $smarty->vars['mb_message'] ?? '';
 ok(($smarty->vars['mb_title'] ?? '') === 'The following fields contain errors'
         && strpos($msg, '<b>Start range of IPs</b>') !== FALSE && strpos($msg, '<b>Time of client refreshment</b>') !== FALSE,
-    'A-02: Start with an empty form shows the same validation errors as Save ('.json_encode($msg).')');
-ok($html === 'FORM' && $form->fetched == 1, 'A-02: the form is shown again with the errors instead of a redirect');
+    'Start with an empty form shows the same validation errors as Save ('.json_encode($msg).')');
+ok($html === 'FORM' && $form->fetched == 1, 'the form is shown again with the errors instead of a redirect');
 
 /* misma salida que Guardar con el mismo formulario */
 reset_dhcp();
@@ -156,27 +156,27 @@ serviceUpdateDHCP($smartySave, 'dhcp_server', '/tpl', $form);
 ok(($smartySave->vars['mb_message'] ?? NULL) === $msg && count(PaloSantoDHCP::$calls) == 0,
     'previous behavior: Save with an empty form shows those errors and saves nothing');
 
-/* A-02: «Activar DHCP» con datos válidos guarda, arranca y lo dice */
+/* «Activar DHCP» con datos válidos guarda, arranca y lo dice */
 reset_dhcp();
 $smarty = new FakeSmarty(); $form = new FakeForm();
 $_POST = validPost(array('in_iniciar' => 'Activar DHCP'));
 $html = serviceStartDHCP($smarty, 'dhcp_server', '/tpl', $form);
 ok(PaloSantoDHCP::$calls === array(array('config', '192.168.1.100', '192.168.1.200', '7200'), 'start'),
-    'A-02: Start with a valid form saves the configuration and then starts the service ('.json_encode(PaloSantoDHCP::$calls).')');
+    'Start with a valid form saves the configuration and then starts the service ('.json_encode(PaloSantoDHCP::$calls).')');
 ok(($smarty->vars['mb_message'] ?? '') === 'The DHCP service was started' && $html === 'FORM',
-    'A-02: a successful start is reported on the page ('.json_encode($smarty->vars['mb_message'] ?? NULL).')');
-ok(($smarty->vars['SERVICE_STARING'] ?? NULL) === TRUE, 'A-02: the page shows the service as active after the start');
+    'a successful start is reported on the page ('.json_encode($smarty->vars['mb_message'] ?? NULL).')');
+ok(($smarty->vars['SERVICE_STARING'] ?? NULL) === TRUE, 'the page shows the service as active after the start');
 
-/* A-02: systemctl no falla, pero el servicio no queda activo (en la VM: «unmet condition check») */
+/* systemctl no falla, pero el servicio no queda activo (en la VM: «unmet condition check») */
 reset_dhcp();
 PaloSantoDHCP::$activeAfterStart = FALSE;
 $smarty = new FakeSmarty(); $form = new FakeForm();
 $_POST = validPost(array('in_iniciar' => 'Activar DHCP'));
 $html = serviceStartDHCP($smarty, 'dhcp_server', '/tpl', $form);
 ok(strpos($smarty->vars['mb_message'] ?? '', "The Service dhcpd can't start") === 0 && $html === 'FORM',
-    'A-02: a start that leaves the service inactive is reported as an error ('.json_encode($smarty->vars['mb_message'] ?? NULL).')');
+    'a start that leaves the service inactive is reported as an error ('.json_encode($smarty->vars['mb_message'] ?? NULL).')');
 
-/* A-02: el auxiliar falla al arrancar */
+/* El auxiliar falla al arrancar */
 reset_dhcp('desactive', FALSE);
 $smarty = new FakeSmarty(); $form = new FakeForm();
 $_POST = validPost(array('in_iniciar' => 'Activar DHCP'));
@@ -197,7 +197,7 @@ ok(PaloSantoDHCP::$calls === array(array('config', '192.168.1.100', '192.168.1.2
 $arrLangModule = array();
 include "$REPO/modules/dhcp_server/lang/es.lang";
 ok(($arrLangModule['The DHCP service was started'] ?? '') === 'El servicio DHCP se inició',
-    'A-02: es.lang translates the success message');
+    'es.lang translates the success message');
 
 echo $fails ? "dhcp_server_start_test: $fails failed\n" : "dhcp_server_start_test: all passed\n";
 exit($fails ? 1 : 0);

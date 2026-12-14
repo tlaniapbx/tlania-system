@@ -21,13 +21,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Restaurar el respaldo de la misma máquina deja la PBX como estaba (T6-14, T6-15).
+ * Restaurar el respaldo de la misma máquina deja la PBX como estaba.
  *
- * T6-14: los enlaces simbólicos de /etc/asterisk (pjsip.conf, extensions.conf... hacia el árbol de
+ * Los enlaces simbólicos de /etc/asterisk (pjsip.conf, extensions.conf... hacia el árbol de
  * módulos) sobreviven a un respaldo y su restauración con el código real de backupComponent_dir y
  * restoreComponent_dir; un respaldo antiguo sin esos enlaces, o con el archivo desreferenciado, no
  * borra ni reemplaza los enlaces del sistema.
- * T6-15: después de restaurar, la contraseña de asteriskuser en MariaDB y la de los archivos de
+ * Después de restaurar, la contraseña de asteriskuser en MariaDB y la de los archivos de
  * configuración (AMPDBPASS de /etc/amportal.conf) coinciden; la clave del AMI (amiadminpwd) no se
  * usa como contraseña de la base de datos.
  *
@@ -125,7 +125,7 @@ $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 $GLOBALS['BE_SQL_USER'] = $ME;
 
 /* ------------------------------------------------------------------------ */
-/* T6-14: enlaces simbólicos de /etc/asterisk                                */
+/* Enlaces simbólicos de /etc/asterisk                                */
 /* ------------------------------------------------------------------------ */
 $R = "$SCRATCH/root";
 $ETC = "$R/etc/asterisk";
@@ -178,21 +178,21 @@ mkdir($work, 0700);
 // Respaldo con el código real
 make_live();
 $r = quiet(function () use ($comp, $work) { return backupComponent_dir('asterisk/as_config_files', $comp, $work); });
-check($r === TRUE && is_file("$work/etc.asterisk.tgz"), 'T6-14: backupComponent_dir creates etc.asterisk.tgz');
+check($r === TRUE && is_file("$work/etc.asterisk.tgz"), 'backupComponent_dir creates etc.asterisk.tgz');
 $sErr = NULL;
 $listed = array();
 foreach (be_tar_list("$work/etc.asterisk.tgz", $sErr) ?: array() as $e) $listed[be_tar_normalize($e['raw'])] = $e['type'];
 check(isset($listed['asterisk/pjsip.conf']) && $listed['asterisk/pjsip.conf'] === 'l'
     && isset($listed['asterisk/extensions.conf']) && $listed['asterisk/extensions.conf'] === 'l',
-    'T6-14: the backup stores the links of /etc/asterisk as symlinks (not dereferenced)');
+    'the backup stores the links of /etc/asterisk as symlinks (not dereferenced)');
 
 // Restauración del mismo respaldo sobre el mismo sistema
 file_put_contents("$ETC/sip_custom.conf", "; changed after the backup\n");
 $r = quiet(function () use ($comp, $work) { return restoreComponent_dir('asterisk/as_config_files', $comp, $work); });
-check($r === TRUE, 'T6-14: restoring the same machine backup succeeds');
-check(links_intact(), 'T6-14: every symlink of /etc/asterisk survives the round trip with the same target');
-check(module_copies_intact(), 'T6-14: the module files the links point to are untouched');
-check(@file_get_contents("$ETC/sip_custom.conf") === "; live custom\n", 'T6-14: regular files are restored from the backup');
+check($r === TRUE, 'restoring the same machine backup succeeds');
+check(links_intact(), 'every symlink of /etc/asterisk survives the round trip with the same target');
+check(module_copies_intact(), 'the module files the links point to are untouched');
+check(@file_get_contents("$ETC/sip_custom.conf") === "; live custom\n", 'regular files are restored from the backup');
 
 // Respaldo antiguo: el enlace guardado como archivo regular (desreferenciado) y otros enlaces ausentes
 make_live();
@@ -205,14 +205,14 @@ mkdir($legacy, 0700);
 $out = NULL;
 be_run(array('tar', '-C', $stage, '-czf', "$legacy/etc.asterisk.tgz", 'asterisk'), $out);
 $r = quiet(function () use ($comp, $legacy) { return restoreComponent_dir('asterisk/as_config_files', $comp, $legacy); });
-check($r === TRUE, 'T6-14: a legacy archive without the links restores');
-check(links_intact(), 'T6-14: a legacy archive (links missing or dereferenced) does not remove or replace the existing links');
-check(module_copies_intact(), 'T6-14: a dereferenced file in a legacy archive is never written through the link');
-check(@file_get_contents("$ETC/sip_custom.conf") === "; legacy custom\n", 'T6-14: legacy regular files are restored');
-check(!file_exists("$ETC/manager.conf"), 'T6-14: regular files missing from the archive are still removed (replace semantics kept)');
+check($r === TRUE, 'a legacy archive without the links restores');
+check(links_intact(), 'a legacy archive (links missing or dereferenced) does not remove or replace the existing links');
+check(module_copies_intact(), 'a dereferenced file in a legacy archive is never written through the link');
+check(@file_get_contents("$ETC/sip_custom.conf") === "; legacy custom\n", 'legacy regular files are restored');
+check(!file_exists("$ETC/manager.conf"), 'regular files missing from the archive are still removed (replace semantics kept)');
 
 /* ------------------------------------------------------------------------ */
-/* T6-15: la contraseña de asteriskuser y la de los archivos coinciden       */
+/* La contraseña de asteriskuser y la de los archivos coinciden       */
 /* ------------------------------------------------------------------------ */
 $GLOBALS['BE_PASSWD_PATH'] = "$SCRATCH/tlania.conf";
 file_put_contents("$SCRATCH/tlania.conf", "mysqlrootpwd=R00t\namiadminpwd=AmiSecret1\n");
@@ -224,10 +224,10 @@ $fake = new LogPDO();
 $GLOBALS['rootconn'] = $fake;
 $r = quiet(function () use (&$dummy) { return postrestore_mysql_db('system/mysql_db', $dummy, '/nonexistent'); });
 $sql = implode("\n", $fake->log);
-check($r === TRUE, 'T6-15: postrestore_mysql_db succeeds');
+check($r === TRUE, 'postrestore_mysql_db succeeds');
 check(preg_match("/^ALTER USER IF EXISTS 'asteriskuser'@'localhost' IDENTIFIED BY 'DbSecret2'$/m", $sql) === 1,
-    'T6-15: asteriskuser gets AMPDBPASS of amportal.conf (the password TlaniaPBX connects with)');
-check(strpos($sql, 'AmiSecret1') === FALSE, 'T6-15: the AMI password is never set as the database password');
+    'asteriskuser gets AMPDBPASS of amportal.conf (the password TlaniaPBX connects with)');
+check(strpos($sql, 'AmiSecret1') === FALSE, 'the AMI password is never set as the database password');
 
 // Sistema heredado sin AMPDBPASS en amportal.conf: la contraseña de tlania.conf, como antes
 file_put_contents("$SCRATCH/amportal.conf", "AMPDBHOST=localhost\n");
@@ -235,7 +235,7 @@ $fake = new LogPDO();
 $GLOBALS['rootconn'] = $fake;
 quiet(function () use (&$dummy) { return postrestore_mysql_db('system/mysql_db', $dummy, '/nonexistent'); });
 check(preg_match("/^ALTER USER IF EXISTS 'asteriskuser'@'localhost' IDENTIFIED BY 'AmiSecret1'$/m", implode("\n", $fake->log)) === 1,
-    'T6-15: without AMPDBPASS in amportal.conf asteriskuser keeps the previous behaviour (amiadminpwd)');
+    'without AMPDBPASS in amportal.conf asteriskuser keeps the previous behaviour (amiadminpwd)');
 $GLOBALS['rootconn'] = NULL;
 
 // Archivos de /etc/asterisk que guardan contraseñas: la de la base de datos y la del AMI por separado
@@ -245,17 +245,17 @@ file_put_contents("$ETC/res_mysql.conf", "[general]\ndbuser = asteriskuser\ndbpa
 file_put_contents("$ETC/cdr_mysql.conf", "[global]\npassword = old\n");
 file_put_contents("$ETC/extensions_additional.conf", "[globals]\nAMPDBPASS = old\nAMPMGRPASS = old\n");
 file_put_contents("$ETC/manager.conf", "[general]\n[admin]\nsecret = old\n");
-check(function_exists('be_restore_config_passwords'), 'T6-15: backupengine exposes be_restore_config_passwords()');
+check(function_exists('be_restore_config_passwords'), 'backupengine exposes be_restore_config_passwords()');
 if (function_exists('be_restore_config_passwords')) {
     quiet(function () use ($ETC) { return be_restore_config_passwords('asterisk/as_config_files', $ETC, load_keys()); });
     check(strpos(file_get_contents("$ETC/res_mysql.conf"), "dbpass = DbSecret2\n") !== FALSE
         && strpos(file_get_contents("$ETC/cdr_mysql.conf"), "password = DbSecret2\n") !== FALSE
         && strpos(file_get_contents("$ETC/extensions_additional.conf"), "AMPDBPASS =DbSecret2\n") !== FALSE,
-        'T6-15: database passwords in /etc/asterisk are the AMPDBPASS of amportal.conf');
+        'database passwords in /etc/asterisk are the AMPDBPASS of amportal.conf');
     check(strpos(file_get_contents("$ETC/manager.conf"), "secret = AmiSecret1\n") !== FALSE
         && strpos(file_get_contents("$ETC/extensions_additional.conf"), "AMPMGRPASS =AmiSecret1\n") !== FALSE,
-        'T6-15: AMI secrets in /etc/asterisk are still the amiadminpwd of tlania.conf');
-    check(links_intact() && module_copies_intact(), 'T6-15: the links of /etc/asterisk are left alone');
+        'AMI secrets in /etc/asterisk are still the amiadminpwd of tlania.conf');
+    check(links_intact() && module_copies_intact(), 'the links of /etc/asterisk are left alone');
 }
 
 if ($failures == 0) {

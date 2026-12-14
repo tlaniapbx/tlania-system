@@ -259,27 +259,27 @@ if (function_exists('nc_action_ifconf')) {
     $h = file_get_contents("$etc/hosts");
     check($h === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
         'nc_set_hostname: the old 127.0.1.1 line is replaced, not duplicated');
-    // Review R1-001: names on the old 127.0.1.1 line that are not the old host name are kept.
+    // Names on the old 127.0.1.1 line that are not the old host name are kept.
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\tintranet\n");
     check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname with extra aliases returns TRUE');
     check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
         'nc_set_hostname: extra aliases on the old 127.0.1.1 line are kept');
-    // Review R3-001: a hosts file without a 127.0.0.1 line still gets both lines.
+    // A hosts file without a 127.0.0.1 line still gets both lines.
     file_put_contents("$etc/hosts", "::1 localhost6\n");
     check(nc_set_hostname('pbx.example.com') === TRUE, 'nc_set_hostname without a 127.0.0.1 line returns TRUE');
     check(file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
         'nc_set_hostname: the localhost and FQDN lines are added when 127.0.0.1 is missing');
-    // Review R3-001 (second pass): the old FQDN goes away even when the short name comes first.
+    // The old FQDN goes away even when the short name comes first.
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told\told.example.org\tintranet\n");
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\tintranet\n",
         'nc_set_hostname: old FQDN dropped when the short name comes first');
-    // Review R3-002 (second pass): a second, unrelated 127.0.1.1 line is kept as it was.
+    // A second, unrelated 127.0.1.1 line is kept as it was.
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\told.example.org\told\n127.0.1.1\tlab\tlab.example.net\n");
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n127.0.1.1\tlab\tlab.example.net\n",
         'nc_set_hostname: a second 127.0.1.1 line is kept unchanged');
-    // Second review, R3-001: an indented 127.0.1.1 line is the host line too.
+    // An indented 127.0.1.1 line is the host line too.
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n  127.0.1.1\told.example.org\told\n");
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n",
@@ -289,12 +289,12 @@ if (function_exists('nc_action_ifconf')) {
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.0.1\tlocalhost localhost.localdomain\n127.0.1.1\tpbx.example.com\tpbx\n::1 localhost6\n",
         'nc_set_hostname: an indented 127.0.0.1 line is replaced');
-    // Second review, R3-002: old names matched without case, a trailing comment, and 127.0.1.1 first.
+    // Old names matched without case, a trailing comment, and 127.0.1.1 first.
     file_put_contents("$etc/hosts", "127.0.1.1\tOLD.example.org\tOld\tintranet # host\n127.0.0.1\tlocalhost\n");
     check(nc_set_hostname('pbx.example.com') === TRUE
         && file_get_contents("$etc/hosts") === "127.0.1.1\tpbx.example.com\tpbx\tintranet\n127.0.0.1\tlocalhost localhost.localdomain\n",
         'nc_set_hostname: old names without case, comment dropped, 127.0.1.1 before 127.0.0.1');
-    // Review R3-003: a hosts file that cannot be replaced makes nc_set_hostname fail.
+    // A hosts file that cannot be replaced makes nc_set_hostname fail.
     file_put_contents("$etc/hosts", "::1 localhost6\n");
     $sHostsDir = dirname(nc_path('hosts'));
     $iModo = fileperms($sHostsDir) & 0777;
@@ -390,7 +390,7 @@ try {
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tother.example.com\tother\n");
     $cfg = paloNetwork::obtener_configuracion_red();
     check($cfg['host'] == 'pbx', 'obtener_configuracion_red: short hostname kept when /etc/hosts has no FQDN for it');
-    // Review R3-002: host names are case-insensitive.
+    // Host names are case-insensitive.
     file_put_contents("$etc/hosts", "127.0.0.1\tlocalhost\n127.0.1.1\tPBX.Example.com\tPBX\n");
     $cfg = paloNetwork::obtener_configuracion_red();
     check($cfg['host'] == 'PBX.Example.com', 'obtener_configuracion_red: /etc/hosts names matched without case');
@@ -528,7 +528,7 @@ if (function_exists('dc_build_kea_config')) {
         'drop-in for unit.dhcp4 resets ExecStart to read /etc/kea/kea-dhcp4.tlania, skipped until it exists');
     // kea-dhcp4 crea su archivo PID como <KEA_PIDFILE_DIR>/<nombre del archivo de configuración sin su
     // última extensión>.kea-dhcp4.pid, y el perfil de AppArmor de Debian (usr.sbin.kea-dhcp4) solo le
-    // permite /run/kea/kea-dhcp4.kea-dhcp4.pid: con /etc/kea/tlania-dhcp4.conf el servicio no arranca (T3-16)
+    // permite /run/kea/kea-dhcp4.kea-dhcp4.pid: con /etc/kea/tlania-dhcp4.conf el servicio no arranca
     $pidName = function ($conf) {
         $base = basename($conf);
         $dot = strrpos($base, '.');
@@ -537,7 +537,7 @@ if (function_exists('dc_build_kea_config')) {
     check($pidName(@dc_path('kea_conf')) === 'kea-dhcp4.kea-dhcp4.pid'
         && preg_match('#^ExecStart=/usr/sbin/kea-dhcp4 -c (\S+)$#m', $dsrc, $em) === 1
         && $pidName($em[1]) === 'kea-dhcp4.kea-dhcp4.pid',
-        'T3-16: the Kea PID file of Tlania\'s configuration is kea-dhcp4.kea-dhcp4.pid, the only one the kea-dhcp4 AppArmor profile allows');
+        'the Kea PID file of Tlania\'s configuration is kea-dhcp4.kea-dhcp4.pid, the only one the kea-dhcp4 AppArmor profile allows');
     $inst = file_get_contents("$ROOT/debian/tlania-system.install");
     check(preg_match('#^setup/usr/lib/systemd/system/kea-dhcp4-server\.service\.d/tlania\.conf usr/lib/systemd/system/kea-dhcp4-server\.service\.d$#m', $inst) === 1,
         'the drop-in is installed under /usr/lib/systemd/system (not a conffile of anyone)');
@@ -563,7 +563,7 @@ if (function_exists('dc_build_kea_config')) {
     check($ok === TRUE && isset($written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'])
         && $written['Dhcp4']['subnet4'][0]['reservations'][0]['hostname'] == 'phone-101', 'configure: kea-dhcp4.conf written with DB reservations');
     check($tested, 'configure: kea-dhcp4 -t run on the temporary file before replacing');
-    // T3-16: /etc/kea es 0750 de _kea y el perfil de AppArmor de kea-dhcp4 no concede dac_override ni
+    // /etc/kea es 0750 de _kea y el perfil de AppArmor de kea-dhcp4 no concede dac_override ni
     // dac_read_search, así que root no puede abrir nada allí con `kea-dhcp4 -t`; la comprobación corre con
     // el usuario y grupo dueños del directorio (los del servicio), sin grupos suplementarios
     $kd = dirname($kc);

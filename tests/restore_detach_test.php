@@ -35,7 +35,7 @@
  *     se rechaza mientras la unidad esté activa.
  *  4. backupengine --restore-status informa running / ok / failed / none a partir del estado de la unidad
  *     y de la marca de salida de ese registro.
- *  5. Endurecimiento FX-70: systemd-run recibe --expand-environment=no; el inicio toma un cerrojo exclusivo de root
+ *  5. Endurecimiento: systemd-run recibe --expand-environment=no; el inicio toma un cerrojo exclusivo de root
  *     (se rechaza cuando está tomado o es un enlace simbólico) para que un segundo inicio no pueda truncar el registro
  *     de una restauración en curso; la marca de salida cuenta solo como la última línea no vacía del registro de
  *     una unidad inactiva; la página deja de consultar tras un número acotado de respuestas fallidas con un
@@ -170,18 +170,18 @@ ok(strpos($msg, 'id="restore_status"') !== FALSE
     'process_restore shows the restore status poller');
 $lost = 'The restore status could not be read: the session may have expired or the server is unavailable. Reload the page.';
 ok(strpos($msg, 'data-lost-message="'.htmlspecialchars($lost, ENT_QUOTES, 'UTF-8').'"') !== FALSE,
-    'FX-70: the poller carries the translated "session lost or server unavailable" message');
+    'the poller carries the translated "session lost or server unavailable" message');
 $tpl = file_get_contents("$BR/themes/default/backup.tpl");
 ok(preg_match('/var\s+RESTORE_POLL_MAX_FAILURES\s*=\s*([0-9]+)\s*;/', $tpl, $m) && (int)$m[1] > 0 && (int)$m[1] <= 60
         && substr_count($tpl, 'restoreStatusFailed()') >= 2 && strpos($tpl, "getAttribute('data-lost-message')") !== FALSE
         && strpos($tpl, 'textContent') !== FALSE,
-    'FX-70: backup.tpl stops polling after a bounded number of failed or non-JSON answers and shows that message as text');
+    'backup.tpl stops polling after a bounded number of failed or non-JSON answers and shows that message as text');
 foreach (array('en' => $lost,
     'es' => 'No se pudo consultar el estado de la restauración: la sesión pudo haber caducado o el servidor no está disponible. Recargue la página.')
     as $lang => $text) {
     $arrLangModule = array();
     include "$BR/lang/$lang.lang";
-    ok(isset($arrLangModule[$lost]) && $arrLangModule[$lost] === $text, "FX-70: $lang.lang translates the lost-status message");
+    ok(isset($arrLangModule[$lost]) && $arrLangModule[$lost] === $text, "$lang.lang translates the lost-status message");
 }
 ok(strpos(file_get_contents("$BR/themes/default/backup.tpl"), 'restore_status') !== FALSE,
     'backup.tpl polls the restore status');
@@ -247,7 +247,7 @@ $cli = array(PHP_BINARY, '-d', 'error_reporting=-1', '-d', 'display_errors=stder
     'define("TLANIA_HELPER_NO_MAIN", TRUE); require $argv[1];'
     .' $GLOBALS["BE_BACKUP_DIRS"] = array($argv[2]); $GLOBALS["BE_SECRET_BASE"] = $argv[3];'
     .' exit(be_main(array_merge(array($argv[1]), array_slice($argv, 4))));',
-    '--', $be, $backupDir, "$SCRATCH/run");   // el cerrojo de respaldo (R-29) vive en $BE_SECRET_BASE
+    '--', $be, $backupDir, "$SCRATCH/run");   // el cerrojo de respaldo vive en $BE_SECRET_BASE
 // PEAR Console_Getopt genera por sí mismo una advertencia de obsolescencia strlen(null) en algunas compilaciones de PHP 8.5: no es nuestra
 $noPhp = function ($s) {
     foreach (explode("\n", $s) as $l)
@@ -270,7 +270,7 @@ ok($run === array('systemd-run', '--quiet', '--collect', '--expand-environment=n
 ok(is_file($restoreLog) && filesize($restoreLog) === 0 && (fileperms($restoreLog) & 0777) === 0600,
     'the restore log is truncated and root-only (0600)');
 ok(is_file($restoreLock) && !is_link($restoreLock) && (fileperms($restoreLock) & 0777) === 0600,
-    'FX-70: the start lock is a root-only regular file');
+    'the start lock is a root-only regular file');
 
 // las opciones se siguen validando antes de iniciar nada
 @unlink($beLog);
@@ -284,25 +284,25 @@ ok($rc != 0 && count(calls($beLog)) == 0, '--detach with a missing backup file i
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--backup', '--detach', '--backupfile', $backupName,
     '--tmpdir', $backupDir, '--components', 'as_db')));
 ok($rc != 0 && strpos($err, '--detach') !== FALSE && count(calls($beLog)) == 0, '--detach is only accepted with --restore');
-// FX-70: la ruta --detach rechaza lo que rechaza la restauración en primer plano
+// La ruta --detach rechaza lo que rechaza la restauración en primer plano
 symlink("$backupDir/$backupName", "$backupDir/linked.tar");
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', 'linked.tar',
     '--tmpdir', $backupDir, '--components', 'as_db')));
 ok($rc != 0 && strpos($err, 'File not found') !== FALSE && count(calls($beLog)) == 0,
-    'FX-70: --detach with a symlinked backup file is refused before systemd-run');
+    '--detach with a symlinked backup file is refused before systemd-run');
 unlink("$backupDir/linked.tar");
 mkdir("$SCRATCH/elsewhere", 0700);
 copy("$backupDir/$backupName", "$SCRATCH/elsewhere/$backupName");
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', $backupName,
     '--tmpdir', "$SCRATCH/elsewhere", '--components', 'as_db')));
 ok($rc != 0 && strpos($err, 'Backup directory must be') !== FALSE && count(calls($beLog)) == 0,
-    'FX-70: --detach with a --tmpdir outside the backup directories is refused before systemd-run');
+    '--detach with a --tmpdir outside the backup directories is refused before systemd-run');
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', $backupName,
     '--tmpdir', $backupDir, '--components', 'as_db,no_such_thing')));
 ok($rc != 0 && strpos($err, 'unimplemented components: no_such_thing') !== FALSE && count(calls($beLog)) == 0,
-    'FX-70: --detach with an unknown component is refused before systemd-run');
+    '--detach with an unknown component is refused before systemd-run');
 
-// FX-70: un cerrojo de inicio tomado por otro inicio rechaza a este y conserva el registro
+// Un cerrojo de inicio tomado por otro inicio rechaza a este y conserva el registro
 file_put_contents($restoreLog, "restoring\n");
 $hLock = fopen($restoreLock, 'c');
 flock($hLock, LOCK_EX);
@@ -313,7 +313,7 @@ fclose($hLock);
 $c = calls($beLog);
 $sdCalls = array_filter($c, function ($call) { return $call[0] == 'systemd-run'; });
 ok($rc != 0 && strpos($err, 'already') !== FALSE && count($sdCalls) == 0 && file_get_contents($restoreLog) === "restoring\n",
-    'FX-70: a held start lock refuses a second start without systemd-run and keeps the log ('.json_encode($c).')');
+    'a held start lock refuses a second start without systemd-run and keeps the log ('.json_encode($c).')');
 // un cerrojo o registro con enlace simbólico se rechaza y su destino no se toca
 @unlink($beLog);
 file_put_contents("$SCRATCH/victim", "keep\n");
@@ -322,7 +322,7 @@ symlink("$SCRATCH/victim", $restoreLock);
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach', '--backupfile', $backupName,
     '--tmpdir', $backupDir, '--components', 'as_db')));
 ok($rc != 0 && count(calls($beLog)) == 0 && file_get_contents("$SCRATCH/victim") === "keep\n",
-    'FX-70: a symlinked start lock is refused before systemd-run');
+    'a symlinked start lock is refused before systemd-run');
 unlink($restoreLock);
 unlink($restoreLog);
 symlink("$SCRATCH/victim", $restoreLog);
@@ -330,7 +330,7 @@ list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore', '--detach',
     '--tmpdir', $backupDir, '--components', 'as_db')));
 $sdCalls = array_filter(calls($beLog), function ($call) { return $call[0] == 'systemd-run'; });
 ok($rc != 0 && count($sdCalls) == 0 && file_get_contents("$SCRATCH/victim") === "keep\n",
-    'FX-70: a symlinked restore log is refused before systemd-run and its target is kept');
+    'a symlinked restore log is refused before systemd-run and its target is kept');
 unlink($restoreLog);
 
 // una segunda restauración se rechaza mientras la unidad está activa, y se conserva el registro en curso
@@ -361,23 +361,23 @@ list($rc, $out, $err) = $st("half done\n", FALSE);
 ok($rc === 0 && $out === "STATE failed\nhalf done\n", '--restore-status: inactive unit without exit marker (killed) is failed');
 list($rc, $out, $err) = $st(NULL, FALSE);
 ok($rc === 0 && $out === "STATE none\n", '--restore-status: no log and no unit is none');
-// FX-70: la marca de salida cuenta solo como la última línea no vacía del registro de una unidad inactiva
+// La marca de salida cuenta solo como la última línea no vacía del registro de una unidad inactiva
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\nmore\n", TRUE);
-ok($rc === 0 && strpos($out, "STATE running\n") === 0, 'FX-70: --restore-status: marker before more output with the unit active is running ('.json_encode($out).')');
+ok($rc === 0 && strpos($out, "STATE running\n") === 0, '--restore-status: marker before more output with the unit active is running ('.json_encode($out).')');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\n", TRUE);
-ok($rc === 0 && strpos($out, "STATE running\n") === 0, 'FX-70: --restore-status: marker while the unit is still active is running');
+ok($rc === 0 && strpos($out, "STATE running\n") === 0, '--restore-status: marker while the unit is still active is running');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\nmore\n", FALSE);
-ok($rc === 0 && strpos($out, "STATE failed\n") === 0, 'FX-70: --restore-status: marker that is not the last line of an inactive unit is failed ('.json_encode($out).')');
+ok($rc === 0 && strpos($out, "STATE failed\n") === 0, '--restore-status: marker that is not the last line of an inactive unit is failed ('.json_encode($out).')');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0\n\n\n", FALSE);
-ok($rc === 0 && $out === "STATE ok\nx\n", 'FX-70: --restore-status: trailing blank lines after the marker are ignored ('.json_encode($out).')');
+ok($rc === 0 && $out === "STATE ok\nx\n", '--restore-status: trailing blank lines after the marker are ignored ('.json_encode($out).')');
 list($rc, $out, $err) = $st("x\nBACKUPENGINE-EXIT rc=0 junk\n", FALSE);
-ok($rc === 0 && strpos($out, "STATE failed\n") === 0, 'FX-70: --restore-status: a malformed marker is not trusted');
+ok($rc === 0 && strpos($out, "STATE failed\n") === 0, '--restore-status: a malformed marker is not trusted');
 file_put_contents("$SCRATCH/victim", "y\nBACKUPENGINE-EXIT rc=0\n");
 @unlink($restoreLog);
 symlink("$SCRATCH/victim", $restoreLog);
 file_put_contents("$sctl.rc", '3');
 list($rc, $out, $err) = runArgv(array_merge($cli, array('--restore-status')));
-ok($rc === 0 && $out === "STATE none\n", 'FX-70: --restore-status: a symlinked log is none ('.json_encode($out).')');
+ok($rc === 0 && $out === "STATE none\n", '--restore-status: a symlinked log is none ('.json_encode($out).')');
 unlink($restoreLog);
 ok($noPhp($err), '--restore-status: no PHP messages');
 

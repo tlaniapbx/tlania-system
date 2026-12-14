@@ -428,16 +428,16 @@ make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y"
         array('alice@example.com', '-x'),
         array('alice@example.com', "al\nice@example.com"),
     ));
-// T6-08: sin sasldb2 no hay entradas SASL que borrar: saslpasswd2 -d no se ejecuta
+// Sin sasldb2 no hay entradas SASL que borrar: saslpasswd2 -d no se ejecuta
 @unlink("$SCRATCH/sasldb2");
 reset_logs();
 file_put_contents("$SCRATCH/postconf.state", "mail.example.net, example.com other.net\n");
 $GLOBALS['BE_RESTORE_SELECTION'] = array('em_db', 'em_mailbox');
 $r = prerestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
 check(!preg_match('/^ARGV \[-d\]/m', read_log($LOGS['saslpasswd2'])),
-    'T6-08: without sasldb2 no saslpasswd2 -d is run (no DB_NOTFOUND in the journal)');
+    'without sasldb2 no saslpasswd2 -d is run (no DB_NOTFOUND in the journal)');
 check(strpos(implode("\n", $IMAP_LOG), 'DELETE "user/alice@example.com"') !== FALSE,
-    'T6-08: without sasldb2 the mailboxes are still deleted');
+    'without sasldb2 the mailboxes are still deleted');
 make_email_db("$SCRATCH/email.db", array(1 => 'example.com', 2 => "bad.com\nx=y", 3 => 'other.net'), array(
         array(1, 'alice@example.com', 'pw', 100),
         array(3, '-rf@other.net', 'pw', 100),
@@ -462,7 +462,7 @@ $sasl = read_log($LOGS['saslpasswd2']);
 $imap = implode("\n", $IMAP_LOG);
 check(strpos($imap, 'DELETE "user/alice@example.com"') !== FALSE, 'current account mailbox deleted through cyradm');
 check(strpos($sasl, 'ARGV [-d] [--] [alice@example.com]') !== FALSE, 'current SASL user deleted (argv)');
-check(strpos($sasl, 'gone@example.com') === FALSE, 'T6-08: an alias without a sasldb2 entry is not deleted (no DB_NOTFOUND)');
+check(strpos($sasl, 'gone@example.com') === FALSE, 'an alias without a sasldb2 entry is not deleted (no DB_NOTFOUND)');
 check(strpos($sasl, '[-x]') === FALSE && strpos($sasl, "al\nice") === FALSE && strpos($sasl, '-rf') === FALSE,
     'hostile aliases/usernames never reach saslpasswd2 -d');
 check(strpos($imap, '-rf') === FALSE && strpos($imap, 'bad.com') === FALSE, 'hostile names never reach IMAP DELETE');
@@ -732,16 +732,16 @@ foreach (array('with accounts' => array(array(1, 'nopw@example.com', '', 100)), 
     ob_end_clean();
     $sasl = read_log($LOGS['saslpasswd2']);
     $imap = implode("\n", $IMAP_LOG);
-    check($r === TRUE, "FX-108 ($sCase): restore succeeds when Cyrus checks the admin against the restored sasldb2");
+    check($r === TRUE, "$sCase: restore succeeds when Cyrus checks the admin against the restored sasldb2");
     check(strpos($sasl, $sAdminSet) !== FALSE,
-        "FX-108 ($sCase): Cyrus admin SASL entry re-set from the target cyrususerpwd (saslpasswd2 -p -c -u example.com, password on stdin)");
-    check(!preg_match('/^ARGV.*secret/m', $sasl), "FX-108 ($sCase): the admin password never appears in the saslpasswd2 argv");
+        "$sCase: Cyrus admin SASL entry re-set from the target cyrususerpwd (saslpasswd2 -p -c -u example.com, password on stdin)");
+    check(!preg_match('/^ARGV.*secret/m', $sasl), "$sCase: the admin password never appears in the saslpasswd2 argv");
     check(strpos($sasl, '[-d]') === FALSE && strpos($sasl, 'nopw') === FALSE,
-        "FX-108 ($sCase): the users' own restored SASL entries are kept (no saslpasswd2 -d, no re-set)");
+        "$sCase: the users' own restored SASL entries are kept (no saslpasswd2 -d, no re-set)");
     if ($acc) check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE && strpos($imap, 'user/nopw@example.com') !== FALSE,
-        "FX-108 ($sCase): the admin IMAP login works and the mailbox is created");
+        "$sCase: the admin IMAP login works and the mailbox is created");
 }
-/* T6-08: cada saslpasswd2 (-c o -d) escribe en el diario «error deleting entry from sasldb:
+/* Cada saslpasswd2 (-c o -d) escribe en el diario «error deleting entry from sasldb:
  * BDB0073 DB_NOTFOUND» por cada secreto de mecanismo ausente que borra (3 líneas por ejecución con
  * Cyrus SASL 2.1.28). Cuando el sasldb2 restaurado ya acepta el cyrususerpwd del destino (respaldo
  * del mismo sistema), la entrada de administrador no se vuelve a fijar: ningún saslpasswd2. */
@@ -755,12 +755,12 @@ foreach (array('with accounts' => array(array(1, 'nopw@example.com', '', 100)), 
     $r = postrestore_em_db('email/em_db', $dummy, "$SCRATCH/unpacked");
     ob_end_clean();
     $imap = implode("\n", $IMAP_LOG);
-    check($r === TRUE, "T6-08 ($sCase): restore succeeds when the restored sasldb2 already accepts the target admin password");
+    check($r === TRUE, "$sCase: restore succeeds when the restored sasldb2 already accepts the target admin password");
     check(read_log($LOGS['saslpasswd2']) === '',
-        "T6-08 ($sCase): no saslpasswd2 is run (no DB_NOTFOUND lines in the journal)");
+        "$sCase: no saslpasswd2 is run (no DB_NOTFOUND lines in the journal)");
     check(strpos($imap, 'LOGIN "cyrus" "secret"') !== FALSE,
-        "T6-08 ($sCase): the target admin password is checked with an IMAP login");
-    if ($acc) check(strpos($imap, 'user/nopw@example.com') !== FALSE, "T6-08 ($sCase): the mailbox is still created");
+        "$sCase: the target admin password is checked with an IMAP login");
+    if ($acc) check(strpos($imap, 'user/nopw@example.com') !== FALSE, "$sCase: the mailbox is still created");
 }
 unset($GLOBALS['IMAP_LOGIN_GATE']);
 

@@ -21,13 +21,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Lista de respaldos y restauración de Sistema › Respaldar/Restaurar (modules/backup_restore), decisión R-27:
+ * Lista de respaldos y restauración de Sistema › Respaldar/Restaurar (modules/backup_restore):
  * esta versión restaura solo respaldos de Tlania. Un respaldo de Issabel 5 no se restaura: se importa con tlania-import
- * (T16, botón «Importar», ver tests/backup_restore_import_test.php).
+ * (botón «Importar», ver tests/backup_restore_import_test.php).
  *  - Un respaldo de Tlania se ofrece con «Restaurar» (sin cambio).
  *  - Un respaldo de Issabel 5 se ofrece con «Importar»; restaurarlo se rechaza con el aviso de importarlo.
  *  - Un respaldo de Issabel 4, Elastix, FreePBX u otro sistema se muestra sin botón, como no compatible.
- *  - SIS-035: los botones «Migrar desde …» y su vista de progreso (que se quedaba en «POR FAVOR ESPERE») se
+ *  - Los botones «Migrar desde …» y su vista de progreso (que se quedaba en «POR FAVOR ESPERE») se
  *    quitan; la acción submit_migrate ya no existe y una restauración de un respaldo ajeno se rechaza en el servidor.
  *
  * Ejecutar: php tests/backup_restore_listing_test.php
@@ -89,7 +89,7 @@ $mk = function ($name, $sVersions, $sManifest = NULL) use ($SCRATCH) {
 $IMPORT = 'Issabel 5 backup: use Import';
 $UNSUPPORTED = 'Unsupported backup: this version only restores Tlania backups';
 $has = function_exists('backup_restore_file_kind') && function_exists('backup_restore_list_action');
-check($has, 'R-27: backup_restore_file_kind() and backup_restore_list_action() exist');
+check($has, 'backup_restore_file_kind() and backup_restore_list_action() exist');
 if ($has) {
     $files = array(
         'tlania' => $mk('tlaniabackup-20260101000000-ab.tar', $versions('tlaniapbx', '2.12.3')),
@@ -106,15 +106,15 @@ if ($has) {
     foreach ($files as $k => $f) $kinds[$k] = backup_restore_file_kind($f);
     check($kinds === array('tlania' => 'restore', 'tlania-other' => 'restore', 'i5' => 'import', 'i4' => 'unsupported',
         'elastix' => 'unsupported', 'fpbx' => 'unsupported', 'none' => 'unsupported'),
-        'R-27: Tlania backups restore, an Issabel 5 backup goes to the import, the rest are unsupported ('.json_encode($kinds).')');
+        'Tlania backups restore, an Issabel 5 backup goes to the import, the rest are unsupported ('.json_encode($kinds).')');
 
     $restore = "<input type='submit' name='submit_restore[b.tar]' value='Restore' class='button' />";
     check(backup_restore_list_action('b.tar', 'restore', FALSE) === $restore, 'a Tlania backup is offered with Restore');
     check(backup_restore_list_action('b.tar', 'restore', TRUE) === "<input type='submit' name='submit_decrypt[b.tar]' value='Decrypt' class='button' />",
         'an encrypted cloud backup is offered with Decrypt');
     check(backup_restore_list_action('b.tar', 'import', FALSE) === "<input type='submit' name='submit_import[b.tar]' value='Import' class='button' />",
-        'T16: an Issabel 5 backup is offered with Import (it replaces the R-27 message without action)');
-    check(backup_restore_list_action('b.tar', 'unsupported', FALSE) === $UNSUPPORTED, 'R-27: a foreign backup shows the unsupported message and no action');
+        'an Issabel 5 backup is offered with Import (it replaces the message without action)');
+    check(backup_restore_list_action('b.tar', 'unsupported', FALSE) === $UNSUPPORTED, 'a foreign backup shows the unsupported message and no action');
 
     // los avisos salen del catálogo de idioma
     $txt = array(
@@ -128,7 +128,7 @@ if ($has) {
         foreach ($pairs as $key => $text) {
             check(isset($arrLangModule[$key]) && $arrLangModule[$key] === $text
                 && ($key === $IMPORT || backup_restore_list_action('b.tar', 'unsupported', FALSE) === htmlspecialchars($text, ENT_QUOTES, 'UTF-8')),
-                "R-27: lang/$lang.lang: $text");
+                "lang/$lang.lang: $text");
         }
     }
     $arrLangModule = array();
@@ -137,7 +137,7 @@ if ($has) {
     foreach (array('i5' => $IMPORT, 'i4' => $UNSUPPORTED, 'elastix' => $UNSUPPORTED) as $k => $msg) {
         $out = '';
         $rc = backup_restore_start_restore(basename($files[$k]), "$SCRATCH/backup", 'as_db', $out);
-        check($rc != 0 && $out === $msg, "R-27: restoring the $k backup is refused with its message");
+        check($rc != 0 && $out === $msg, "restoring the $k backup is refused with its message");
     }
     $out = '';
     $old = error_reporting(E_ALL & ~E_WARNING);   // aquí no existe /usr/bin/tlania-helper
@@ -149,17 +149,17 @@ if ($has) {
 // la migración ya no existe en el módulo
 $indexSrc = file_get_contents("$BR/index.php");
 check(substr_count($indexSrc, 'backup_restore_list_action(') === 1,
-    'R-27: the backup list builds the action cell with backup_restore_list_action()');
+    'the backup list builds the action cell with backup_restore_list_action()');
 check(preg_match('/function restore_form\(.*?backup_restore_file_kind\(.*?\n\}\n/s', $indexSrc) === 1,
-    'R-27: the restore form refuses a backup that is not a Tlania backup');
+    'the restore form refuses a backup that is not a Tlania backup');
 check(strpos($indexSrc, 'submit_migrate') === FALSE && strpos($indexSrc, 'migrate_form') === FALSE
     && strpos($indexSrc, 'Migrate from') === FALSE,
-    'SIS-035: index.php has no migrate button, action or form');
+    'index.php has no migrate button, action or form');
 check(!file_exists("$BR/restore.php") && !file_exists("$BR/themes/default/migration.tpl"),
-    'SIS-035: the migration progress page (restore.php, migration.tpl) is gone');
+    'the migration progress page (restore.php, migration.tpl) is gone');
 $left = array();
 foreach (glob("$BR/lang/*.lang") as $f) if (strpos(file_get_contents($f), '"Migrate from') !== FALSE) $left[] = basename($f);
-check(count($left) == 0, 'SIS-035: no migrate button text left in the lang files ('.implode(', ', $left).')');
+check(count($left) == 0, 'no migrate button text left in the lang files ('.implode(', ', $left).')');
 // una petición con la acción anterior no llega a ningún formulario: se muestra la lista
 $ok = preg_match('/\nfunction getAction\(\)\n\{\n.*?\n\}\n/s', $indexSrc, $m);
 check($ok === 1, 'getAction() found in index.php');
@@ -169,7 +169,7 @@ if ($ok === 1) {
     }
     eval(substr($m[0], 1));
     $_POST = array('submit_migrate' => array('x.tar' => 'x'));
-    check(getAction() === 'report_backup_restore', 'SIS-035: posting the old migrate action only shows the backup list');
+    check(getAction() === 'report_backup_restore', 'posting the old migrate action only shows the backup list');
     $_POST = array('submit_restore' => array('x.tar' => 'x'));
     check(getAction() === 'submit_restore', 'the restore action is unchanged');
     $_POST = array();

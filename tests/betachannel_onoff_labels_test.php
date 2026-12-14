@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * NEW-01 (QA beta1): el interruptor de Canal Beta (menu=betachannel) decía «ON» en inglés (etiquetas fijas
+ * El interruptor de Canal Beta (menu=betachannel) decía «ON» en inglés (etiquetas fijas
  * en el JavaScript). Igual que en Antispam y SMTP Remoto, index.php pasa las etiquetas traducidas en dos
  * campos ocultos sin nombre y el JavaScript las lee; en español «Sí» y «No», en inglés siguen «On» y «Off»,
  * y sin los campos el interruptor conserva «On» y «Off».
