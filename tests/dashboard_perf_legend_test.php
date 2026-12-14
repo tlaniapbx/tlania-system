@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * SIS-040 (registro de fallas de la interfaz, tlania-docs): en el Panel de control, la leyenda de
+ * En el Panel de control, la leyenda de
  * «Gráfico de Rendimiento» (Llam. Sim., Uso CPU, Uso mem.) se dibujaba dentro del área de la gráfica,
  * en la esquina superior derecha (posición «ne» de Flot), encima de las curvas. La leyenda va ahora en
  * su propio contenedor, debajo de la gráfica.

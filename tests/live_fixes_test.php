@@ -165,7 +165,7 @@ ob_end_clean();
 
 $ME = posix_getpwuid(posix_geteuid())['name'];
 $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
-// el cerrojo de respaldo (R-29) vive en $BE_SECRET_BASE (/run en producción)
+// el cerrojo de respaldo vive en $BE_SECRET_BASE (/run en producción)
 $GLOBALS['BE_SECRET_BASE'] = "$SCRATCH/secretbase";
 mkdir("$SCRATCH/secretbase", 0700);
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);

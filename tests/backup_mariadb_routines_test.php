@@ -23,14 +23,14 @@
 /*
  * Rutinas y vistas de MariaDB en el respaldo y la restauración de backupengine (la misma carga que usa
  * tlania-import):
- *  - SIS-036: las funciones y procedimientos de un volcado traen DEFINER=root@localhost; la cuenta temporal
+ *  - Las funciones y procedimientos de un volcado traen DEFINER=root@localhost; la cuenta temporal
  *    de la restauración no podía crearlos («alter routine command denied»). Ahora se cargan a nombre de la
  *    cuenta temporal (DEFINER=CURRENT_USER), quedan con SQL SECURITY INVOKER y la cuenta se borra.
- *  - SIS-037 (parte de backupengine): las vistas con DEFINER=root fallaban («SET USER»), y una vista que llama
+ *  - Las vistas con DEFINER=root fallaban («SET USER»), y una vista que llama
  *    a una función que el volcado no trae detenía la restauración. Ahora las vistas pasan a CURRENT_USER con
  *    SQL SECURITY INVOKER, se cargan después del resto del volcado y una vista que no se puede crear es un
  *    aviso con su nombre («WARN: … view BASE.VISTA was not created: …»); la restauración sigue.
- *  - SIS-038: el respaldo de Tlania volcaba el esquema sin --routines: las funciones y procedimientos propios
+ *  - El respaldo de Tlania volcaba el esquema sin --routines: las funciones y procedimientos propios
  *    no se respaldaban y las vistas que dependen de ellos no se restauraban. Ahora el volcado del esquema
  *    incluye las rutinas (el de los datos no) y la restauración las recrea con la cuenta temporal.
  *
@@ -209,8 +209,8 @@ function restore_dump_child($db, $sql)
     return array(proc_close($p), $err);
 }
 
-/* ==== SIS-036: funciones y procedimientos con DEFINER=root ======================================== */
-print "# SIS-036 routines with DEFINER=root\n";
+/* ==== Funciones y procedimientos con DEFINER=root ======================================== */
+print "# routines with DEFINER=root\n";
 // los dos formatos de mysqldump: «CREATE DEFINER=… FUNCTION» y el de comentarios versionados
 $routines = "CREATE TABLE calls (id int PRIMARY KEY, d date);\nINSERT INTO calls VALUES (1, '2026-12-06');\n"
     ."/*!50003 SET @saved_sql_mode = @@sql_mode */ ;\nDELIMITER ;;\n"
@@ -219,15 +219,15 @@ $routines = "CREATE TABLE calls (id int PRIMARY KEY, d date);\nINSERT INTO calls
     ."DELIMITER ;;\n/*!50003 CREATE*/ /*!50020 DEFINER=`root`@`localhost`*/ /*!50003 PROCEDURE `count_calls`(OUT n int)\n"
     ."BEGIN SELECT COUNT(*) INTO n FROM calls; END */;;\nDELIMITER ;\n";
 list($r, $o) = restore_dump('rtn', $routines);
-check($r === TRUE, 'SIS-036: a dump with a function and a procedure with DEFINER=root@localhost restores');
-check(q("SELECT rtn.FIRST_DAY('2026-12-06')")[0][0] === '2026-12-01', 'SIS-036: the restored function runs');
+check($r === TRUE, 'a dump with a function and a procedure with DEFINER=root@localhost restores');
+check(q("SELECT rtn.FIRST_DAY('2026-12-06')")[0][0] === '2026-12-01', 'the restored function runs');
 try { $root->exec('SET @n = NULL'); $root->exec('CALL rtn.count_calls(@n)'); } catch (PDOException $e) { }
 $n = q('SELECT @n');
-check((string)$n[0][0] === '1', 'SIS-036: the restored procedure runs ('.json_encode($n).')');
+check((string)$n[0][0] === '1', 'the restored procedure runs ('.json_encode($n).')');
 $sec = q("SELECT ROUTINE_NAME, SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'rtn' ORDER BY BINARY ROUTINE_NAME");
 check($sec === array(array('FIRST_DAY', 'INVOKER'), array('count_calls', 'INVOKER')),
-    'SIS-036: both routines run with SQL SECURITY INVOKER ('.json_encode($sec).')');
-check(restore_accounts_left() === 0, 'SIS-036: the temporary restore account is dropped');
+    'both routines run with SQL SECURITY INVOKER ('.json_encode($sec).')');
+check(restore_accounts_left() === 0, 'the temporary restore account is dropped');
 
 // comportamiento previo: un volcado sin rutinas se carga igual, sin rutinas nuevas
 list($r, $o) = restore_dump('plain', "CREATE TABLE t (a int);\nINSERT INTO t VALUES (7);\n");
@@ -236,8 +236,8 @@ check($r === TRUE && q('SELECT a FROM plain.t') === array(array(7))
     && restore_accounts_left() === 0,
     'a dump without routines restores as before');
 
-/* ==== SIS-037: vistas con DEFINER=root, vista con función del volcado y vista con función ausente ===== */
-print "# SIS-037 views with DEFINER=root\n";
+/* ==== Vistas con DEFINER=root, vista con función del volcado y vista con función ausente ===== */
+print "# views with DEFINER=root\n";
 // la forma de mysqldump: marcadores de las vistas con las tablas, rutinas, vistas finales, pie y después
 // los datos (backupComponent_mysqldb escribe el esquema y luego los datos)
 $view = function ($name, $select) {
@@ -263,23 +263,23 @@ $views = "/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;\n/*!40103 SET TIME_ZONE='+
     ."/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;\n\n-- Dump completed\n"
     ."--\n-- Dumping data for table `calls`\n--\n\nINSERT INTO `calls` (`id`, `d`) VALUES (1,'2026-12-06'),(2,'2026-11-20');\n";
 list($rc, $err) = restore_dump_child('vw', $views);
-check($rc === 0, 'SIS-037: a dump whose views have DEFINER=root and one view calls a missing function restores'
+check($rc === 0, 'a dump whose views have DEFINER=root and one view calls a missing function restores'
     .($rc === 0 ? '' : ' ('.trim($err).')'));
 $vsec = q("SELECT TABLE_NAME, SECURITY_TYPE FROM information_schema.VIEWS WHERE TABLE_SCHEMA = 'vw' ORDER BY TABLE_NAME");
 check($vsec === array(array('v_calls', 'INVOKER'), array('v_first', 'INVOKER')),
-    'SIS-037: the views are created with SQL SECURITY INVOKER ('.json_encode($vsec).')');
-check(q('SELECT COUNT(*) FROM vw.v_calls')[0][0] == 2, 'SIS-037: a view with DEFINER=root answers');
+    'the views are created with SQL SECURITY INVOKER ('.json_encode($vsec).')');
+check(q('SELECT COUNT(*) FROM vw.v_calls')[0][0] == 2, 'a view with DEFINER=root answers');
 check(q('SELECT f FROM vw.v_first ORDER BY f') === array(array('2026-11-01'), array('2026-12-01')),
-    'SIS-037: a view that calls a function of the same dump is created and answers');
+    'a view that calls a function of the same dump is created and answers');
 check(preg_match('/^WARN: test\/vw: view vw\.v_missing was not created: .*NO_SUCH_FN/m', $err) === 1
     && q("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'vw' AND TABLE_NAME = 'v_missing'")[0][0] == 0,
-    'SIS-037: a view that calls a missing function is a warning with its name, not a failed restore');
+    'a view that calls a missing function is a warning with its name, not a failed restore');
 check(q('SELECT COUNT(*) FROM vw.calls')[0][0] == 2,
-    'SIS-037: the rows after the dump footer are loaded (the footer stays outside the views)');
-check(restore_accounts_left() === 0, 'SIS-037: the temporary restore account is dropped');
+    'the rows after the dump footer are loaded (the footer stays outside the views)');
+check(restore_accounts_left() === 0, 'the temporary restore account is dropped');
 
-/* ==== SIS-038: el respaldo incluye las rutinas y la restauración las recrea ============================ */
-print "# SIS-038 backup with routines\n";
+/* ==== El respaldo incluye las rutinas y la restauración las recrea ============================ */
+print "# backup with routines\n";
 $root->exec("DROP DATABASE IF EXISTS bk; CREATE DATABASE bk");
 $root->exec("CREATE TABLE bk.calls (id int PRIMARY KEY, d date)");
 $root->exec("INSERT INTO bk.calls VALUES (1, '2026-12-06'), (2, '2026-11-20')");
@@ -297,11 +297,11 @@ $schemaCalls = preg_grep('/(^| )--no-data( |$)/', $argv);
 $dataCalls = preg_grep('/(^| )-t( |$)/', $argv);
 check($r === TRUE && count($schemaCalls) == 1 && count($dataCalls) == 1, 'backupComponent_mysqldb dumps the schema and the data');
 $bRoutines = (count(preg_grep('/(^| )--routines( |$)/', $schemaCalls)) == 1);
-check($bRoutines, 'SIS-038: the schema dump includes the routines (--routines)'
+check($bRoutines, 'the schema dump includes the routines (--routines)'
     .($bRoutines ? '' : ' ('.json_encode(array_values($schemaCalls)).')'));
 check(count(preg_grep('/--routines/', $dataCalls)) == 0, 'the data dump does not repeat the routines');
 $sql = (string)@file_get_contents("$BK/bk.sql");
-check(preg_match('/FUNCTION `FIRST_DAY`/', $sql) === 1, 'SIS-038: the backup file holds the function');
+check(preg_match('/FUNCTION `FIRST_DAY`/', $sql) === 1, 'the backup file holds the function');
 
 $root->exec('DROP DATABASE bk; CREATE DATABASE bk');
 $p = proc_open(array(PHP_BINARY, __FILE__, '--restore-child', 'bk', $BK),
@@ -309,14 +309,14 @@ $p = proc_open(array(PHP_BINARY, __FILE__, '--restore-child', 'bk', $BK),
 $err = stream_get_contents($pipes[2]);
 fclose($pipes[2]);
 $rc = proc_close($p);
-check($rc === 0, 'SIS-038: the backup restores'.($rc === 0 ? '' : ' ('.trim($err).')'));
+check($rc === 0, 'the backup restores'.($rc === 0 ? '' : ' ('.trim($err).')'));
 check(q("SELECT bk.FIRST_DAY('2026-12-06')")[0][0] === '2026-12-01'
     && q("SELECT SECURITY_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = 'bk' AND ROUTINE_NAME = 'FIRST_DAY'") === array(array('INVOKER')),
-    'SIS-038: the restore recreates the function as the restore account (SQL SECURITY INVOKER)');
+    'the restore recreates the function as the restore account (SQL SECURITY INVOKER)');
 check(q('SELECT f FROM bk.v_first ORDER BY f') === array(array('2026-11-01'), array('2026-12-01')),
-    'SIS-038: the view that depends on the function is restored and answers');
+    'the view that depends on the function is restored and answers');
 check(strpos($err, 'v_first was not created') === FALSE && restore_accounts_left() === 0,
-    'SIS-038: no view warning and the temporary restore account is dropped');
+    'no view warning and the temporary restore account is dropped');
 
 print $failures ? "FAILED: $failures check(s)\n" : "OK\n";
 exit($failures ? 1 : 0);

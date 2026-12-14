@@ -210,7 +210,7 @@ foreach ($mp['components'] as $i => $c) {
 }
 unset($mp);
 $sq = function ($db, $sql) { $c = new PDO("sqlite:$db"); return $c->query($sql)->fetchAll(PDO::FETCH_NUM); };
-/* Tlania Meet se retiró (EXT-001): sin modules/meet bajo la raíz web, la restauración retira con tlania-menuremove
+/* Tlania Meet se retiró: sin modules/meet bajo la raíz web, la restauración retira con tlania-menuremove
  * (aquí un stub que borra las filas de menu.db y acl.db) la entrada Extras → Tlania Meet que trae el respaldo.
  * Con el módulo instalado, las filas se conservan tal como vienen: ninguna sentencia de nombres renombra Meet. */
 $OLD_MEET = 'Is'.'sabel Meet';
@@ -229,12 +229,12 @@ list($r, $o) = quiet(function () use ($TAR) {
 });
 check($r === TRUE, 'action_runRestore of issabelbackup-*.tar (menus_permissions) succeeds without the Meet module');
 check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", 'SELECT id FROM menu ORDER BY id') === array(array('_tlaniautils')),
-    'EXT-001: without modules/meet the restored menu.db keeps no meet row and no childless extras row');
+    'without modules/meet the restored menu.db keeps no meet row and no childless extras row');
 check(is_file("$WWW/acl.db") && $sq("$WWW/acl.db", 'SELECT id, name FROM acl_resource ORDER BY id') === array(array(86, '_tlaniautils')),
-    'EXT-001: without modules/meet the restored acl.db keeps no meet or extras resource');
+    'without modules/meet the restored acl.db keeps no meet or extras resource');
 check(strpos(@file_get_contents($RUNLOG), "RUNUSER -u asterisk -- env TLANIA_DB_DIR=$WWW $MENUREMOVE meet") !== FALSE
     && strpos(@file_get_contents($RUNLOG), "RUNUSER -u asterisk -- env TLANIA_DB_DIR=$WWW $MENUREMOVE extras") !== FALSE,
-    'EXT-001: the retired menus are removed through tlania-menuremove as asterisk, never as root');
+    'the retired menus are removed through tlania-menuremove as asterisk, never as root');
 mkdir("$WEBROOT/modules/meet");
 list($r, $o) = quiet(function () use ($TAR) {
     return action_runRestore(array(array(array('--backupfile', basename($TAR)), array('--tmpdir', dirname($TAR)),
@@ -242,7 +242,7 @@ list($r, $o) = quiet(function () use ($TAR) {
 });
 check($r === TRUE, 'action_runRestore of issabelbackup-*.tar (menus_permissions) succeeds');
 check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT Name FROM menu WHERE id = 'meet'") === array(array($OLD_MEET)),
-    'EXT-001: no statement renames the retired Meet menu (Meet module installed: its row is kept as restored)');
+    'no statement renames the retired Meet menu (Meet module installed: its row is kept as restored)');
 check(is_file("$WWW/menu.db") && $sq("$WWW/menu.db", "SELECT COUNT(*) FROM menu WHERE id = '_tlaniautils'") === array(array(1))
     && $sq("$WWW/menu.db", 'SELECT COUNT(*) FROM menu') === array(array(3)), 'Q2a on the restored menu.db, row count kept (3)');
 check(is_file("$WWW/acl.db") && $sq("$WWW/acl.db", 'SELECT id, name, description FROM acl_resource ORDER BY id')

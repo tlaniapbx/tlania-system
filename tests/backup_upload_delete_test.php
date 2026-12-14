@@ -21,13 +21,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Pruebas de regresión de T3-02 y T3-03 (validación del manual, capítulo 08):
- *  - T3-02: la página de respaldo rechazaba en el navegador, con «Invalid file name» en inglés, cualquier
+ * Pruebas de regresión del formulario de respaldo (validación del manual, capítulo 08):
+ *  - La página de respaldo rechazaba en el navegador, con «Invalid file name» en inglés, cualquier
  *    .tar cuyo nombre no tuviera fecha, aunque el servidor ya lo guarda como tlaniabackup-<fecha>-up.tar.
  *    Ahora el navegador acepta cualquier .tar y sus avisos salen del catálogo de idioma.
- *  - T3-03: «Eliminar» rechazaba un respaldo listado sin fecha (tlaniabackup-manual-01.tar). Ahora se
+ *  - «Eliminar» rechazaba un respaldo listado sin fecha (tlaniabackup-manual-01.tar). Ahora se
  *    elimina cualquier nombre de respaldo seguro dentro del directorio de respaldos, sin seguir enlaces.
- *  - B2-01: el navegador aceptaba RESPALDO.TAR (extensión sin distinguir mayúsculas), pero el servidor lo
+ *  - El navegador aceptaba RESPALDO.TAR (extensión sin distinguir mayúsculas), pero el servidor lo
  *    rechazaba con «Nombre de archivo de respaldo no válido». Ahora ambos aceptan .tar en cualquier
  *    combinación de mayúsculas y el servidor lo guarda como tlaniabackup-<fecha>-up.tar.
  *
@@ -66,10 +66,10 @@ mkdir($SCRATCH, 0700);
 require_once "$BR/libs/backupFiles.lib.php";
 
 /* ------------------------------------------------------------------------ */
-/* T3-03: eliminar cualquier respaldo listado                                */
+/* Eliminar cualquier respaldo listado                                */
 /* ------------------------------------------------------------------------ */
 $hasDelete = function_exists('backup_restore_delete_files');
-check($hasDelete, 'T3-03: backup_restore_delete_files() exists');
+check($hasDelete, 'backup_restore_delete_files() exists');
 if ($hasDelete) {
     $dir = "$SCRATCH/backup";
     mkdir($dir, 0700);
@@ -82,7 +82,7 @@ if ($hasDelete) {
 
     check(backup_restore_delete_files($dir, array('tlaniabackup-manual-01.tar', 'tlaniabackup-20261205103000-ab.tar')) === 'ok'
         && !file_exists("$dir/tlaniabackup-manual-01.tar") && !file_exists("$dir/tlaniabackup-20261205103000-ab.tar"),
-        'T3-03: an undated backup is deleted together with a dated one');
+        'an undated backup is deleted together with a dated one');
     check(backup_restore_delete_files($dir, array('20170627-125546-1498578946-13.0.192.9-1829244042.tgz')) === 'ok'
         && !file_exists("$dir/20170627-125546-1498578946-13.0.192.9-1829244042.tgz"),
         'previous behaviour: a dated FreePBX backup is still deleted');
@@ -99,10 +99,10 @@ if ($hasDelete) {
 }
 $indexSrc = file_get_contents("$BR/index.php");
 check(strpos($indexSrc, 'backup_restore_delete_files($dir_backup, $archivos_borrar)') !== FALSE,
-    'T3-03: the delete action uses backup_restore_delete_files()');
+    'the delete action uses backup_restore_delete_files()');
 
 /* ------------------------------------------------------------------------ */
-/* T3-02: validación de la subida en el navegador                            */
+/* Validación de la subida en el navegador                            */
 /* ------------------------------------------------------------------------ */
 $MSG = array(
     'data-msg-name' => 'Select a backup file (.tar). A .tar whose name does not follow tlaniabackup-YYYYMMDDhhmmss-xx.tar is stored as tlaniabackup-<date>-up.tar',
@@ -111,13 +111,13 @@ $MSG = array(
 );
 foreach ($MSG as $attr => $key) {
     check(preg_match('/'.preg_quote($attr, '/').'=\'"\.htmlspecialchars\(_tr\(\''.preg_quote($key, '/').'\'\)/', $indexSrc) === 1,
-        "T3-02: the upload input carries $attr from the language catalog");
+        "the upload input carries $attr from the language catalog");
 }
 $arrLangModule = NULL;
 include "$BR/lang/es.lang";
 foreach ($MSG as $attr => $key) {
     check(isset($arrLangModule[$key]) && $arrLangModule[$key] !== $key && strpos($arrLangModule[$key], 'usted') === FALSE,
-        "T3-02: es.lang translates «{$key}»");
+        "es.lang translates «{$key}»");
 }
 
 $js = "$BR/themes/default/js/jquery3.upload.js";
@@ -147,32 +147,32 @@ JS
             .' '.escapeshellarg($name).' '.escapeshellarg((string)$size).' 2>&1');
     };
     check($run('tlaniabackup-manual-01.tar') === 'confirm:MSG-CONFIRM',
-        'T3-02: an undated .tar reaches the translated upload confirmation');
-    check($run('respaldo de la oficina.tar') === 'confirm:MSG-CONFIRM', 'T3-02: any .tar name reaches the confirmation');
+        'an undated .tar reaches the translated upload confirmation');
+    check($run('respaldo de la oficina.tar') === 'confirm:MSG-CONFIRM', 'any .tar name reaches the confirmation');
     check(strpos($run('tlaniabackup-20261205103000-ab.tar'), 'confirm:') === 0,
         'previous behaviour: a dated backup name is still accepted');
     check(strpos($run('20170627-125546-1498578946-13.0.192.9-1829244042.tgz'), 'confirm:') === 0,
         'previous behaviour: a FreePBX .tgz backup is still accepted');
-    check(strpos($run('20200505214940.tar.aes256'), 'confirm:') === 0, 'T3-02: a cloud .tar.aes256 that the server accepts is no longer refused');
-    check($run('RESPALDO.TAR') === 'confirm:MSG-CONFIRM', 'B2-01: the browser accepts a .TAR upload, as the server now does');
-    check($run('evil.php') === 'alert:MSG-NAME', 'T3-02: a non-backup file shows the translated name message');
+    check(strpos($run('20200505214940.tar.aes256'), 'confirm:') === 0, 'a cloud .tar.aes256 that the server accepts is no longer refused');
+    check($run('RESPALDO.TAR') === 'confirm:MSG-CONFIRM', 'the browser accepts a .TAR upload, as the server now does');
+    check($run('evil.php') === 'alert:MSG-NAME', 'a non-backup file shows the translated name message');
     check(strpos($run('other.tgz'), 'alert:') === 0, 'previous behaviour: an unknown .tgz is still refused');
-    check($run('big.tar', 3072 * 1024 * 1024 + 1) === 'alert:MSG-SIZE', 'T3-02: a file over 3 GB shows the translated size message');
+    check($run('big.tar', 3072 * 1024 * 1024 + 1) === 'alert:MSG-SIZE', 'a file over 3 GB shows the translated size message');
 }
 
 /* ------------------------------------------------------------------------ */
-/* B2-01: el servidor acepta la extensión .tar sin distinguir mayúsculas     */
+/* El servidor acepta la extensión .tar sin distinguir mayúsculas     */
 /* ------------------------------------------------------------------------ */
 $ts = mktime(1, 2, 3, 4, 5, 2026);
 $generated = 'tlaniabackup-20260405010203-up.tar';
 check(backup_restore_upload_target_name('RESPALDO.TAR', $ts) === $generated,
-    'B2-01: an upload ending in .TAR is stored as tlaniabackup-<YmdHis>-up.tar');
+    'an upload ending in .TAR is stored as tlaniabackup-<YmdHis>-up.tar');
 check(backup_restore_upload_target_name('respaldo.Tar', $ts) === $generated,
-    'B2-01: an upload ending in .Tar is stored as tlaniabackup-<YmdHis>-up.tar');
+    'an upload ending in .Tar is stored as tlaniabackup-<YmdHis>-up.tar');
 check(backup_restore_upload_target_name('../../x;id.TAR', $ts) === $generated,
-    'B2-01: a hostile .TAR upload name gets the generated name');
+    'a hostile .TAR upload name gets the generated name');
 check(backup_restore_upload_target_name('TLANIABACKUP-20240101010101-AB.TAR', $ts) === $generated,
-    'B2-01: an upper-case dated name is stored with the generated lower-case .tar name');
+    'an upper-case dated name is stored with the generated lower-case .tar name');
 check(backup_restore_upload_target_name('my backup.tar', $ts) === $generated,
     'previous behaviour: a plain .tar upload is still stored as tlaniabackup-<YmdHis>-up.tar');
 check(backup_restore_upload_target_name('tlaniabackup-20240101010101-ab.tar', $ts) === 'tlaniabackup-20240101010101-ab.tar',

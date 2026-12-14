@@ -100,7 +100,7 @@ for h in "$top"/setup/usr/sbin/*; do
     n=$(basename "$h")
     check "/usr/sbin/$n 0755" '[ "$(mode /usr/sbin/$n)" = -rwxr-xr-x ]'
 done
-# R-27: esta versión no migra desde Issabel 4, Elastix ni FreePBX; la migración de la GUI ya no se instala
+# Esta versión no migra desde Issabel 4, Elastix ni FreePBX; la migración de la GUI ya no se instala
 check "the old migration helper and scripts are not shipped" \
     '! awk "{print \$3}" "$T/list" | grep -qE "^/(usr/share/tlania/privileged/migration|usr/sbin/tlania_migration(_fpbx)?\.sh|var/www/html/modules/backup_restore/(restore\.php|themes/default/migration\.tpl))$"'
 check "automatic_backup.php is not shipped (cron runs the root-owned backupengine)" '! awk "{print \$3}" "$T/list" | grep -q automatic_backup.php'
@@ -180,9 +180,9 @@ run() { # <root> <script> <args...>
     PATH=$T/bin:$PATH STATOVERRIDE_DB=$r/statoverride KEA_DIST_MD5=${KEA_DIST_MD5:-} sh "$r/$s" "$@" 2>"$r/$s.err"
 }
 seed=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-analog" "context_phones default" "lc_country mx")
-# semilla anterior: las líneas FXO entraban por from-pstn y el DID por canal no tenía efecto (DAHDI-03)
+# semilla anterior: las líneas FXO entraban por from-pstn y el DID por canal no tenía efecto
 seed_pstn=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default" "lc_country mx")
-# semilla de las versiones anteriores, sin lc_country (PBA-007)
+# semilla de las versiones anteriores, sin lc_country
 seed_old=$(printf '%s\n' "echo_can oslec" "bri_sig_style bri" "context_lines from-pstn" "context_phones default")
 
 # primera instalación con /etc/dahdi presente: se escribe la semilla, se agrega el override 0700
@@ -190,7 +190,7 @@ r=$(mkroot first); mkdir -p "$r/etc/dahdi"; chmod 0755 "$r/var/lib/tlania/backup
 run "$r" postinst configure ""; rc=$?
 check "postinst configure (first install) succeeds" '[ $rc = 0 ]'
 check "first install: genconf_parameters seeded (oslec)" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
-check "first install: genconf_parameters sets the Mexican tone zone (lc_country mx, PBA-007)" 'grep -qx "lc_country mx" "$r/etc/dahdi/genconf_parameters"'
+check "first install: genconf_parameters sets the Mexican tone zone (lc_country mx)" 'grep -qx "lc_country mx" "$r/etc/dahdi/genconf_parameters"'
 check "first install: statoverride root root 0700 on the restore point directory" \
     'grep -qx "root root 0700 $r/var/lib/tlania/backupengine" "$r/statoverride" && [ "$(stat -c %a "$r/var/lib/tlania/backupengine")" = 700 ]'
 check "first install: statoverride asterisk asterisk 0750 on /var/www/backup (GUI uploads and deletes)" \
@@ -213,7 +213,7 @@ run "$r" postinst configure ""
 check "first install: a dangling genconf_parameters link is not followed" '[ ! -e "$r/victim/x" ]'
 r=$(mkroot upgrade); mkdir -p "$r/etc/dahdi"; run "$r" postinst configure 5.0.0.29
 check "upgrade: genconf_parameters never seeded" '[ ! -e "$r/etc/dahdi/genconf_parameters" ]'
-check "first install: FXO lines enter through from-analog, where the per-channel DID lives (DAHDI-03)" 'printf "%s\n" "$seed" | grep -qx "context_lines from-analog"'
+check "first install: FXO lines enter through from-analog, where the per-channel DID lives" 'printf "%s\n" "$seed" | grep -qx "context_lines from-analog"'
 r=$(mkroot upseed); mkdir -p "$r/etc/dahdi"; printf '%s\n' "$seed_pstn" > "$r/etc/dahdi/genconf_parameters"
 run "$r" postinst configure 5.0.0.49
 check "upgrade: the unchanged from-pstn seed becomes the from-analog seed" '[ "$(cat "$r/etc/dahdi/genconf_parameters")" = "$seed" ]'
@@ -286,19 +286,19 @@ check "upgrade: an existing kea-dhcp4.tlania is kept" '[ "$(cat "$r/$TC")" = min
 r=$(mkroot kealink); mkdir -p "$r/victim"; echo old > "$r/$KC"; ln -s "$r/victim/k" "$r/$TC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.29
 check "upgrade: a link at kea-dhcp4.tlania is not followed" '[ ! -e "$r/victim/k" ]'
-# T3-16: tlania-dhcp4.conf (versiones anteriores) hacía que kea-dhcp4 buscara /run/kea/tlania-dhcp4.kea-dhcp4.pid,
+# tlania-dhcp4.conf (versiones anteriores) hacía que kea-dhcp4 buscara /run/kea/tlania-dhcp4.kea-dhcp4.pid,
 # que el perfil de AppArmor niega; la actualización lo renombra a kea-dhcp4.tlania
 r=$(mkroot keaold); echo '{"Dhcp4":{"subnet4":[{"id":7}]}}' > "$r/$OC"; echo cfg > "$r/$KC"
 KEA_DIST_MD5=0123456789abcdef0123456789abcdef run "$r" postinst configure 5.0.0.48
-check "T3-16 upgrade: tlania-dhcp4.conf renamed to kea-dhcp4.tlania (settings kept, kea-dhcp4.conf not copied)" \
+check "upgrade: tlania-dhcp4.conf renamed to kea-dhcp4.tlania (settings kept, kea-dhcp4.conf not copied)" \
     '[ "$(cat "$r/$TC")" = "{\"Dhcp4\":{\"subnet4\":[{\"id\":7}]}}" ] && [ ! -e "$r/$OC" ] && [ "$(cat "$r/$KC")" = cfg ]'
 r=$(mkroot keaoldboth); echo old > "$r/$OC"; echo new > "$r/$TC"
 run "$r" postinst configure 5.0.0.48
-check "T3-16 upgrade: an existing kea-dhcp4.tlania wins over tlania-dhcp4.conf (both kept)" \
+check "upgrade: an existing kea-dhcp4.tlania wins over tlania-dhcp4.conf (both kept)" \
     '[ "$(cat "$r/$TC")" = new ] && [ "$(cat "$r/$OC")" = old ]'
 r=$(mkroot keaoldlink); mkdir -p "$r/victim"; echo v > "$r/victim/k"; ln -s "$r/victim/k" "$r/$OC"
 run "$r" postinst configure 5.0.0.48
-check "T3-16 upgrade: a link named tlania-dhcp4.conf is not renamed or followed" \
+check "upgrade: a link named tlania-dhcp4.conf is not renamed or followed" \
     '[ -L "$r/$OC" ] && [ ! -e "$r/$TC" ] && [ ! -L "$r/$TC" ] && [ "$(cat "$r/victim/k")" = v ]'
 check "postinst reloads systemd so the kea drop-in takes effect (R3-dropin-no-reload)" \
     'grep -q "systemctl --system daemon-reload" "$T/ctl/postinst"'

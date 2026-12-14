@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * R-29: dos respaldos no deben ejecutarse a la vez. Al lanzar el respaldo web dos veces seguidas ambos
+ * Dos respaldos no deben ejecutarse a la vez. Al lanzar el respaldo web dos veces seguidas ambos
  * terminaban. Ahora backupengine --backup (y --automatic, que usa la misma acción) toma un cerrojo
  * exclusivo de root con el mismo mecanismo que el inicio de la restauración (be_open_private_file + flock
  * sin bloqueo) y lo conserva hasta terminar; un segundo respaldo se rechaza con un mensaje claro.

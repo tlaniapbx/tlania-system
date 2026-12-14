@@ -21,7 +21,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Importar un respaldo de Issabel 5 desde Sistema › Respaldar/Restaurar (T16). La lista ofrece «Importar» para un
+ * Importar un respaldo de Issabel 5 desde Sistema › Respaldar/Restaurar. La lista ofrece «Importar» para un
  * respaldo de Issabel 5; el módulo pide al auxiliar de root tlaniaimport que analice el respaldo (tlania-import
  * --dry-run) y, solo después de un análisis correcto del mismo archivo, que lo importe; ambos corren como la unidad
  * transitoria tlania-import-web y la página consulta su estado. Los respaldos de Tlania se siguen restaurando igual.

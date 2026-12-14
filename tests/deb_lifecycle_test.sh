@@ -114,7 +114,7 @@ check "kea-dhcp4 -t accepts the effective configuration" 'kea-dhcp4 -t $KEA_OWN'
 /usr/share/tlania/privileged/dhcpconfig --start > "$T/dhcpstart.log" 2>&1; rc=$?
 check "dhcpconfig --start: kea-dhcp4-server active as _kea on Tlania's file (rc=$rc)" \
     '[ $rc = 0 ] && systemctl is-active --quiet kea-dhcp4-server && ps -o user=,args= -C kea-dhcp4 | grep -q "^_kea .*-c $KEA_OWN"'
-# T3-16: el nombre del PID sale del archivo de configuración; el perfil de AppArmor de kea-dhcp4 solo permite este
+# El nombre del PID sale del archivo de configuración; el perfil de AppArmor de kea-dhcp4 solo permite este
 check "kea-dhcp4 wrote /run/kea/kea-dhcp4.kea-dhcp4.pid, the PID file its AppArmor profile allows" \
     '[ -s /run/kea/kea-dhcp4.kea-dhcp4.pid ]'
 /usr/share/tlania/privileged/dhcpconfig --stop > /dev/null 2>&1

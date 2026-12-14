@@ -21,13 +21,13 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Respaldar/Restaurar (recorrido alpha.6):
- *  - A-10: en Respaldo FTP, Guardar con los campos vacíos no daba ningún error de validación (solo se repetía
+ * Respaldar/Restaurar, Respaldo FTP:
+ *  - En Respaldo FTP, Guardar con los campos vacíos no daba ningún error de validación (solo se repetía
  *    «No están configuradas las credenciales del servidor FTP»), y las listas Local / Servidor FTP se veían
  *    como barras grises con el formulario aparte, sin la maquetación del tema. Ahora cada campo requerido da
  *    su error, ese aviso no tapa los errores, y las listas y el formulario usan los colores del tema en una
  *    cuadrícula que se acomoda al ancho.
- *  - A-18: a 390 px la página tenía barra horizontal: el campo de archivo que jquery-filestyle oculta con
+ *  - A 390 px la página tenía barra horizontal: el campo de archivo que jquery-filestyle oculta con
  *    position: absolute y clip conservaba su ancho natural y salía del borde derecho.
  *
  * Usa paloForm y PaloValidar reales del framework (clon hermano ../tlania-framework o /var/www/html) y un doble
@@ -106,18 +106,18 @@ $arrConf['dir'] = $SCRATCH;
 $pDB = NULL;
 $SECRET_FIELD = 'pass'.'word';
 
-/* A-10: Guardar con los campos vacíos */
+/* Guardar con los campos vacíos */
 $smarty = new FakeSmarty();
 $_POST = array('save_new_FTP' => 'Guardar', 'server' => '', 'port' => '', 'user' => '', $SECRET_FIELD => '', 'pathServer' => '');
 saveNewFTPBackup($smarty, 'backup_restore', $SCRATCH, $pDB);
 $msg = (string)($smarty->vars['mb_message'] ?? '');
-ok(count(paloSantoFTPBackup::$saved) == 0, 'A-10: empty credentials are not saved');
+ok(count(paloSantoFTPBackup::$saved) == 0, 'empty credentials are not saved');
 foreach (array('Server FTP', 'Port', 'User', ucfirst($SECRET_FIELD), 'Path Server FTP') as $label)
     ok(preg_match('/<b>'.preg_quote(htmlspecialchars($label), '/').'<\/b>: [^<]+<br/', $msg) === 1,
-        "A-10: the required field «{$label}» gets its own validation error");
+        "the required field «{$label}» gets its own validation error");
 ok(strpos($msg, 'FTP server credentials are not configured') === FALSE,
-    'A-10: the notice about missing FTP credentials does not hide the validation errors ('.json_encode($msg).')');
-ok(($smarty->vars['mb_title'] ?? '') === 'Validation Error', 'A-10: the message is titled as a validation error');
+    'the notice about missing FTP credentials does not hide the validation errors ('.json_encode($msg).')');
+ok(($smarty->vars['mb_title'] ?? '') === 'Validation Error', 'the message is titled as a validation error');
 
 /* Guardar con datos completos: se guardan como antes */
 paloSantoFTPBackup::$saved = array();
@@ -135,23 +135,23 @@ viewFormFTPBackup($smarty, 'backup_restore', $SCRATCH, $pDB);
 ok(($smarty->vars['mb_message'] ?? '') === 'FTP server credentials are not configured',
     'previous behavior: opening the FTP form without credentials shows the notice');
 
-/* A-10: maquetación con el tema */
+/* Maquetación con el tema */
 $tpl = file_get_contents("$BR/themes/default/formFTP.tpl");
 $css = file_get_contents("$BR/themes/default/css/style.css");
 ok(strpos($tpl, 'font-size: 26px') === FALSE && strpos($tpl, 'width="75%"') === FALSE && strpos($tpl, 'id="med"') === FALSE,
-    'A-10: the FTP form has no fixed-size layout tables nor the empty middle column');
+    'the FTP form has no fixed-size layout tables nor the empty middle column');
 ok(preg_match('/<div id="lef" class="ftp-list">\s*<b>\{\$local\.LABEL\}:<\/b>\s*<ul id="sortable1" class=\'droptrue\'>/', $tpl) === 1
         && preg_match('/<div id="cen" class="ftp-list">\s*<b>\{\$server_ftp\.LABEL\}:<\/b>\s*<ul id="sortable2" class=\'droptrue2\'>/', $tpl) === 1,
-    'A-10: each list carries its own title and keeps the ids and classes the drag-and-drop script uses');
+    'each list carries its own title and keeps the ids and classes the drag-and-drop script uses');
 ok(preg_match('/\.ftp-layout\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:[^;}]*auto-fit/s', $css) === 1,
-    'A-10: the two lists and the credentials form are laid out in a grid that wraps on narrow screens');
+    'the two lists and the credentials form are laid out in a grid that wraps on narrow screens');
 ok(strpos($css, '#656565') === FALSE && preg_match('/#sortable1,\s*#sortable2\s*\{[^}]*var\(--tl-/s', $css) === 1
         && preg_match('/#sortable1,\s*#sortable2\s*\{[^}]*width\s*:\s*316px/s', $css) === 0,
-    'A-10: the lists use the theme colors instead of a fixed gray bar');
+    'the lists use the theme colors instead of a fixed gray bar');
 
-/* A-18: el campo de archivo oculto no ensancha la página */
+/* El campo de archivo oculto no ensancha la página */
 ok(preg_match('/input\[type=file\]\.jfilestyle\s*\{[^}]*width\s*:\s*1px[^}]*height\s*:\s*1px/s', $css) === 1,
-    'A-18: the file input hidden by jquery-filestyle is 1 px wide, so it does not overflow at 390 px');
+    'the file input hidden by jquery-filestyle is 1 px wide, so it does not overflow at 390 px');
 
 echo $fails ? "backup_ftp_form_test: $fails failed\n" : "backup_ftp_form_test: all passed\n";
 exit($fails ? 1 : 0);

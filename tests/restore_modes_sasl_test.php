@@ -21,14 +21,14 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 /*
- * Modos de archivo y entradas SASL en una restauración (T6-07, T6-08).
+ * Modos de archivo y entradas SASL en una restauración.
  *
- * T6-07: un respaldo y su restauración con el código real (backupComponent_dir y
+ * Un respaldo y su restauración con el código real (backupComponent_dir y
  * restoreComponent_dir) conservan el modo de cada archivo de /etc/asterisk: phpagi.conf y los
  * demás archivos con secretos siguen 0640/0660 en lugar de quedar legibles por todos, version
- * sigue 0460 y los directorios backup y keys siguen 0770 (VT6: pasaban a 0660 y 0775); los bits
+ * sigue 0460 y los directorios backup y keys siguen 0770 (antes pasaban a 0660 y 0775); los bits
  * setuid/setgid y la escritura para otros se siguen quitando.
- * T6-08: sin base sasldb2 no hay nada que borrar y saslpasswd2 no se ejecuta; con la base, solo se
+ * Sin base sasldb2 no hay nada que borrar y saslpasswd2 no se ejecuta; con la base, solo se
  * borran las entradas que existen (saslpasswd2 -d de una entrada ausente escribe un error
  * DB_NOTFOUND en el diario).
  *
@@ -119,7 +119,7 @@ $GLOBALS['BE_WORK_BASE'] = "$SCRATCH/workbase";
 $GLOBALS['BE_RESTORE_USERS'] = array($ME);
 
 /* ------------------------------------------------------------------------ */
-/* T6-07: modos de /etc/asterisk                                             */
+/* Modos de /etc/asterisk                                             */
 /* ------------------------------------------------------------------------ */
 umask(0022);
 $ETC = "$SCRATCH/root/etc/asterisk";
@@ -137,7 +137,7 @@ foreach ($modes as $sName => $iMode) {
     file_put_contents("$ETC/$sName", "; $sName\n");
     chmod("$ETC/$sName", $iMode);
 }
-// paquete de Tlania: version 0460 y los directorios backup y keys 0770 (VT6, T6-07)
+// paquete de Tlania: version 0460 y los directorios backup y keys 0770
 file_put_contents("$ETC/version", "5.0\n");
 chmod("$ETC/version", 0460);
 $dirModes = array('backup' => 0770, 'keys' => 0770, 'open' => 0755, 'private' => 0700,
@@ -157,54 +157,54 @@ $comp = array('type' => 'dir', 'parentdir' => "$SCRATCH/root/etc", 'dirname' => 
 $work = "$SCRATCH/backup";
 mkdir($work, 0700);
 $r = quiet(function () use ($comp, $work) { return backupComponent_dir('asterisk/as_config_files', $comp, $work); });
-check($r === TRUE, 'T6-07: backupComponent_dir creates etc.asterisk.tgz');
+check($r === TRUE, 'backupComponent_dir creates etc.asterisk.tgz');
 // después del respaldo el sistema cambia: la restauración debe volver a los modos guardados
 foreach (array_keys($modes) as $sName) chmod("$ETC/$sName", 0600);
 $r = quiet(function () use ($comp, $work) { return restoreComponent_dir('asterisk/as_config_files', $comp, $work); });
-check($r === TRUE, 'T6-07: the restore succeeds');
+check($r === TRUE, 'the restore succeeds');
 foreach ($modes as $sName => $iMode) {
     check(is_file("$ETC/$sName") && mode_of("$ETC/$sName") === $iMode,
-        sprintf('T6-07: %s keeps mode %04o from the archive (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
+        sprintf('%s keeps mode %04o from the archive (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
 }
 check(is_file("$ETC/version") && mode_of("$ETC/version") === 0460,
-    sprintf('T6-07: version keeps mode 0460 from the archive, no write bit added for its owner (got %04o)', @mode_of("$ETC/version")));
+    sprintf('version keeps mode 0460 from the archive, no write bit added for its owner (got %04o)', @mode_of("$ETC/version")));
 $dirExpect = array('backup' => 0770, 'keys' => 0770, 'open' => 0755, 'private' => 0700,
     'wide' => 0775, 'sgid' => 0770);
 foreach ($dirExpect as $sName => $iMode) {
     check(is_dir("$ETC/$sName") && mode_of("$ETC/$sName") === $iMode
         && is_file("$ETC/$sName/file.conf") && mode_of("$ETC/$sName/file.conf") === 0640,
-        sprintf('T6-07: directory %s restored with mode %04o and its content (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
+        sprintf('directory %s restored with mode %04o and its content (got %04o)', $sName, $iMode, @mode_of("$ETC/$sName")));
 }
-check(mode_of("$ETC/phpagi.conf") & 0007 ? FALSE : TRUE, 'T6-07: the AMI secret in phpagi.conf is not readable by others');
+check(mode_of("$ETC/phpagi.conf") & 0007 ? FALSE : TRUE, 'the AMI secret in phpagi.conf is not readable by others');
 check(mode_of("$ETC/world.conf") === 0664, 'previous behaviour: the world-write bit is still dropped (0666 -> 0664)');
 check(mode_of("$ETC/suid.sh") === 0755, 'previous behaviour: setuid is still dropped (04755 -> 0755)');
 
 /* ------------------------------------------------------------------------ */
-/* T6-08: entradas de sasldb2                                                */
+/* Entradas de sasldb2                                                */
 /* ------------------------------------------------------------------------ */
 $GLOBALS['BE_EMAIL_SASLDB'] = "$SCRATCH/sasldb2";
 $GLOBALS['BE_EMAIL_TOOLS'] = array('sasldblistusers2' => "$stubDir/sasldblistusers2",
     'saslpasswd2' => "$stubDir/saslpasswd2");
-check(function_exists('be_email_sasl_entries'), 'T6-08: backupengine exposes be_email_sasl_entries()');
+check(function_exists('be_email_sasl_entries'), 'backupengine exposes be_email_sasl_entries()');
 if (function_exists('be_email_sasl_entries')) {
     $e = be_email_sasl_entries();
-    check($e === array(), 'T6-08: without sasldb2 there are no SASL entries to delete');
-    check(!is_file("$SCRATCH/lister.log"), 'T6-08: without sasldb2 no SASL tool is run');
+    check($e === array(), 'without sasldb2 there are no SASL entries to delete');
+    check(!is_file("$SCRATCH/lister.log"), 'without sasldb2 no SASL tool is run');
 
     file_put_contents("$SCRATCH/sasldb2", "DB\n");
     file_put_contents("$SCRATCH/sasldb2.list", "alice@example.com: userPassword\ncyrus@example.com: userPassword\n");
     $e = be_email_sasl_entries();
     check(is_array($e) && isset($e['alice@example.com']) && isset($e['cyrus@example.com']) && count($e) == 2,
-        'T6-08: the existing entries are read from sasldblistusers2');
+        'the existing entries are read from sasldblistusers2');
     check(strpos(@file_get_contents("$SCRATCH/lister.log"), "ARGV -f $SCRATCH/sasldb2") !== FALSE,
-        'T6-08: sasldblistusers2 reads the configured sasldb2 (-f)');
+        'sasldblistusers2 reads the configured sasldb2 (-f)');
 
     // una base que no se puede listar: NULL, quien llama borra como antes
     $GLOBALS['BE_EMAIL_TOOLS']['sasldblistusers2'] = "$SCRATCH/missing-tool";
     $e = quiet(function () { return be_email_sasl_entries(); });
     check($e === NULL, 'previous behaviour: when the entries cannot be listed the caller deletes as before');
 }
-check(!is_file("$SCRATCH/saslpasswd2.log"), 'T6-08: listing the entries never runs saslpasswd2');
+check(!is_file("$SCRATCH/saslpasswd2.log"), 'listing the entries never runs saslpasswd2');
 
 if ($failures == 0) {
     rm_tree($SCRATCH);

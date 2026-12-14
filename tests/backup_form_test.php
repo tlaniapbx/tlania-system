@@ -22,13 +22,13 @@
  */
 /*
  * Formulario de respaldo de modules/backup_restore:
- *  - SIS-006: un respaldo sin componentes marcados no llama al auxiliar y avisa que hay que
+ *  - Un respaldo sin componentes marcados no llama al auxiliar y avisa que hay que
  *    elegir una opción (antes generaba un archivo vacío y anunciaba éxito); con componentes
  *    marcados el respaldo se pide como antes.
- *  - SIS-007: la lista no ofrece componentes de productos que Tlania no incluye (Call Center CE,
+ *  - La lista no ofrece componentes de productos que Tlania no incluye (Call Center CE,
  *    Asternic, FOP2, SugarCRM, VtigerCRM, A2Billing) y conserva los demás; el formulario de
  *    restauración de un respaldo que sí los trae no crea casillas sin nombre.
- *  - SIS-003: la barra de acciones del listado crece y alinea sus controles; la hoja del módulo
+ *  - La barra de acciones del listado crece y alinea sus controles; la hoja del módulo
  *    ya no anula márgenes y rellenos de toda la página.
  *
  * Ejecución: php tests/backup_form_test.php   (código de salida 1 ante cualquier FAIL)
@@ -99,18 +99,18 @@ chdir("$SCRATCH/web");
 set_include_path("$SCRATCH/web".PATH_SEPARATOR.get_include_path());
 require "$mod/index.php";
 
-/* SIS-006 */
+/* Respaldo sin componentes */
 $smarty = new FakeSmarty();
 $_POST = array('process' => 'Process', 'option_url' => 'backup');
 process_backup($smarty, "$SCRATCH/tpl", 'backup_restore');
-ok(count(calls($log)) == 0, 'SIS-006: a backup with no component selected runs no helper');
+ok(count(calls($log)) == 0, 'a backup with no component selected runs no helper');
 ok(isset($smarty->vars['ERROR_MSG']) && $smarty->vars['ERROR_MSG'] === 'Choose an option to backup',
-    'SIS-006: a backup with no component selected asks to choose an option ('
+    'a backup with no component selected asks to choose an option ('
     .json_encode(isset($smarty->vars['ERROR_MSG']) ? $smarty->vars['ERROR_MSG'] : NULL).')');
 $arrLangModule = array();
 include "$BR/lang/es.lang";
 ok(isset($arrLangModule['Choose an option to backup']) && $arrLangModule['Choose an option to backup'] === 'Seleccione una opción para respaldar',
-    'SIS-006: es.lang translates the message');
+    'es.lang translates the message');
 
 @unlink($log);
 $smarty = new FakeSmarty();
@@ -123,16 +123,16 @@ ok(count($c) == 1 && array_slice($c[0], 0, 3) === array('tlania-helper', 'backup
 ok(isset($smarty->vars['ERROR_MSG']) && strpos($smarty->vars['ERROR_MSG'], 'Backup Complete!') === 0,
     'previous behavior: a successful backup reports Backup Complete!');
 
-/* SIS-007 */
+/* Componentes que Tlania no incluye */
 $keys = array();
 foreach (Array_Options() as $group => $opts) foreach (array_keys($opts) as $k) $keys[] = $k;
 $foreign = array('callcenter_db', 'asternic_db', 'FOP2_settings_db', 'sugar_db', 'vtiger_db', 'a2billing_db');
 ok(count(array_intersect($foreign, $keys)) == 0,
-    'SIS-007: the backup form offers no component of products Tlania does not ship ('.implode(',', array_intersect($foreign, $keys)).')');
+    'the backup form offers no component of products Tlania does not ship ('.implode(',', array_intersect($foreign, $keys)).')');
 $kept = array('as_db', 'as_config_files', 'as_monitor', 'as_voicemail', 'as_sounds', 'as_mohmp3', 'as_dahdi',
     'fx_db', 'fx_pdf', 'em_db', 'em_mailbox', 'ep_db', 'ep_config_files', 'mysql_db', 'menus_permissions',
     'calendar_db', 'address_db', 'conference_db', 'eop_db');
-ok(array_values(array_diff($kept, $keys)) === array(), 'SIS-007: every Tlania component is still offered ('
+ok(array_values(array_diff($kept, $keys)) === array(), 'every Tlania component is still offered ('
     .implode(',', array_diff($kept, $keys)).')');
 
 // Un respaldo antiguo con callcenter_db: el formulario de restauración no crea una casilla sin nombre
@@ -148,7 +148,7 @@ $_POST = array('backup_file' => $backupName);
 @restore_form($smarty, "$SCRATCH/tpl", $backupDir, 'backup_restore');
 $otros = isset($smarty->vars['backup_otros']) ? $smarty->vars['backup_otros'] : NULL;
 ok(is_array($otros) && !isset($otros['callcenter_db']),
-    'SIS-007: restoring a backup with a removed component shows no nameless checkbox');
+    'restoring a backup with a removed component shows no nameless checkbox');
 $ast = isset($smarty->vars['backup_asterisk']) ? $smarty->vars['backup_asterisk'] : NULL;
 ok(is_array($ast) && $ast['as_db']['disable'] === '' && $ast['as_config_files']['disable'] !== '',
     'previous behavior: restore enables only the components present in the backup');
@@ -159,62 +159,62 @@ ok(isset($arrLangModule['Upload']) && $arrLangModule['Upload'] === 'Subir'
         && strpos(file_get_contents("$BR/index.php"), "data-buttonText='Upload'") === FALSE,
     'the upload button label goes through the language catalog');
 
-/* SIS-003 */
+/* Barra de acciones */
 $css = file_get_contents("$BR/themes/default/css/style.css");
 ok(!preg_match('/(^|\})\s*\*\s*\{\s*padding\s*:\s*0/', $css),
-    'SIS-003: the module stylesheet does not reset padding and margin of the whole page');
+    'the module stylesheet does not reset padding and margin of the whole page');
 ok(preg_match('/\.neo-table-header-row\s*\{[^}]*display\s*:\s*flex[^}]*flex-wrap\s*:\s*wrap[^}]*height\s*:\s*auto/s', $css) === 1,
-    'SIS-003: the action bar grows and wraps its controls instead of a fixed height');
+    'the action bar grows and wraps its controls instead of a fixed height');
 ok(preg_match('/\.neo-table-header-row-filter\s*\{[^}]*align-items\s*:\s*center/s', $css) === 1,
-    'SIS-003: each list is aligned with its button');
+    'each list is aligned with its button');
 
-/* QA-024: «Crear un respaldo…» mostraba dos cuadros titulados «Otros» de alturas distintas, el segundo más abajo, y
+/* «Crear un respaldo…» mostraba dos cuadros titulados «Otros» de alturas distintas, el segundo más abajo, y
  * las casillas pegadas al borde. Los seis cuadros van en una cuadrícula CSS (misma altura por fila, sin alturas
  * fijas ni filas de relleno) y el segundo grupo tiene su propio título. */
 $tpl = file_get_contents("$BR/themes/default/backup.tpl");
 ok(!preg_match('/height="(100|270)px"/', $tpl) && strpos($tpl, '<tr><td>&nbsp;</td></tr>') === FALSE,
-    'QA-024: the option boxes have no fixed heights nor filler rows');
+    'the option boxes have no fixed heights nor filler rows');
 ok(preg_match_all('/<div class="backup-box">/', $tpl) === 6 && strpos($tpl, '<div class="backup-grid">') !== FALSE,
-    'QA-024: the six option boxes are laid out in a grid');
+    'the six option boxes are laid out in a grid');
 foreach (array('endpoint', 'fax', 'email', 'asterisk', 'others', 'others_new') as $t)
     ok(preg_match('/<table id="table_'.$t.'" class="backup-options">/', $tpl) === 1,
-        "QA-024: table_$t keeps its id (the select-all scripts use it)");
-ok(strpos($tpl, '<span></td>') === FALSE, 'QA-024: no unclosed span in the Fax box');
+        "table_$t keeps its id (the select-all scripts use it)");
+ok(strpos($tpl, '<span></td>') === FALSE, 'no unclosed span in the Fax box');
 ok(preg_match('/\.backup-grid\s*\{[^}]*display\s*:\s*grid[^}]*grid-template-columns\s*:\s*repeat\(3,/s', $css) === 1
         && preg_match('/\.backup-box\s*\{[^}]*padding\s*:/s', $css) === 1,
-    'QA-024: the grid has three columns and the boxes have inner padding');
+    'the grid has three columns and the boxes have inner padding');
 $php = file_get_contents("$BR/index.php");
 ok(strpos($php, '$smarty->assign("OTROS_NEW", _tr(\'Others new\'));') !== FALSE,
-    'QA-024: the second group uses its own title');
+    'the second group uses its own title');
 $arrLangModule = array();
 include "$BR/lang/es.lang";
 ok(($arrLangModule['Others'] ?? '') === 'Otros' && ($arrLangModule['Others new'] ?? '') === 'Agenda, conferencias y Panel del Operador',
-    'QA-024: es titles «Otros» and «Agenda, conferencias y Panel del Operador»');
+    'es titles «Otros» and «Agenda, conferencias y Panel del Operador»');
 
-/* SIS-007 (QA beta1): la casilla «EOP» respalda control_panel_design.db, el diseño del Panel del Operador que
+/* La casilla «EOP» respalda control_panel_design.db, el diseño del Panel del Operador que
  * Tlania instala. Se conserva el componente eop_db (respaldos y restauraciones anteriores lo usan), pero se
  * nombra como el menú: «Panel del Operador». */
 $opts = Array_Options();
 ok(isset($opts['otros_new']['eop_db']) && $opts['otros_new']['eop_db']['desc'] === _tr('Operator Panel'),
-    'SIS-007: the eop_db component is still offered, labeled Operator Panel ('
+    'the eop_db component is still offered, labeled Operator Panel ('
     .json_encode($opts['otros_new']['eop_db']['desc'] ?? NULL).')');
 ok(($arrLangModule['Operator Panel'] ?? '') === 'Panel del Operador',
-    'SIS-007: es.lang names the component «Panel del Operador», like the menu');
-ok(strpos($arrLangModule['Others new'], 'EOP') === FALSE, 'SIS-007: no group title says EOP');
+    'es.lang names the component «Panel del Operador», like the menu');
+ok(strpos($arrLangModule['Others new'], 'EOP') === FALSE, 'no group title says EOP');
 $arrLangModule = array();
 include "$BR/lang/en.lang";
 ok(($arrLangModule['Operator Panel'] ?? '') === 'Operator Panel'
         && ($arrLangModule['Others new'] ?? '') === 'Calendar, conferences and Operator Panel',
-    'SIS-007: en.lang says Operator Panel instead of EOP');
+    'en.lang says Operator Panel instead of EOP');
 
-/* NEW-04 (QA beta1): los avisos de fin de respaldo y de restauración abren con «¡» */
+/* Los avisos de fin de respaldo y de restauración abren con «¡» */
 $arrLangModule = array();
 include "$BR/lang/es.lang";
 ok(($arrLangModule['Backup Complete!'] ?? '') === '¡Respaldo completado!'
         && ($arrLangModule['Restore Complete!'] ?? '') === '¡Proceso de restauración completado!',
-    'NEW-04: «¡Respaldo completado!» and «¡Proceso de restauración completado!»');
+    '«¡Respaldo completado!» and «¡Proceso de restauración completado!»');
 
-/* T3-34 (validación beta1): al hacer clic en el texto «Seleccionar todas las opciones» no se marcaba nada, porque
+/* Al hacer clic en el texto «Seleccionar todas las opciones» no se marcaba nada, porque
  * el texto iba en un <strong> suelto, sin <label for> que lo ligue a su casilla. Ahora cada texto de «seleccionar
  * todo» (global y por cuadro) es la etiqueta de su casilla, que conserva su manejador onClick, de modo que el clic
  * en el texto o en la casilla hace lo mismo; las casillas individuales siguen con VerificarCheck. */
@@ -225,12 +225,12 @@ foreach (array('endpoint' => 'ENDPOINT', 'fax' => 'FAX', 'email' => 'EMAIL', 'as
 foreach ($selectAll as $id => $info) {
     list($var, $handler) = $info;
     ok(preg_match('/<label for="'.$id.'">\\s*<strong>\\s*\\{\\$'.$var.'\\}<\\/strong>\\s*<\\/label>/', $tpl) === 1,
-        "T3-34: the text {\$$var} is the label of checkbox #$id, so clicking it toggles the checkbox");
+        "the text {\$$var} is the label of checkbox #$id, so clicking it toggles the checkbox");
     ok(preg_match('/<INPUT type="checkbox" name="'.$id.'" id="'.$id.'" onClick="?'.$handler.'"?>/', $tpl) === 1,
-        "T3-34: checkbox #$id keeps its select-all handler");
+        "checkbox #$id keeps its select-all handler");
 }
 ok(preg_match_all('/onClick="VerificarCheck\\(this, \'backup_[a-z_]+\'\\);"/', $tpl) === 6,
-    'T3-34: each individual option still calls VerificarCheck for its box');
+    'each individual option still calls VerificarCheck for its box');
 
 echo $fails ? "backup_form_test: $fails failed\n" : "backup_form_test: all passed\n";
 exit($fails ? 1 : 0);

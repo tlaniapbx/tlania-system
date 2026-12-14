@@ -279,7 +279,7 @@ check(@file_get_contents("$live/etc/conf/a.conf") === "restored\n", 'dir compone
 check(!file_exists("$live/etc/conf/old.conf"), 'dir component replaces the previous directory contents');
 check(@file_get_contents("$live/etc/conf/we ird\nname.conf") === "odd\n", 'member names with blanks and newlines restore');
 check(@file_get_contents("$live/etc/conf/".str_repeat('L', 120).'.conf') === "long\n", 'GNU long member names restore');
-// T6-07: el archivo conserva el modo del respaldo (antes se ampliaba a 0644/0755)
+// El archivo conserva el modo del respaldo (antes se ampliaba a 0644/0755)
 check(is_file("$live/etc/conf/sub/run.sh") && mode_of("$live/etc/conf/sub/run.sh") == 0750,
     'executable file keeps its archive mode 0750');
 check(is_file("$live/etc/conf/a.conf") && mode_of("$live/etc/conf/a.conf") == 0600, 'owner-only file keeps its archive mode 0600');
