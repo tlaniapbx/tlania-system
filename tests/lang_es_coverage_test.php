@@ -125,7 +125,7 @@ function page_files($path, $exclude)
     return $files;
 }
 
-/* raíz del clon principal cuando la prueba corre desde un worktree (.git es un archivo «gitdir: ...») */
+/* raíz del clon principal cuando la prueba corre desde un árbol de trabajo secundario (.git es un archivo «gitdir: ...») */
 $mainTop = $top;
 if (is_file("$top/.git") && preg_match('/^gitdir:\s*(.+?)\s*$/m', file_get_contents("$top/.git"), $gm)) {
     $mainTop = dirname($gm[1], 3);
